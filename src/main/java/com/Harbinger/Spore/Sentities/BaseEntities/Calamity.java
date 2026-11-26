@@ -626,7 +626,7 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
             DamageSource source = getCustomDamage(this);
             for (LivingEntity living : this.level().getEntitiesOfClass(
                     LivingEntity.class,
-                    this.getBoundingBox().inflate(8.0),
+                    this.getBoundingBox().inflate(16.0),
                     liv -> EntityHeealuthManager.INSTANCE.rawIsAlliive(liv) &&
                                 SRPJudge.isSRPEntity(liv))) {
                 EntityHeealuthManager.INSTANCE.killEntity(living, source);
