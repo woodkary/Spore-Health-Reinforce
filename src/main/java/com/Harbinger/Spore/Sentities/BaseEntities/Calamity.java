@@ -13,6 +13,7 @@ import com.Harbinger.Spore.ExtremelySusThings.SporeSavedData;
 import com.Harbinger.Spore.ExtremelySusThings.Utilities;
 import com.Harbinger.Spore.Sentities.*;
 import com.Harbinger.Spore.Sentities.AI.CalamitiesAI.CalamityVigilCall;
+import com.Harbinger.Spore.Sentities.AI.CalamitiesAI.InstantKillGoal;
 import com.Harbinger.Spore.Sentities.AI.CalamitiesAI.SporeBurstSupport;
 import com.Harbinger.Spore.Sentities.AI.CalamityPathNavigation;
 import com.Harbinger.Spore.Sentities.Calamities.Howitzer;
@@ -80,6 +81,12 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
     protected int breakCounter;
     private int stun = 0;
     private int crushingTick = 0;
+
+    public void setInstantKillRemain(int instantKillRemain) {
+        this.instantKillRemain = instantKillRemain;
+    }
+
+    private int instantKillRemain = 0;
     private int damageAdaptationCount;
     private boolean isSpecialDeaf;
     private Vec3 lastLegalPosition = Vec3.ZERO;
@@ -372,6 +379,9 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
         this.goalSelector.addGoal(1, new GoToLocation(this, 1.1));
         this.addTargettingGoals();
         this.goalSelector.addGoal(7,new CalamityVigilCall(this));
+        if(SRPJudge.isSRPLikeModLoaded()){
+            this.goalSelector.addGoal(10,new InstantKillGoal(this));
+        }
     }
     public double getDamageCap(){
         return 0;
@@ -606,6 +616,20 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
                 }else{
                     SporeAttackUtil.INSTANCE.dealDamage(living, this, source, 0.5f);
                 }
+            }
+        }
+        if (this.instantKillRemain > 0 &&
+                !this.level().isClientSide &&
+                --this.instantKillRemain==0) {
+            SporeAttackUtil.INSTANCE.playSound(this.level(), null, this.getX(), this.getY(), this.getZ(),
+                    Ssounds.LANDING.get(), this.getSoundSource(), 1.0f, 1.0f);
+            DamageSource source = getCustomDamage(this);
+            for (LivingEntity living : this.level().getEntitiesOfClass(
+                    LivingEntity.class,
+                    this.getBoundingBox().inflate(8.0),
+                    liv -> EntityHeealuthManager.INSTANCE.rawIsAlliive(liv) &&
+                                SRPJudge.isSRPEntity(liv))) {
+                EntityHeealuthManager.INSTANCE.killEntity(living, source);
             }
         }
         if (this.tickCount % 1200 == 0){
