@@ -620,7 +620,7 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
         }
         if (this.instantKillRemain > 0 &&
                 !this.level().isClientSide &&
-                --this.instantKillRemain==0) {
+                --this.instantKillRemain<=0) {
             SporeAttackUtil.INSTANCE.playSound(this.level(), null, this.getX(), this.getY(), this.getZ(),
                     Ssounds.LANDING.get(), this.getSoundSource(), 1.0f, 1.0f);
             DamageSource source = getCustomDamage(this);
