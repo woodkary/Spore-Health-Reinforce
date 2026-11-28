@@ -379,9 +379,7 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
         this.goalSelector.addGoal(1, new GoToLocation(this, 1.1));
         this.addTargettingGoals();
         this.goalSelector.addGoal(7,new CalamityVigilCall(this));
-        if(SRPJudge.isSRPLikeModLoaded()){
-            this.goalSelector.addGoal(10,new InstantKillGoal(this));
-        }
+        this.goalSelector.addGoal(10,new InstantKillGoal(this));
     }
     public double getDamageCap(){
         return 0;
@@ -628,7 +626,7 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
                     LivingEntity.class,
                     this.getBoundingBox().inflate(16.0),
                     liv -> EntityHeealuthManager.INSTANCE.rawIsAlliive(liv) &&
-                                SRPJudge.isSRPEntity(liv))) {
+                            (SRPJudge.isSRPEntity(liv)||Math.max(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(liv),liv.getMaxHealth())>=10000.0f))) {
                 EntityHeealuthManager.INSTANCE.killEntity(living, source);
             }
         }
