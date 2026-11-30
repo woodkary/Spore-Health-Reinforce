@@ -43,7 +43,8 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
         List<Class<?>> pluginClasses = resolveHiddenPlugins(
                 "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeLifeCycleCallSitePlugin",
                 "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMinecraftScreenFieldPlugin",
-                "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMobGetTargetCallSitePlugin"
+                "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMobGetTargetCallSitePlugin",
+                "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeSRPSetHealthCallSitePlugin"
         );
         Map<String, ILaunchPluginService> t1=new HashMap<>();
         Map<String,Class<?>> t2=new HashMap<>();
