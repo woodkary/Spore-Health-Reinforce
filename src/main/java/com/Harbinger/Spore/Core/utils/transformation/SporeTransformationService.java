@@ -97,6 +97,7 @@ public final class SporeTransformationService implements ISporeTransformationSer
         SuperNameCache.class.getName();
         LifeCycleCallSiteHookResolver.class.getName();
         LifeCycleCallSiteHookSpec.class.getName();
+        SporeClassFilter.class.getName();
         Launcher launcher = Launcher.INSTANCE;
         if (launcher == null) {
             return;
