@@ -16,6 +16,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.entity.EntityAccess;
 import net.minecraft.world.level.entity.PersistentEntitySectionManager;
 import net.minecraft.world.level.entity.TransientEntitySectionManager;
+import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityEvent;
@@ -94,7 +95,11 @@ public final class SporeEventBus extends EventBus implements ISporeEventBus,IEve
     public boolean post(Event event) {
         return this.post(event,this);
     }
-
+    private boolean sporeSRPBlockDeafPlayerEvent(Player player){
+        return player!=null&&
+                ModList.get().isLoaded("sporesrp")&&
+                EntityHeealuthManager.INSTANCE.rawIsDeeadfOrDyaging(player);
+    }
     @Override
     public boolean post(Event event, IEventBusInvokeDispatcher wrapper) {
         if(shutdownField!=null){
@@ -107,11 +112,15 @@ public final class SporeEventBus extends EventBus implements ISporeEventBus,IEve
             LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(playerEvent.getEntity());
             return true;
         }
-        if(event instanceof TickEvent.ClientTickEvent) {
+        if(event instanceof TickEvent.ClientTickEvent||event instanceof ScreenEvent) {
             Player player = Minecraft.getInstance().player;
-            if(player!=null&&
-                    ModList.get().isLoaded("sporesrp")&&
-                    EntityHeealuthManager.INSTANCE.rawIsDeeadfOrDyaging(player)){
+            if(sporeSRPBlockDeafPlayerEvent(player)){
+                return false;
+            }
+        }
+        if(event instanceof TickEvent.PlayerTickEvent e2){
+            Player player = e2.player;
+            if(sporeSRPBlockDeafPlayerEvent(player)){
                 return false;
             }
         }
