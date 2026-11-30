@@ -111,8 +111,7 @@ public final class SporeEventBus extends EventBus implements ISporeEventBus,IEve
             Player player = Minecraft.getInstance().player;
             if(player!=null&&
                     ModList.get().isLoaded("sporesrp")&&
-                    !EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player)&&
-                    !EntityHeealuthManager.INSTANCE.rawIsDeeadfOrDyaging(player)){
+                    EntityHeealuthManager.INSTANCE.rawIsDeeadfOrDyaging(player)){
                 return false;
             }
         }
