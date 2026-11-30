@@ -28,6 +28,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraftforge.fml.ModList;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.List;
@@ -73,7 +74,7 @@ public class DrownedFleshBomb extends AbstractArrow {
                         effect = Seffects.MYCELIUM.get();
                     }
                     living.addEffect(new MobEffectInstance(effect, 200, 0));
-                    if (!(living instanceof Player)) {
+                    if (!(living instanceof Player)||ModList.get().isLoaded("sporesrp")) {
                         SporeAttackUtil.INSTANCE.attack(living, living, this.level().damageSources().mobProjectile(this, living), random.nextFloat() * 5.0f);
                     }
                 }

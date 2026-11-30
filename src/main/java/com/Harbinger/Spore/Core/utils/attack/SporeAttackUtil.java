@@ -52,6 +52,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.ForgeHooks;
+import net.minecraftforge.fml.ModList;
 
 import javax.annotation.Nullable;
 import java.lang.invoke.MethodHandle;
@@ -192,7 +193,7 @@ public final class SporeAttackUtil implements IAttack {
     public void attack(LivingEntity target, LivingEntity attacker, DamageSource damageSource, float baseDamage){
         boolean mobAttackFlag = attacker instanceof Mob;
         // ============ 原来的攻击逻辑 ============
-        if (mobAttackFlag&&target instanceof Player) {
+        if (mobAttackFlag&&!ModList.get().isLoaded("sporesrp")&&target instanceof Player) {
             return;
         }
         float damage = baseDamage;

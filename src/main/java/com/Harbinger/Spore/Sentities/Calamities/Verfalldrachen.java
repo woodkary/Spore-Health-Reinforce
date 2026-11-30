@@ -50,6 +50,7 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.fluids.FluidType;
+import net.minecraftforge.fml.ModList;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
@@ -833,7 +834,7 @@ public class Verfalldrachen extends Calamity implements TrueCalamity, RangedAtta
     }
 
     private void hurtHeadAttackTarget(LivingEntity target, DamageSource source, float damage) {
-        if (target instanceof Player) {
+        if (target instanceof Player&&!ModList.get().isLoaded("sporesrp")) {
             target.hurt(source, damage);
             return;
         }
