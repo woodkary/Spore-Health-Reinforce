@@ -193,7 +193,11 @@ public final class SporeAttackUtil implements IAttack {
     public void attack(LivingEntity target, LivingEntity attacker, DamageSource damageSource, float baseDamage){
         boolean mobAttackFlag = attacker instanceof Mob;
         // ============ 原来的攻击逻辑 ============
-        if (mobAttackFlag&&!ModList.get().isLoaded("sporesrp")&&target instanceof Player) {
+        if (!ModList.get().isLoaded("sporesrp")) {
+            if(mobAttackFlag&&target instanceof Player) {
+                return;
+            }
+        }else if(mobAttackFlag&&target instanceof Player player&&EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player)) {
             return;
         }
         float damage = baseDamage;

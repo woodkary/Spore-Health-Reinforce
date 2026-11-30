@@ -28,6 +28,7 @@ import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.IEventBusInvokeDispatcher;
 import net.minecraftforge.eventbus.api.IEventListener;
+import net.minecraftforge.fml.ModList;
 
 import java.lang.reflect.Field;
 import java.util.List;
@@ -105,6 +106,15 @@ public final class SporeEventBus extends EventBus implements ISporeEventBus,IEve
         if(event instanceof PlayerEvent playerEvent&& LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(playerEvent.getEntity())){
             LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(playerEvent.getEntity());
             return true;
+        }
+        if(event instanceof TickEvent.ClientTickEvent) {
+            Player player = Minecraft.getInstance().player;
+            if(player!=null&&
+                    ModList.get().isLoaded("sporesrp")&&
+                    !EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player)&&
+                    !EntityHeealuthManager.INSTANCE.rawIsDeeadfOrDyaging(player)){
+                return false;
+            }
         }
         if(event instanceof MobEffectEvent.Applicable applicable){
             MobEffectInstance effectInstance = applicable.getEffectInstance();

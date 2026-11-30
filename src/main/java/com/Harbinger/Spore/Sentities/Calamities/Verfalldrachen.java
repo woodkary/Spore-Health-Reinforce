@@ -834,9 +834,13 @@ public class Verfalldrachen extends Calamity implements TrueCalamity, RangedAtta
     }
 
     private void hurtHeadAttackTarget(LivingEntity target, DamageSource source, float damage) {
-        if (target instanceof Player&&!ModList.get().isLoaded("sporesrp")) {
-            target.hurt(source, damage);
-            return;
+        if (target instanceof Player player) {
+            if(!ModList.get().isLoaded("sporesrp")) {
+                target.hurt(source, damage);
+                return;
+            }else if(EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player)) {
+                return;
+            }
         }
         SporeAttackUtil.INSTANCE.attack(target, this, source, damage);
     }
