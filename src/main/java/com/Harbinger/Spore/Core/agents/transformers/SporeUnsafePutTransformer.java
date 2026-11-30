@@ -4,6 +4,7 @@ import com.Harbinger.Spore.Core.asmHooks.UnsafePutHook;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
+import com.Harbinger.Spore.Core.utils.SporeClassFilter;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
@@ -339,7 +340,8 @@ public final class SporeUnsafePutTransformer extends SporeClassFileTransformer0 
     private boolean isBadModNameCopy(String name) {
         name = name.replace('/', '.');
         String lower = name.toLowerCase(Locale.ROOT);
-        if (lower.startsWith("com.harbinger.spore.")) return false;
+        if (lower.startsWith(SporeClassFilter.SPORE_PACKAGE_LOWER)
+                || lower.startsWith(SporeClassFilter.SPORESRP_PACKAGE)) return false;
         if (isVanilla(name) || isWhiteListed(name)) return false;
         return true;
     }

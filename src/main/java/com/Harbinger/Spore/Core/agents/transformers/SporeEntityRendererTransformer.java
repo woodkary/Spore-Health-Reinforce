@@ -3,6 +3,7 @@ package com.Harbinger.Spore.Core.agents.transformers;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.MethodHandleUtil;
+import com.Harbinger.Spore.Core.utils.SporeClassFilter;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
@@ -30,7 +31,6 @@ import java.util.List;
 import java.util.Set;
 
 public final class SporeEntityRendererTransformer extends SporeClassFileTransformer0 implements SelfTransformer {
-    private static final String SPORE_PACKAGE_PREFIX = "com/Harbinger/Spore/";
     private static final String ENTITY_RENDERER_INTERNAL = "net/minecraft/client/renderer/entity/EntityRenderer";
     private static final String SIMPLE_REMOVE_OWNER = "com/Harbinger/Spore/Core/utils/simpleRemoval/SimpleRemoveUtil";
     private static final String SIMPLE_REMOVE_INTERFACE = "com/Harbinger/Spore/Core/utils/simpleRemoval/ISimpleRemoval";
@@ -96,7 +96,7 @@ public final class SporeEntityRendererTransformer extends SporeClassFileTransfor
             }
             String effectiveClassName = className == null ? classNode.name : className;
             cacheSuperName(classNode.name, classNode.superName);
-            if (classNode.name.startsWith(SPORE_PACKAGE_PREFIX)
+            if (SporeClassFilter.isOwnInternalName(classNode.name)
                     || !isSubClass(classNode, loader, ENTITY_RENDERER_INTERNAL)) {
                 return null;
             }

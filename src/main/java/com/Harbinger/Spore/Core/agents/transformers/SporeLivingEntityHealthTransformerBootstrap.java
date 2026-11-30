@@ -7,6 +7,7 @@ import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
+import com.Harbinger.Spore.Core.utils.SporeClassFilter;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.loading.FMLEnvironment;
@@ -16,7 +17,6 @@ import java.lang.instrument.ClassFileTransformer;
 import java.util.*;
 
 public final class SporeLivingEntityHealthTransformerBootstrap implements ICommonBootStrap  {
-    private static final String SPORE_PACKAGE_PREFIX = "com.Harbinger.Spore.";
     private static final String ENTITY_RENDERER_CLASS_NAME = "net.minecraft.client.renderer.entity.EntityRenderer";
     private static final String ENTITY_DISPATCHER_CLASS_NAME = "net.minecraft.client.renderer.entity.EntityRenderDispatcher";
     private static final String DISPATCHER_HOOK_CLASS_NAME = "com.Harbinger.Spore.Core.asmHooks.SporeEntityRenderDispatcherHook";
@@ -686,7 +686,8 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
             if (FMLEnvironment.dist == Dist.CLIENT && ENTITY_DISPATCHER_CLASS_NAME.equals(current.getName())) {
                 return true;
             }
-            if (!clazz.getName().startsWith(SPORE_PACKAGE_PREFIX) && ENTITY_RENDERER_CLASS_NAME.equals(current.getName())) {
+            if (ENTITY_RENDERER_CLASS_NAME.equals(current.getName())
+                    && !SporeClassFilter.isOwnInternalName(clazz.getName().replace('.', '/'))) {
                 return true;
             }
         }

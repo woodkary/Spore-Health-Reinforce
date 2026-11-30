@@ -93,6 +93,7 @@ public final class SporeTransformationService implements ISporeTransformationSer
         return List.of();
     }
     private static void init(){
+        SporeClassFilter.class.getName();
         SuperNameCache.class.getName();
         LifeCycleCallSiteHookResolver.class.getName();
         LifeCycleCallSiteHookSpec.class.getName();

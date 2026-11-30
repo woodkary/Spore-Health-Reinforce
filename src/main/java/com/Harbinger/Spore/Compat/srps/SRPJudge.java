@@ -66,6 +66,9 @@ public final class SRPJudge {
         return isSRPNamespace(key.getNamespace());
     }
     private static boolean isSRPNamespace(String namespace){
+        if ("sporesrp".equals(namespace)) {
+            return false;
+        }
         String lower=namespace.toLowerCase(Locale.ROOT);
         return lower.contains("srp")||
                 lower.contains("scape")&&lower.contains("run")&&lower.contains("parasite");

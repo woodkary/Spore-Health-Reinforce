@@ -1152,7 +1152,7 @@ public final class LifeCycleInvocationInspector
     }
 
     private boolean isOwnSporeClass(String name) {
-        return name != null && name.replace('.', '/').startsWith("com/Harbinger/Spore/");
+        return name != null && SporeClassFilter.isOwnInternalName(name.replace('.', '/'));
     }
 
     @Override

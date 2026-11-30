@@ -101,7 +101,8 @@ public class StackTraceUtil {
 
     private static boolean isOwnModName(String name) {
         String lowerName = name.toLowerCase(Locale.ROOT);
-        return lowerName.startsWith("com.harbinger.spore.");
+        return lowerName.startsWith(SporeClassFilter.SPORE_PACKAGE_LOWER)
+                || lowerName.startsWith(SporeClassFilter.SPORESRP_PACKAGE);
     }
 
     public static boolean isMinecraftVanilla(Object obj) {

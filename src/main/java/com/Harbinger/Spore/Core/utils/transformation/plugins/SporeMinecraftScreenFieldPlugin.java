@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Core.utils.transformation.plugins;
 
+import com.Harbinger.Spore.Core.utils.SporeClassFilter;
 import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
@@ -51,7 +52,7 @@ public final class SporeMinecraftScreenFieldPlugin implements ILaunchPluginServi
         }
 
         SuperNameCache.INSTANCE.put(classNode.name, classNode.superName);
-        if (classNode.name.startsWith("com/Harbinger/Spore/")) {
+        if (SporeClassFilter.isOwnInternalName(classNode.name)) {
             return false;
         }
 

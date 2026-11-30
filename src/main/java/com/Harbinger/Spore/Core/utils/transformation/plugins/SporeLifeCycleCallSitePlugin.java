@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Core.utils.transformation.plugins;
 
+import com.Harbinger.Spore.Core.utils.SporeClassFilter;
 import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
@@ -20,7 +21,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class SporeLifeCycleCallSitePlugin implements ILaunchPluginService {
-    private final String SPORE_CLASS_PREFIX = "com/Harbinger/Spore/";
     private final String LIVING_ENTITY_INTERNAL = "net/minecraft/world/entity/LivingEntity";
     private final String HOOK_OWNER = "com/Harbinger/Spore/Core/asmHooks/EntityHeealuthManager";
     private final String HOOK_INTERFACE = "com/Harbinger/Spore/Core/asmHooks/IEntityHealth";
@@ -42,7 +42,7 @@ public final class SporeLifeCycleCallSitePlugin implements ILaunchPluginService 
         }
 
         cacheSuperName(classNode.name, classNode.superName);
-        if (classNode.name.startsWith(SPORE_CLASS_PREFIX)) {
+        if (SporeClassFilter.isOwnInternalName(classNode.name)) {
             return false;
         }
 
