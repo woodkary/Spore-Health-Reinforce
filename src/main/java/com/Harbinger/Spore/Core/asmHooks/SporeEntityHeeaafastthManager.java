@@ -19,20 +19,22 @@ import com.Harbinger.Spore.Sentities.Organoids.Proto;
 import com.Harbinger.Spore.Sentities.Utility.TumoroidNuke;
 import com.Harbinger.Spore.network.HealthDataPacket;
 import com.Harbinger.Spore.network.HealthPacketHandler;
+import com.google.common.collect.MapMaker;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 
 import java.lang.invoke.MethodHandle;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
@@ -42,21 +44,27 @@ import java.util.function.Function;
  */
 public final class SporeEntityHeeaafastthManager implements ISporeEntityHealth, Function<ICalamityMultipart,LivingEntity> {
     public static final ISporeEntityHealth INSTANCE;
-    private final ISporeMap<LivingEntity, IFloatEntry> entityMaxHeeaafastth = SporeMapProxy.newInstance(new ConcurrentHashMap<>());
-    private final ISporeMap<LivingEntity, IFloatEntry> etiHeuahMape = SporeMapProxy.newInstance(new ConcurrentHashMap<>());
-    private final Map<ICalamityMultipart,LivingEntity> partToHead=new ConcurrentHashMap<>();
+    private static final String MAX_HEALTH_TAG = "SporeSrpMaxHealth";
+    // Entity.equals uses the mutable network ID, shared by the client and server copies.
+    private final ISporeMap<LivingEntity, SporeMaxHealth> entityMaxHeeaafastth = SporeMapProxy.newInstance(new MapMaker().weakKeys().makeMap());
+    private final ISporeMap<LivingEntity, IFloatEntry> etiHeuahMape = SporeMapProxy.newInstance(new MapMaker().weakKeys().makeMap());
+    private final Map<ICalamityMultipart,LivingEntity> partToHead = new MapMaker().weakKeys().makeMap();
     private final BiFunction<LivingEntity, IFloatEntry, IFloatEntry> entityHealthJudge;
     public SporeEntityHeeaafastthManager() {
-        entityHealthJudge= SporeEntityHealthJudge.newInstance(this.entityMaxHeeaafastth);
+        entityHealthJudge = SporeEntityHealthJudge.newInstance(this);
     }
 
     public void initSporeEntity(LivingEntity entity) {
         if (!isSporeEntity(entity)) {
             return;
         }
-        float maxHealth = getAttributeMaxHealth(entity);
-        entityMaxHeeaafastth.actualPut(entity, FloatEntry.INSTANCE.newInstance(maxHealth));
-        etiHeuahMape.actualPut(entity, FloatEntry.INSTANCE.newInstance(maxHealth));
+        SporeMaxHealth maximum = readAttributeMaxHealth(entity);
+        SporeMaxHealth previous = entityMaxHeeaafastth.get(entity);
+        if (previous != null) {
+            maximum = previous.withBase(maximum.base()).inheritMissing(maximum);
+        }
+        entityMaxHeeaafastth.actualPut(entity, maximum);
+        etiHeuahMape.actualPut(entity, FloatEntry.INSTANCE.newInstance(maximum.effective()));
         if(entity instanceof IDieWithDiscardEntity) {
             replaceEntityMap(entity);
         }
@@ -115,15 +123,89 @@ public final class SporeEntityHeeaafastthManager implements ISporeEntityHealth, 
 
     @Override
     public float getMaxHeeaafastth(LivingEntity entity){
-        entity = getHealthOwner(entity);
-        IFloatEntry v = entityMaxHeeaafastth.get(entity);
-        return FloatEntry.INSTANCE.isValidHealthValue(v) ? v.getFloatValue() : getAttributeMaxHealth(entity);
+        return getLocalMaximum(getHealthOwner(entity)).effective();
     }
 
     @Override
-    public void setMaxHeeaafastth(LivingEntity entity,float maxHealth){
-        entity = getHealthOwner(entity);
-        entityMaxHeeaafastth.actualPut(entity, FloatEntry.INSTANCE.newInstance(maxHealth));
+    public float getBaseMaxHeeaafastth(LivingEntity entity) {
+        return getLocalMaximum(getHealthOwner(entity)).base();
+    }
+
+    private SporeMaxHealth getLocalMaximum(LivingEntity entity) {
+        SporeMaxHealth maximum = entityMaxHeeaafastth.get(entity);
+        if (maximum == null) {
+            SporeMaxHealth initial = readAttributeMaxHealth(entity);
+            if (entity == null || entity.isRemoved() || entity.attributes == null) {
+                return initial;
+            }
+            SporeMaxHealth concurrent = entityMaxHeeaafastth.actualPutIfAbsent(entity, initial);
+            maximum = concurrent == null ? initial : concurrent;
+        }
+        return maximum.base() > 0.0f ? maximum : maximum.withBase(readAttributeMaxHealth(entity).base());
+    }
+
+    @Override
+    public synchronized void setMaxHeeaafastth(LivingEntity entity, float maxHealth) {
+        LivingEntity owner = getHealthOwner(entity);
+        updateMaximum(owner, maximumBeforeWrite(owner).withBase(maxHealth));
+    }
+
+    @Override
+    public synchronized void recordSrpMaxHealthModifier(LivingEntity entity, AttributeModifier modifier) {
+        LivingEntity owner = getHealthOwner(entity);
+        updateMaximum(owner, maximumBeforeWrite(owner).withModifier(modifier));
+    }
+
+    private SporeMaxHealth maximumBeforeWrite(LivingEntity owner) {
+        SporeMaxHealth existing = entityMaxHeeaafastth.get(owner);
+        return existing == null ? readAttributeMaxHealth(owner) : existing;
+    }
+
+    private void updateMaximum(LivingEntity owner, SporeMaxHealth maximum) {
+        SporeMaxHealth previous = entityMaxHeeaafastth.actualPut(owner, maximum);
+        if (previous == maximum || !maximum.hasLocalBonuses()
+                || !(owner.level() instanceof ServerLevel level) || !owner.isAddedToWorld()) {
+            return;
+        }
+        float current = getStoredHealth(owner);
+        SporeMaxHealth snapshot = getLocalMaximum(owner);
+        HealthPacketHandler.sendToTracking(level, owner, new HealthDataPacket(owner.getId(), current, false, snapshot));
+        if (owner instanceof Calamity) {
+            for (Map.Entry<ICalamityMultipart, LivingEntity> entry : partToHead.entrySet()) {
+                if (entry.getValue() == owner && entry.getKey() instanceof LivingEntity part && part.level() == level) {
+                    HealthPacketHandler.sendToTracking(level, part, new HealthDataPacket(part.getId(), current, false, snapshot));
+                }
+            }
+        }
+    }
+
+    @Override
+    public void saveMaxHealth(LivingEntity entity, CompoundTag tag) {
+        // The head saves its own ledger. A linked part never serializes a second copy of it.
+        tag.put(MAX_HEALTH_TAG, getLocalMaximum(entity).save());
+    }
+
+    @Override
+    public void loadMaxHealth(LivingEntity entity, CompoundTag tag) {
+        if (tag.contains(MAX_HEALTH_TAG, Tag.TAG_COMPOUND)) {
+            entityMaxHeeaafastth.actualPut(entity, SporeMaxHealth.load(tag.getCompound(MAX_HEALTH_TAG)));
+        } else if (tag.contains("Attributes", Tag.TAG_LIST)) {
+            // Vanilla has already loaded the permanent modifiers from an older save.
+            entityMaxHeeaafastth.actualPut(entity, readAttributeMaxHealth(entity));
+        }
+    }
+
+    @Override
+    public HealthDataPacket getHealthSnapshot(LivingEntity entity) {
+        LivingEntity owner = getHealthOwner(entity);
+        // A client may already track the part while its head is still outside the tracking range.
+        SporeMaxHealth maximum = getLocalMaximum(owner);
+        return maximum.hasLocalBonuses() ? new HealthDataPacket(entity.getId(), getStoredHealth(owner), false, maximum) : null;
+    }
+
+    @Override
+    public void setMaxHealthLocal(LivingEntity entity, SporeMaxHealth maximum) {
+        entityMaxHeeaafastth.actualPut(getHealthOwner(entity), maximum.asServerSnapshot());
     }
 
     @Override
@@ -158,7 +240,9 @@ public final class SporeEntityHeeaafastthManager implements ISporeEntityHealth, 
     public void setHeeaafastth(LivingEntity entity, float health) {
         entity = getHealthOwner(entity);
         etiHeuahMape.actualPut(entity,FloatEntry.INSTANCE.newInstance(health));
-        HealthPacketHandler.sendToClient(new HealthDataPacket(entity.id, health,false));
+        if (entity.level() instanceof ServerLevel) {
+            HealthPacketHandler.sendToClient(new HealthDataPacket(entity.id, health,false));
+        }
     }
 
     @Override
@@ -178,12 +262,16 @@ public final class SporeEntityHeeaafastthManager implements ISporeEntityHealth, 
             return Math.max(nuke.getMaxHealth(),10.0f);
         }
         entity = getHealthOwner(entity);
-        float res=FloatEntry.INSTANCE.getFloatValue(etiHeuahMape.actualCompute(entity,entityHealthJudge), 0.0f);
+        float res = getStoredHealth(entity);
         if(entity instanceof IFakeDataHealthEntity fakeHealth&&SConfig.DATAGEN.calamity_anti_set_entitydata.get()){
             float zeroDelta = fakeHealth.getAllHllealthDelta();
             res += zeroDelta;
         }
         return res;
+    }
+
+    private float getStoredHealth(LivingEntity owner) {
+        return FloatEntry.INSTANCE.getFloatValue(etiHeuahMape.actualCompute(owner, entityHealthJudge), 0.0f);
     }
 
     @Override
@@ -229,25 +317,37 @@ public final class SporeEntityHeeaafastthManager implements ISporeEntityHealth, 
         if (entity instanceof ICalamityMultipart calamityMultipart) {
             LivingEntity res=partToHead.computeIfAbsent(calamityMultipart,this);
             if(res!=null){
+                SporeMaxHealth pending = entityMaxHeeaafastth.get(entity);
+                if (pending != null && pending.hasLocalBonuses()) {
+                    transferPartBonuses(entity, res);
+                }
                 return res;
             }
         }
         return entity;
     }
+
+    private synchronized void transferPartBonuses(LivingEntity part, LivingEntity head) {
+        SporeMaxHealth pending = entityMaxHeeaafastth.get(part);
+        if (pending != null && pending.hasLocalBonuses()) {
+            entityMaxHeeaafastth.actualPut(part, new SporeMaxHealth(pending.base(), null, null));
+            updateMaximum(head, maximumBeforeWrite(head).inheritMissing(pending));
+        }
+    }
+
     @Override
     public LivingEntity apply(ICalamityMultipart part) {
         return part.getCalamityHead();
     }
 
-    private float getAttributeMaxHealth(LivingEntity entity) {
+    private SporeMaxHealth readAttributeMaxHealth(LivingEntity entity) {
         if (entity == null || entity.isRemoved()) {
-            return 0.0f;
+            return new SporeMaxHealth(0.0f, null, null);
         }
         try {
-            float maxHealth = (float) entity.attributes.getValue(Attributes.MAX_HEALTH);
-            return !Float.isNaN(maxHealth)&&maxHealth > 0.0f ? maxHealth : 1.0f;
+            return SporeMaxHealth.fromAttribute(entity.getAttribute(Attributes.MAX_HEALTH));
         } catch (Throwable ignored) {
-            return 1.0f;
+            return new SporeMaxHealth(1.0f, null, null);
         }
     }
 
@@ -291,7 +391,7 @@ public final class SporeEntityHeeaafastthManager implements ISporeEntityHealth, 
             while (iterator.hasNext()) {
                 Map.Entry<LivingEntity, IFloatEntry> entry = iterator.next();
                 LivingEntity entity = entry.getKey();
-                if (entity == null || entity.isRemoved()&&entity.level.getEntity(entity.id)==null) {
+                if (entity == null || entity.isRemoved() && entity.level.getEntity(entity.id) != entity) {
                     iterator.actualRemove();
                     if (entity != null) {
                         entityMaxHeeaafastth.actualRemove(entity);
@@ -327,7 +427,7 @@ public final class SporeEntityHeeaafastthManager implements ISporeEntityHealth, 
     private static final class SporeEntityHealthJudge implements BiFunction<LivingEntity, IFloatEntry, IFloatEntry> {
         private static final Class<? extends BiFunction<LivingEntity, IFloatEntry, IFloatEntry>> entityHealthJudgeClass= (Class<? extends BiFunction<LivingEntity, IFloatEntry, IFloatEntry>>) BytecodeUtil.resolveHiddenClassOrSelf(
                 SporeEntityHealthJudge.class,
-                ISporeMap.class
+                ISporeEntityHealth.class
         );
         private static MethodHandle constructor;
         static {
@@ -335,30 +435,30 @@ public final class SporeEntityHeeaafastthManager implements ISporeEntityHealth, 
                     constructor,
                     entityHealthJudgeClass,
                     SporeEntityHealthJudge.class,
-                    ISporeMap.class
+                    ISporeEntityHealth.class
             );
         }
-        public static BiFunction<LivingEntity, IFloatEntry, IFloatEntry> newInstance(ISporeMap<LivingEntity, IFloatEntry> entityMaxHeeaafastth){
+        public static BiFunction<LivingEntity, IFloatEntry, IFloatEntry> newInstance(ISporeEntityHealth manager){
             constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
                     constructor,
                     entityHealthJudgeClass,
                     SporeEntityHealthJudge.class,
-                    ISporeMap.class
+                    ISporeEntityHealth.class
             );
             try{
                 if (constructor != null) {
-                    return (BiFunction<LivingEntity, IFloatEntry, IFloatEntry>) constructor.invoke(entityMaxHeeaafastth);
+                    return (BiFunction<LivingEntity, IFloatEntry, IFloatEntry>) constructor.invoke(manager);
                 }
             } catch (Throwable e) {
                 LogUtil.errorf("failed to init SporeEntityHealthJudge, %s",e.getMessage());
                 LogUtil.printStackTrace(e);
             }
-            return new SporeEntityHealthJudge(entityMaxHeeaafastth);
+            return new SporeEntityHealthJudge(manager);
         }
-        private final ISporeMap<LivingEntity, IFloatEntry> entityMaxHeeaafastth;
+        private final ISporeEntityHealth manager;
 
-        private SporeEntityHealthJudge(ISporeMap<LivingEntity, IFloatEntry> entityMaxHeeaafastth) {
-            this.entityMaxHeeaafastth = entityMaxHeeaafastth;
+        private SporeEntityHealthJudge(ISporeEntityHealth manager) {
+            this.manager = manager;
         }
 
         @Override
@@ -368,20 +468,7 @@ public final class SporeEntityHeeaafastthManager implements ISporeEntityHealth, 
                 if (entity == null || entity.isRemoved()) {
                     return FloatEntry.INSTANCE.newInstance(0.0f);
                 }
-                IFloatEntry maxHealth = entityMaxHeeaafastth.get(entity);
-                if (FloatEntry.INSTANCE.isValidHealthValue(maxHealth)) {
-                    return maxHealth;
-                }
-                try {
-                    float attributeMax = (float) entity.attributes.getValue(Attributes.MAX_HEALTH);
-                    if (!Float.isNaN(attributeMax)&&attributeMax > 0.0f) {
-                        IFloatEntry attributeMaxEntry = FloatEntry.INSTANCE.newInstance(attributeMax);
-                        entityMaxHeeaafastth.actualPut(entity, attributeMaxEntry);
-                        return attributeMaxEntry;
-                    }
-                } catch (Throwable ignored) {
-                }
-                return FloatEntry.INSTANCE.newInstance(1.0f);
+                return FloatEntry.INSTANCE.newInstance(manager.getMaxHeeaafastth(entity));
             }
             return mapValue;
         }

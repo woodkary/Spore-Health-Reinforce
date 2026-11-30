@@ -2,6 +2,9 @@ package com.Harbinger.Spore.network;
 
 import com.Harbinger.Spore.Spore;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
@@ -25,5 +28,13 @@ public class HealthPacketHandler {
         if (!Thread.currentThread().getName().contains("Render")) {
             ENTITY_HEALTH_CHANNEL.send(PacketDistributor.ALL.noArg(), msg);
         }
+    }
+
+    public static void sendToTracking(ServerLevel level, LivingEntity entity, HealthDataPacket snapshot) {
+        level.getChunkSource().broadcast(entity, ENTITY_HEALTH_CHANNEL.toVanillaPacket(snapshot, NetworkDirection.PLAY_TO_CLIENT));
+    }
+
+    public static void sendToPlayer(ServerPlayer player, HealthDataPacket snapshot) {
+        player.connection.send(ENTITY_HEALTH_CHANNEL.toVanillaPacket(snapshot, NetworkDirection.PLAY_TO_CLIENT));
     }
 }

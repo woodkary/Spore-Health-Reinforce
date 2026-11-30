@@ -37,6 +37,8 @@ import com.Harbinger.Spore.Sitems.Guns.AbstractSporeGun;
 import com.Harbinger.Spore.Sitems.PCI;
 import com.Harbinger.Spore.Sitems.SporeHorseArmor;
 import com.Harbinger.Spore.Spore;
+import com.Harbinger.Spore.network.HealthDataPacket;
+import com.Harbinger.Spore.network.HealthPacketHandler;
 import com.Harbinger.Spore.network.ResetRenderRequest;
 import com.Harbinger.Spore.network.ResetRenderRequestHandler;
 import com.mojang.brigadier.CommandDispatcher;
@@ -239,6 +241,18 @@ public class HandlerEvents {
         ChunkLoaderHelper.clearRuntimeRequests();
         SporeSavedData.clearRuntimeEntityReferences();
     }
+
+    @SubscribeEvent
+    public static void onStartTracking(PlayerEvent.StartTracking event) {
+        if (event.getEntity() instanceof ServerPlayer player && event.getTarget() instanceof LivingEntity entity
+                && SporeJudge.isSporeEntity(entity)) {
+            HealthDataPacket snapshot = SporeEntityHeeaafastthManager.INSTANCE.getHealthSnapshot(entity);
+            if (snapshot != null) {
+                HealthPacketHandler.sendToPlayer(player, snapshot);
+            }
+        }
+    }
+
     @SubscribeEvent
     public static void onLivingSpawned(EntityJoinLevelEvent event) {
         if (event != null && event.getEntity() != null) {

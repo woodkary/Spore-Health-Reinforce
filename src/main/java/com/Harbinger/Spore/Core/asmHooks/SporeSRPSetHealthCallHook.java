@@ -5,6 +5,9 @@ import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
 import com.Harbinger.Spore.Core.utils.HeasdalthUtil;
 import com.Harbinger.Spore.Core.utils.SporeJudge;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 
 public final class SporeSRPSetHealthCallHook implements ISetHealthCallHook {
     public static final ISetHealthCallHook INSTANCE;
@@ -19,6 +22,15 @@ public final class SporeSRPSetHealthCallHook implements ISetHealthCallHook {
             EntityHeealuthManager.INSTANCE.hurt(entity, damage);
         }
         HeasdalthUtil.INSTANCE.setHeeaatth(entity, targetHealth);
+    }
+
+    @Override
+    public void applySrpAttributeModifier(AttributeInstance instance, AttributeModifier modifier, LivingEntity entity) {
+        instance.addPermanentModifier(modifier);
+        if (SporeJudge.isSporeEntity(entity) && SporeMaxHealth.accepts(modifier)
+                && instance == entity.getAttribute(Attributes.MAX_HEALTH)) {
+            SporeEntityHeeaafastthManager.INSTANCE.recordSrpMaxHealthModifier(entity, modifier);
+        }
     }
     static{
         Class<? extends ISetHealthCallHook>[] clazz=new Class[1];

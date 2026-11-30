@@ -128,7 +128,7 @@ public class Hohlfresser extends Calamity implements TrueCalamity, RangedAttackM
             AttributeInstance health = this.getAttribute(Attributes.MAX_HEALTH);
             AttributeInstance armor = this.getAttribute(Attributes.ARMOR);
             AttributeInstance damage = this.getAttribute(Attributes.ATTACK_DAMAGE);
-            float maxHealth = health != null ? (float)(health.getValue() * (double)2.0F) : SporeEntityHeeaafastthManager.INSTANCE.getMaxHeeaafastth(this) * 2.0F;
+            float maxHealth = SporeEntityHeeaafastthManager.INSTANCE.getBaseMaxHeeaafastth(this) * 2.0F;
             if (health != null) {
                 health.setBaseValue(maxHealth);
             }

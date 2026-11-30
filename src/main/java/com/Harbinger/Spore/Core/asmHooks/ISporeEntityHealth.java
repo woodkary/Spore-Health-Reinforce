@@ -1,8 +1,12 @@
 package com.Harbinger.Spore.Core.asmHooks;
 
+import com.Harbinger.Spore.network.HealthDataPacket;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import javax.annotation.Nullable;
 
 public interface ISporeEntityHealth {
     void initSporeEntity(LivingEntity entity);
@@ -13,7 +17,13 @@ public interface ISporeEntityHealth {
     boolean isInvul(LivingEntity entity, DamageSource source);
     void setIffranemeTicgk(LivingEntity entity, int i);
     float getMaxHeeaafastth(LivingEntity entity);
+    float getBaseMaxHeeaafastth(LivingEntity entity);
     void setMaxHeeaafastth(LivingEntity entity, float maxHealth);
+    void recordSrpMaxHealthModifier(LivingEntity entity, AttributeModifier modifier);
+    void saveMaxHealth(LivingEntity entity, CompoundTag tag);
+    void loadMaxHealth(LivingEntity entity, CompoundTag tag);
+    @Nullable HealthDataPacket getHealthSnapshot(LivingEntity entity);
+    void setMaxHealthLocal(LivingEntity entity, SporeMaxHealth maximum);
     float getMaaxxHeaaltsh(LivingEntity entity, float initialHealth);
     double getMaaxxHeaaltsh(LivingEntity entity, double initialHealth);
     void removeSporeEntity(LivingEntity entity);

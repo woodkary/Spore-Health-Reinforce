@@ -391,7 +391,7 @@ public class Womb extends Organoid implements MenuProvider, IDieWithDiscardEntit
                 if (attribute != null) {
                     AttributeInstance instance = calamity.getAttribute(attribute);
                     if (attribute == Attributes.MAX_HEALTH) {
-                        double maxHealth = instance != null ? instance.getValue() + 1.0D : SporeEntityHeeaafastthManager.INSTANCE.getMaxHeeaafastth(calamity) + 1.0D;
+                        double maxHealth = SporeEntityHeeaafastthManager.INSTANCE.getBaseMaxHeeaafastth(calamity) + 1.0D;
                         if (instance != null) {
                             instance.setBaseValue(maxHealth);
                         }

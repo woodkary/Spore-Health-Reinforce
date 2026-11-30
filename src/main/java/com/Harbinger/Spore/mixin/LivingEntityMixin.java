@@ -2,6 +2,8 @@ package com.Harbinger.Spore.mixin;
 
 import com.Harbinger.Spore.Core.Seffects;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
+import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
+import com.Harbinger.Spore.Core.utils.SporeJudge;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.entity.LivingEntity;
@@ -29,10 +31,23 @@ public class LivingEntityMixin {
     }
     @Inject(method="addAdditionalSaveData",at=@At("RETURN"))
     public void addAdditionalHeealtthDalta(CompoundTag compoundTag, CallbackInfo ci){
+        if (SporeJudge.isSporeEntity(spore$Self)) {
+            SporeEntityHeeaafastthManager.INSTANCE.saveMaxHealth(spore$Self, compoundTag);
+        }
         if(EntityHeealuthManager.INSTANCE.containsDeltaKey(spore$Self)){
             compoundTag.putFloat("heealtthDalta",EntityHeealuthManager.INSTANCE.getHeealtthDelta(spore$Self));
         }
     }
+
+    @Inject(method = "readAdditionalSaveData", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/entity/ai/attributes/AttributeMap;load(Lnet/minecraft/nbt/ListTag;)V",
+            shift = At.Shift.AFTER))
+    private void spore$loadMaxHealth(CompoundTag tag, CallbackInfo ci) {
+        if (SporeJudge.isSporeEntity(spore$Self) && !spore$Self.isAddedToWorld()) {
+            SporeEntityHeeaafastthManager.INSTANCE.loadMaxHealth(spore$Self, tag);
+        }
+    }
+
     @Inject(method="readAdditionalSaveData",at=@At("RETURN"))
     public void readAdditionalHeealtthDalta(CompoundTag compoundTag, CallbackInfo ci){
         if(compoundTag.contains("heealtthDalta")){
