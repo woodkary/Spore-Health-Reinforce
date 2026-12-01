@@ -115,6 +115,7 @@ public final class ASMHurtArrowUtil implements IASMHurtArrow, IOptionalClassValu
         DamageSource source=projectile.level().damageSources().mobProjectile(projectile, own);
         SporeAttackUtil.INSTANCE.attack(liv,own,source, projectile instanceof AbstractArrow arrow?arrowDamage(arrow):1.0f);
         if(projectile.getPersistentData().contains("spore_sporeSRP:frostLevel")){
+            liv.invulnerableTime=0;
             int frostLevel=projectile.getPersistentData().getInt("spore_sporeSRP:frostLevel");
             DamageSource freeze = new DamageSource(target.level.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE).getHolderOrThrow(DamageTypes.FREEZE), own,own);
             SporeAttackUtil.INSTANCE.attack(liv, own, freeze, frostLevel*2.0f);
