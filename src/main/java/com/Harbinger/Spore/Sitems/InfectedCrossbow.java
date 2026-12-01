@@ -6,6 +6,7 @@ import com.Harbinger.Spore.Fluids.BileLiquid;
 import com.Harbinger.Spore.Sitems.BaseWeapons.SporeToolsMutations;
 import com.Harbinger.Spore.Sitems.BaseWeapons.SporeWeaponData;
 import com.google.common.collect.Lists;
+import com.maha_fish.sporesrp.enchantment.ModEnchantments;
 import net.minecraft.ChatFormatting;
 import net.minecraft.advancements.CriteriaTriggers;
 import net.minecraft.client.gui.screens.Screen;
@@ -39,6 +40,7 @@ import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.fml.ModList;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -230,8 +232,12 @@ public final class InfectedCrossbow extends CrossbowItem implements SporeWeaponD
                     ((AbstractArrow)projectile).pickup = AbstractArrow.Pickup.CREATIVE_ONLY;
                 }
             }
-            if(this.getVariant(bowItem) == SporeToolsMutations.BEZERK) {
+            int frostLevel= ModList.get().isLoaded("sporesrp")?bowItem.getEnchantmentLevel(ModEnchantments.FROST_SHOT.get()):0;
+            if(this.getVariant(bowItem) == SporeToolsMutations.BEZERK||frostLevel>0) {
                 ASMHurtArrowUtil.INSTANCE.wrap(projectile);
+                if(frostLevel>0) {
+                    projectile.getPersistentData().putInt("spore_sporeSRP:frostLevel", frostLevel);
+                }
             }
 
             if (entity instanceof CrossbowAttackMob crossbowattackmob) {

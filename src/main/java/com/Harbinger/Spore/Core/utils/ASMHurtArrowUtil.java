@@ -1,8 +1,10 @@
 package com.Harbinger.Spore.Core.utils;
 
 import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -112,6 +114,11 @@ public final class ASMHurtArrowUtil implements IASMHurtArrow, IOptionalClassValu
         }
         DamageSource source=projectile.level().damageSources().mobProjectile(projectile, own);
         SporeAttackUtil.INSTANCE.attack(liv,own,source, projectile instanceof AbstractArrow arrow?arrowDamage(arrow):1.0f);
+        if(projectile.getPersistentData().contains("spore_sporeSRP:frostLevel")){
+            int frostLevel=projectile.getPersistentData().getInt("spore_sporeSRP:frostLevel");
+            DamageSource freeze = new DamageSource(target.level.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE).getHolderOrThrow(DamageTypes.FREEZE), own,own);
+            SporeAttackUtil.INSTANCE.attack(liv, own, freeze, frostLevel*2.0f);
+        }
         liv.invulnerableTime=0;
     }
     private float arrowDamage(AbstractArrow arrow){

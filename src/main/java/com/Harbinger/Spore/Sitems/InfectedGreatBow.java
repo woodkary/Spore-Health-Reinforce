@@ -8,6 +8,7 @@ import com.Harbinger.Spore.Sitems.BaseWeapons.SporeWeaponData;
 import com.google.common.collect.ImmutableMultimap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Multimap;
+import com.maha_fish.sporesrp.enchantment.ModEnchantments;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -35,6 +36,7 @@ import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.common.ForgeMod;
+import net.minecraftforge.fml.ModList;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -97,8 +99,12 @@ public final class InfectedGreatBow extends BowItem implements SporeWeaponData {
                         if (EnchantmentHelper.getItemEnchantmentLevel(Enchantments.FLAMING_ARROWS, stack) > 0) {
                             abstractarrow.setSecondsOnFire(100);
                         }
-                        if(this.getVariant(stack) == SporeToolsMutations.BEZERK) {
+                        int frostLevel= ModList.get().isLoaded("sporesrp")?stack.getEnchantmentLevel(ModEnchantments.FROST_SHOT.get()):0;
+                        if(this.getVariant(stack) == SporeToolsMutations.BEZERK||frostLevel>0) {
                             ASMHurtArrowUtil.INSTANCE.wrap(abstractarrow);
+                            if(frostLevel>0) {
+                                abstractarrow.getPersistentData().putInt("spore_sporeSRP:frostLevel", frostLevel);
+                            }
                         }
 
                         this.hurtTool(stack,player,1);

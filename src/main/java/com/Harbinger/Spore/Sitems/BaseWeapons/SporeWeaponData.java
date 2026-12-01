@@ -3,8 +3,11 @@ package com.Harbinger.Spore.Sitems.BaseWeapons;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.Seffects;
 import com.Harbinger.Spore.Core.Senchantments;
+import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
+import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
 import com.Harbinger.Spore.Core.utils.effects.SporeEffectsUtil;
+import com.maha_fish.sporesrp.enchantment.ModEnchantments;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.util.Mth;
@@ -18,6 +21,9 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.npc.Npc;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraftforge.fml.ModList;
 import org.jetbrains.annotations.Nullable;
 
 public interface SporeWeaponData {
@@ -68,10 +74,24 @@ public interface SporeWeaponData {
         if(stack.getEnchantmentLevel(Senchantments.CRYOGENIC_ASPECT.get()) > 0){
             flag|=2;
         }
+        //第3位代表真伤武器DamagePiercingModifier
         DamagePiercingModifier trueDamageWeapon=null;
         if(stack.getItem() instanceof DamagePiercingModifier mod){
             flag|=4;
             trueDamageWeapon=mod;
+        }
+        //第4位代表sporesrp的fungal bane附魔，第5位代表sporesrp的frost aspect附魔
+        int baneLevel = 0;
+        int frostLevel = 0;
+        if(ModList.get().isLoaded("sporesrp")){
+            baneLevel=stack.getEnchantmentLevel(ModEnchantments.FUNGAL_BANE.get());
+            if(baneLevel>0){
+                flag|=8;
+            }
+            frostLevel=stack.getEnchantmentLevel(ModEnchantments.FROST_ASPECT.get());
+            if(frostLevel>0){
+                flag|=16;
+            }
         }
         if(flag==0){
             return false;
@@ -89,6 +109,13 @@ public interface SporeWeaponData {
         }
         if((flag&4)!=0&&target instanceof LivingEntity living) {
             SporeAttackUtil.INSTANCE.dealDamage(living,player,living.damageSources().playerAttack(player),trueDamageWeapon.getMinimalDamage(2.0f));
+        }
+        if((flag&8)!=0&&target instanceof LivingEntity living&&SporeJudge.isSporeEntity(living)) {
+            SporeEntityHeeaafastthManager.INSTANCE.hurrt(living,living.damageSources().playerAttack(player),2.5F * (float)baneLevel);
+        }
+        if((flag&16)!=0&&target instanceof LivingEntity living) {
+            DamageSource freeze = new DamageSource(target.level.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE).getHolderOrThrow(DamageTypes.FREEZE), player, player);
+            SporeAttackUtil.INSTANCE.attack(living, player, freeze, frostLevel*0.5f+0.5f);
         }
         return false;
     }
