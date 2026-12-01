@@ -26,6 +26,7 @@ import com.Harbinger.Spore.Sentities.Utility.ScentEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -651,6 +652,14 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
     public float adaptDamage(DamageSource source, float damage) {
         if (level().isClientSide) {
             return damage;
+        }
+        ResourceLocation frostbiteId = ResourceLocation.tryParse("spore:frostbite");
+        if (frostbiteId != null) {
+            MobEffect frostbite = BuiltInRegistries.MOB_EFFECT.get(frostbiteId);
+            if (frostbite != null && this.hasEffect(frostbite)) {
+                sendHurtFeedback(AdaptableHurtColor.RED);
+                return damage;
+            }
         }
         if(source!=null&&source.is(DamageTypes.FREEZE)){
             sendHurtFeedback(AdaptableHurtColor.RED);
