@@ -6,7 +6,8 @@
   "refmap": "spore.refmap.json",
   "mixins": [
     "LivingEntityMixin",
-    "MobMixin"
+    "MobMixin",
+    "SporeSRPEntityRemovalMixin"
   ],
   "client": [
     "LocalPlayerMixin"
