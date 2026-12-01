@@ -235,6 +235,9 @@ public final class InfectedCrossbow extends CrossbowItem implements SporeWeaponD
             int frostLevel= ModList.get().isLoaded("sporesrp")?bowItem.getEnchantmentLevel(ModEnchantments.FROST_SHOT.get()):0;
             if(this.getVariant(bowItem) == SporeToolsMutations.BEZERK||frostLevel>0) {
                 ASMHurtArrowUtil.INSTANCE.wrap(projectile);
+                if(this.getVariant(bowItem) == SporeToolsMutations.BEZERK){
+                    projectile.getPersistentData().putBoolean("spore:berserkArrow",true);
+                }
                 if(frostLevel>0) {
                     projectile.getPersistentData().putInt("spore_sporeSRP:frostLevel", frostLevel);
                 }

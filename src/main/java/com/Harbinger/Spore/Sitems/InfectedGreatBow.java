@@ -102,6 +102,9 @@ public final class InfectedGreatBow extends BowItem implements SporeWeaponData {
                         int frostLevel= ModList.get().isLoaded("sporesrp")?stack.getEnchantmentLevel(ModEnchantments.FROST_SHOT.get()):0;
                         if(this.getVariant(stack) == SporeToolsMutations.BEZERK||frostLevel>0) {
                             ASMHurtArrowUtil.INSTANCE.wrap(abstractarrow);
+                            if(this.getVariant(stack) == SporeToolsMutations.BEZERK){
+                                abstractarrow.getPersistentData().putBoolean("spore:berserkArrow",true);
+                            }
                             if(frostLevel>0) {
                                 abstractarrow.getPersistentData().putInt("spore_sporeSRP:frostLevel", frostLevel);
                             }
