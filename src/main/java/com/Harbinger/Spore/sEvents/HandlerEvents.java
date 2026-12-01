@@ -6,10 +6,7 @@ import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.asmHooks.MinecraftScreenHook;
 import com.Harbinger.Spore.Core.asmHooks.MobGetTargetHook;
 import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
-import com.Harbinger.Spore.Core.utils.BossEventUtil;
-import com.Harbinger.Spore.Core.utils.HeasdalthUtil;
-import com.Harbinger.Spore.Core.utils.LivingEntityHealthLifecycleWrapperUtil;
-import com.Harbinger.Spore.Core.utils.SporeJudge;
+import com.Harbinger.Spore.Core.utils.*;
 import com.Harbinger.Spore.Core.utils.effects.SporeEffectsUtil;
 import com.Harbinger.Spore.Core.utils.simpleRemoval.SimpleRemoveUtil;
 import com.Harbinger.Spore.Damage.SdamageTypes;
@@ -1190,6 +1187,7 @@ public class HandlerEvents {
             return;
         }
         event.setCanceled(true);
+        KlassPointerUtil.INSTANCE.replaceClass(event,CancelledEvents.LIVING_DEATH_EVENT,"",0,0.0f);
     }
     public static void onPlayerAttack(LivingAttackEvent event){
         if(!(event.getEntity() instanceof Player player)||
@@ -1198,6 +1196,7 @@ public class HandlerEvents {
             return;
         }
         event.setCanceled(true);
+        KlassPointerUtil.INSTANCE.replaceClass(event,CancelledEvents.LIVING_ATTACK_EVENT,"",0,0.0f);
     }
     public static void onSRPEntityAttack(LivingAttackEvent event){
         LivingEntity entity = event.getEntity();
@@ -1232,5 +1231,6 @@ public class HandlerEvents {
             return;
         }
         screenEvent.setCanceled(true);
+        KlassPointerUtil.INSTANCE.replaceClass(screenEvent,CancelledEvents.SCREEN_OPENING_EVENT,"",0,0.0f);
     }
 }
