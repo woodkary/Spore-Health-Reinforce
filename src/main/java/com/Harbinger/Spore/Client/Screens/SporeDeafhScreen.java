@@ -51,22 +51,11 @@ public final class SporeDeafhScreen extends Screen implements Button.OnPress,Run
     }
 
     private void handleExitToTitleScreen() {
-        if (this.hardcore) {
-            this.exitToTitleScreen();
-        } else {
-            ConfirmScreen $$0 = new DeathScreen.TitleConfirmScreen(this, Component.translatable("deathScreen.quit.confirm"), CommonComponents.EMPTY, Component.translatable("deathScreen.titleScreen"), Component.translatable("deathScreen.respawn"));
-            this.minecraft.setScreen($$0);
-            $$0.setDelay(20);
-        }
+        this.minecraft.setScreen(this);
     }
 
     private void exitToTitleScreen() {
-        if (this.minecraft.level != null) {
-            this.minecraft.level.disconnect();
-        }
-
-        this.minecraft.clearLevel(new GenericDirtMessageScreen(Component.translatable("menu.savingLevel")));
-        this.minecraft.setScreen(new TitleScreen());
+        this.minecraft.setScreen(this);
     }
 
     public void render(GuiGraphics p_283488_, int p_283551_, int p_283002_, float p_281981_) {
