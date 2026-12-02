@@ -230,6 +230,12 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
     private boolean containsKey(Map<EntityType<?>, Integer> map, EntityType<?> type) {
         return type!=null&&map.containsKey(type);
     }
+    private boolean containsKey(Map<Integer, Integer> map, Integer id) {
+        return id!=null&&map.containsKey(id);
+    }
+    private boolean containsKey(Map<UUID, Integer> map, UUID uuid) {
+        return uuid!=null&&map.containsKey(uuid);
+    }
     @Override
     public boolean checkIsRemovedAndUpdate(Object target){
         if(target instanceof ChunkMap.TrackedEntity entity){
@@ -335,7 +341,9 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
     @Override
     public boolean isRemoved(Entity entity){
         return containsKey(entity.level.isClientSide?clientNotSpawning:serverNotSpawning,entity.getClass())||
-                containsKey(entity.level.isClientSide?clientTypeNotSpawning:serverTypeNotSpawning,entity.getType());
+                containsKey(entity.level.isClientSide?clientTypeNotSpawning:serverTypeNotSpawning,entity.getType())||
+                containsKey(entity.level.isClientSide?clientIdNotSpawning:serverIdNotSpawning,entity.id)||
+                containsKey(entity.level.isClientSide?clientUuidNotSpawning:serverUuidNotSpawning,entity.uuid);
     }
     @Override
     public boolean isRemoved(Integer id){
