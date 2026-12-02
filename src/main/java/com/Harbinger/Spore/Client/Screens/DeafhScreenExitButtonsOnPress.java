@@ -43,7 +43,6 @@ public final class DeafhScreenExitButtonsOnPress implements Button.OnPress {
 
     @Override
     public void onPress(Button button) {
-        minecraft.player.respawn();
         button.active = false;
     }
 }

@@ -152,8 +152,7 @@ public final class SporeDeafhScreen extends Screen implements Button.OnPress,Run
             this.exitToTitleScreen();
             return;
         }
-        this.minecraft.player.respawn();
-        this.minecraft.setScreen(null);
+        this.minecraft.setScreen(this);
 
 
 
