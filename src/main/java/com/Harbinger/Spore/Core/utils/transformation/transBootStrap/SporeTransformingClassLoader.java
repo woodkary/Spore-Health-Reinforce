@@ -26,7 +26,7 @@ public final class SporeTransformingClassLoader extends TransformingClassLoader 
         if(name.startsWith("com.Harbinger.Spore.Core.")||
             name.startsWith("com/Harbinger/Spore/Core/")||
             name.startsWith("com.Harbinger.Spore.mixin.")||
-            name.startsWith("com/Harbinger/Spore/Core/mixin/")) {
+            name.startsWith("com/Harbinger/Spore/mixin/")) {
             return bytes;
         }
         return super.maybeTransformClassBytes(bytes, name, context);
