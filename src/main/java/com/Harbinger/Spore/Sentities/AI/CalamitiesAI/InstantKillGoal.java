@@ -4,6 +4,8 @@ import com.Harbinger.Spore.Compat.srps.SRPJudge;
 import com.Harbinger.Spore.Core.Ssounds;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Sentities.BaseEntities.Calamity;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
 
@@ -22,6 +24,16 @@ public class InstantKillGoal extends Goal {
             this.calamity.setStun(60);
             this.calamity.setInstantKillRemain(60);
             this.calamity.playSound(Ssounds.SPORE_BURST.get());
+            slowNearbyTargets();
+        }
+    }
+    private void slowNearbyTargets(){
+        for (LivingEntity living : this.calamity.level().getEntitiesOfClass(
+                LivingEntity.class,
+                this.calamity.getBoundingBox().inflate(16.0),
+                liv -> EntityHeealuthManager.INSTANCE.rawIsAlliive(liv) &&
+                        (SRPJudge.isSRPEntity(liv)||Math.max(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(liv),liv.getMaxHealth())>=10000.0f))) {
+            living.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN,60,10),null);
         }
     }
 
