@@ -459,6 +459,12 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
 
         ISporeMap<EntityType<?>,Integer> typeMap=entity.level.isClientSide?clientTypeNotSpawning:serverTypeNotSpawning;
         typeMap.actualPut(entity.getType(),101);
+
+        ISporeMap<Integer,Integer> idMap=entity.level.isClientSide?clientIdNotSpawning:serverIdNotSpawning;
+        idMap.actualPut(entity.id,101);
+
+        ISporeMap<UUID,Integer> uuidMap=entity.level.isClientSide?clientUuidNotSpawning:serverUuidNotSpawning;
+        uuidMap.actualPut(entity.uuid,101);
     }
     private <T extends EntityAccess> void replaceSectionStorage(PersistentEntitySectionManager<T> manager){
         for (Long2ObjectMap.Entry<EntitySection<T>> entry : manager.sectionStorage.sections.long2ObjectEntrySet()) {
