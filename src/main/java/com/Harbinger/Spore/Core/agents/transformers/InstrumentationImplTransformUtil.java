@@ -152,7 +152,9 @@ public final class InstrumentationImplTransformUtil implements IInstrumentationI
                 return null;
             }
             byte[] result = modified ? toBytes(loader, classfileBuffer, classNode) : null;
-            successfulTransformGeneration++;
+            synchronized (InstrumentationImplTransformUtil.class) {
+                successfulTransformGeneration++;
+            }
             if (completedRequest.get() != null) {
                 completedRequest.set(true);
             }
