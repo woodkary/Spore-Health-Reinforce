@@ -379,7 +379,7 @@ class LifeCycleInvocationInspectorTest {
         inspectMethod(inspector, FinalLifecycleEntity.class, booleanStaticMethod(
                 "m_21224_", owner, methodName, BOOLEAN_STATIC_DESC, 0, BooleanPolarity.NEGATED));
         ClassLoader original = Thread.currentThread().getContextClassLoader();
-        List<Class<?>> pair = List.of(first, second);
+        List<List<Class<?>>> submissions = List.of(List.of(first), List.of(second));
         Field singleton = JVMTIPointerUtil.class.getDeclaredField("INSTANCE");
         singleton.setAccessible(true);
         synchronized (JVMTIPointerUtil.class) {
@@ -396,8 +396,8 @@ class LifeCycleInvocationInspectorTest {
                 inspector.inspectAndRetransformInvocations();
                 assertTrue(SporeDiscoveredLifeCycleMethodRegistry.targetsForOwner(owner)
                         .containsKey(methodName + BOOLEAN_STATIC_DESC));
-                assertEquals(List.of(pair, List.of(first), List.of(second)), backend.calls);
-                assertEquals(Arrays.asList(original, first.getClassLoader(), second.getClassLoader()),
+                assertEquals(submissions, backend.calls);
+                assertEquals(List.of(first.getClassLoader(), second.getClassLoader()),
                         backend.contextLoaders);
                 assertEquals(Set.of(owner), pendingOwners(inspector));
                 assertEquals(original, Thread.currentThread().getContextClassLoader());
@@ -405,7 +405,7 @@ class LifeCycleInvocationInspectorTest {
                 backend.reject = null;
                 backend.calls.clear();
                 inspector.inspectAndRetransformInvocations();
-                assertEquals(List.of(pair), backend.calls);
+                assertEquals(submissions, backend.calls);
                 assertTrue(pendingOwners(inspector).isEmpty());
                 backend.calls.clear();
                 inspector.inspectAndRetransformInvocations();
@@ -416,7 +416,7 @@ class LifeCycleInvocationInspectorTest {
                 assertTrue(SporeDiscoveredLifeCycleMethodRegistry.isInvalid(owner, methodName, BOOLEAN_STATIC_DESC));
                 assertEquals(Set.of(owner), pendingOwners(inspector));
                 inspector.inspectAndRetransformInvocations();
-                assertEquals(List.of(pair), backend.calls);
+                assertEquals(submissions, backend.calls);
                 assertTrue(pendingOwners(inspector).isEmpty());
                 assertEquals(original, Thread.currentThread().getContextClassLoader());
             } finally {

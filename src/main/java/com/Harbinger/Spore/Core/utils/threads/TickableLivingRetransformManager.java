@@ -27,6 +27,8 @@ public final class TickableLivingRetransformManager implements ILivingRetransfor
             LogUtil.error("tickable retransform shouldn't accept task with dead loop");
             return;
         }
+        // The legacy strategy names all use the same backend and share one tick request.
+        strategy = LivingEntityRetransformationTask.Strategy.JVMTI;
         Set<Class<?>> s = this.livingClasses.actualComputeIfAbsent(strategy, this);
         List<Class<?>> list = Arrays.asList(livingClasses);
         if(s instanceof ISporeSet<Class<?>> classSet) {

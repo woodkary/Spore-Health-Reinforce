@@ -1,8 +1,6 @@
 package com.Harbinger.Spore.Core.agents.transformers;
 
-import com.Harbinger.Spore.Core.agents.IInstrumentations;
 import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
-import com.Harbinger.Spore.Core.agents.InstrumentationUtil;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.ClassUtil;
@@ -13,7 +11,6 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.loading.FMLEnvironment;
 import sun.misc.Unsafe;
 
-import java.lang.instrument.ClassFileTransformer;
 import java.util.*;
 
 public final class SporeLivingEntityHealthTransformerBootstrap implements ICommonBootStrap  {
@@ -45,238 +42,76 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
     private SelfTransformer rendererTransformer;
     private SelfTransformer dispatcherTransformer;
     private volatile boolean jvmtiTransInstalled;
-    private volatile boolean hiddenRetransformInstalled;
     private volatile boolean entityTransformersInstalled;
     private volatile boolean loadedLivingEntitiesRetransformed;
     private final Set<Class<?>> runtimeRetransformedClasses =
             Collections.newSetFromMap(new WeakHashMap<>());
 
-    private IJVNTIPointer ensureJVMTIUtil(IJVNTIPointer jvmtiUtil){
-        if(jvmtiUtil == null){
-            return JVMTIPointerUtil.newInstance();
-        }
-        return jvmtiUtil;
-    }
     @Override
-    public synchronized void retransformMaybeHiddenClasses(Class<?>... classes){
-        Set<Class<?>> pending = submitOrdinaryTargets(classes);
+    public synchronized void retransformMaybeHiddenClasses(Class<?>... classes) {
+        List<Class<?>> pending = collectMaybeHiddenRetransformTargets(classes);
         if (pending.isEmpty()) {
             return;
         }
-        Set<Class<?>> succeeded = new HashSet<>();
-        Map<Class<?>,KlassAndAccessFlags> hiddenAddresses=new HashMap<>();
+        IJVNTIPointer jvmti;
         try {
-            IInstrumentations instrumentation = InstrumentationUtil.getInstance();
-            boolean instrumentationReady = instrumentation != null
-                    && instrumentation.isRetransformClassesSupported()
-                    && installTransformersForHiddenRetransform(instrumentation);
-            IJVNTIPointer jvmUtil = null;
-            boolean jvmtiReady = false;
-            if (!instrumentationReady) {
-                jvmUtil = ensureJVMTIUtil(null);
-                jvmtiReady = isEntityHookReady(jvmUtil);
-            }
-            if (!instrumentationReady && !jvmtiReady) {
-                LogUtil.error("No usable transformer backend for hidden LivingEntity classes.");
+            jvmti = JVMTIPointerUtil.newInstance();
+            if (!isEntityHookReady(jvmti)) {
                 return;
-            }
-            List<Class<?>> targets=collectMaybeHiddenRetransformTargets(
-                    pending.toArray(new Class<?>[0]),
-                    hiddenAddresses,
-                    instrumentation,
-                    jvmUtil,
-                    instrumentationReady,
-                    jvmtiReady
-            );
-            if (targets.isEmpty()) {
-                return;
-            }
-            if (instrumentationReady) {
-                retransformBisected(instrumentation, targets, succeeded);
-                List<Class<?>> toRetransform = new ArrayList<>();
-                for (Class<?> target : targets) {
-                    if (!succeeded.contains(target)) {
-                        toRetransform.add(target);
-                    }
-                }
-                if (toRetransform.isEmpty()) {
-                    return;
-                }
-                jvmUtil = ensureJVMTIUtil(jvmUtil);
-                if (isEntityHookReady(jvmUtil)) {
-                    retransformBisected(jvmUtil, toRetransform, succeeded);
-                }
-                return;
-            }
-            retransformBisected(jvmUtil, targets, succeeded);
-        }finally {
-            try {
-                for (Map.Entry<Class<?>, KlassAndAccessFlags> entry : hiddenAddresses.entrySet()) {
-                    resetToHidden(entry.getKey(), entry.getValue());
-                }
-            } finally {
-                runtimeRetransformedClasses.addAll(succeeded);
-            }
-        }
-    }
-    @Override
-    public synchronized void retransformMaybeHiddenClassesInstOnly(Class<?>... classes) {
-        Set<Class<?>> pending = submitOrdinaryTargets(classes);
-        if (pending.isEmpty()) {
-            return;
-        }
-        Set<Class<?>> succeeded = new HashSet<>();
-        Map<Class<?>,KlassAndAccessFlags> hiddenAddresses=new HashMap<>();
-        try {
-            IInstrumentations instrumentation = InstrumentationUtil.getInstance();
-            boolean instrumentationReady = instrumentation != null
-                    && instrumentation.isRetransformClassesSupported()
-                    && installTransformersForHiddenRetransform(instrumentation);
-            if (!instrumentationReady) {
-                LogUtil.error("Instrumentation backend is unavailable for maybe-hidden LivingEntity classes.");
-                return;
-            }
-            List<Class<?>> targets=collectMaybeHiddenRetransformTargets(
-                    pending.toArray(new Class<?>[0]),
-                    hiddenAddresses,
-                    instrumentation,
-                    null,
-                    true,
-                    false
-            );
-            if (!targets.isEmpty()) {
-                retransformBisected(instrumentation, targets, succeeded);
-            }
-        } finally {
-            try {
-                for (Map.Entry<Class<?>, KlassAndAccessFlags> entry : hiddenAddresses.entrySet()) {
-                    resetToHidden(entry.getKey(), entry.getValue());
-                }
-            } finally {
-                runtimeRetransformedClasses.addAll(succeeded);
-            }
-        }
-    }
-
-    @Override
-    public synchronized void retransformMaybeHiddenClassesJVMTIOnly(Class<?>... classes) {
-        Set<Class<?>> pending = submitOrdinaryTargets(classes);
-        if (pending.isEmpty()) {
-            return;
-        }
-        Set<Class<?>> succeeded = new HashSet<>();
-        Map<Class<?>,KlassAndAccessFlags> hiddenAddresses=new HashMap<>();
-        try {
-            IJVNTIPointer jvmUtil = ensureJVMTIUtil(null);
-            if (!isEntityHookReady(jvmUtil)) {
-                LogUtil.error("JVMTI backend is unavailable for maybe-hidden LivingEntity classes.");
-                return;
-            }
-            List<Class<?>> targets=collectMaybeHiddenRetransformTargets(
-                    pending.toArray(new Class<?>[0]),
-                    hiddenAddresses,
-                    null,
-                    jvmUtil,
-                    false,
-                    true
-            );
-            if (!targets.isEmpty()) {
-                retransformBisected(jvmUtil, targets, succeeded);
-            }
-        } finally {
-            try {
-                for (Map.Entry<Class<?>, KlassAndAccessFlags> entry : hiddenAddresses.entrySet()) {
-                    resetToHidden(entry.getKey(), entry.getValue());
-                }
-            } finally {
-                runtimeRetransformedClasses.addAll(succeeded);
-            }
-        }
-    }
-
-    // All callers hold the bootstrap monitor, including during the cache check and native submission.
-    // Return the remaining inputs for the existing hidden-class compatibility paths.
-    private Set<Class<?>> submitOrdinaryTargets(Class<?>[] classes) {
-        if (classes == null || classes.length == 0) {
-            return Collections.emptySet();
-        }
-        Set<Class<?>> ordinary = new LinkedHashSet<>();
-        Set<Class<?>> hidden = new LinkedHashSet<>();
-        for (Class<?> target : classes) {
-            if (target == null || runtimeRetransformedClasses.contains(target)) {
-                continue;
-            }
-            if (ICommonBootStrap.usesHiddenCompatibility(target)) {
-                hidden.add(target);
-            } else if (LivingEntity.class.isAssignableFrom(target)) {
-                ordinary.add(target);
-            }
-        }
-        if (ordinary.isEmpty()) {
-            return hidden;
-        }
-
-        try {
-            IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
-            if (isEntityHookReady(jvmti)) {
-                for (Class<?> target : ordinary) {
-                    try {
-                        if (jvmti.isModifiableClass(target)) {
-                            prepareRetransformDependencies(target);
-                            retransformBisected(jvmti, List.of(target), runtimeRetransformedClasses);
-                        }
-                    } catch (Throwable failure) {
-                        LogUtil.errorf("Cannot prepare %s for JVMTI retransform: %s", target.getName(), failure.getMessage());
-                    }
-                }
             }
         } catch (Throwable failure) {
             LogUtil.errorf("Cannot prepare JVMTI for LivingEntity retransformation: %s", failure.getMessage());
+            return;
         }
-        return hidden;
+        for (Class<?> target : pending) {
+            KlassAndAccessFlags flags = null;
+            try {
+                if (target.isHidden()) {
+                    flags = modifyClassesAccessFlags(target);
+                    if (flags == null) {
+                        continue;
+                    }
+                }
+                if (jvmti.isModifiableClass(target)) {
+                    retransformTarget(jvmti, target, runtimeRetransformedClasses);
+                }
+            } catch (Throwable failure) {
+                LogUtil.errorf("Cannot prepare %s for JVMTI retransform: %s", target.getName(), failure.getMessage());
+                LogUtil.printStackTrace(failure);
+            } finally {
+                if (flags != null) {
+                    try {
+                        resetToHidden(target, flags);
+                    } catch (Throwable restoreFailure) {
+                        LogUtil.errorf("Failed to restore hidden class flags for %s: %s",
+                                target.getName(), restoreFailure.getMessage());
+                        LogUtil.printStackTrace(restoreFailure);
+                    }
+                }
+            }
+        }
     }
 
-    private List<Class<?>> collectMaybeHiddenRetransformTargets(Class<?>[] classes,
-                                                               Map<Class<?>,KlassAndAccessFlags> hiddenAddresses,
-                                                               IInstrumentations instrumentation,
-                                                               IJVNTIPointer jvmtiUtil,
-                                                               boolean useInstrumentation,
-                                                               boolean useJvmti) {
-        List<Class<?>> targets=new ArrayList<>();
-        for (Class<?> clazz : classes) {
-            if (clazz == null) {
+    // The bootstrap monitor protects the weak success cache through preparation and submission.
+    private List<Class<?>> collectMaybeHiddenRetransformTargets(Class<?>[] classes) {
+        if (classes == null || classes.length == 0) {
+            return Collections.emptyList();
+        }
+        Set<Class<?>> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<Class<?>> targets = new ArrayList<>();
+        for (Class<?> target : classes) {
+            if (target == null || !seen.add(target) || runtimeRetransformedClasses.contains(target)
+                    || target.isArray() || target.isPrimitive() || target.isInterface()
+                    || !LivingEntity.class.isAssignableFrom(target)) {
                 continue;
             }
-            if (isHiddenLikeClass(clazz) && DISABLE_UNSAFE_HIDDEN_RETRANSFORM) {
+            if (ICommonBootStrap.usesHiddenCompatibility(target) && DISABLE_UNSAFE_HIDDEN_RETRANSFORM) {
                 LogUtil.logf(
                         "Skip hidden-like LivingEntity class %s during post-definition retransform; it must be transformed when defined.",
-                        clazz.getName()
-                );
+                        target.getName());
                 continue;
             }
-            boolean isHidden=clazz.isHidden();
-            KlassAndAccessFlags flags=null;
-            if (isHidden) {
-                flags=modifyClassesAccessFlags(clazz);
-                if (flags == null) {
-                    continue;
-                }
-                hiddenAddresses.put(clazz, flags);
-            }
-            prepareRetransformDependencies(clazz);
-            boolean shouldRetransform = false;
-            if (useInstrumentation) {
-                shouldRetransform = shouldRetransformHiddenCandidate(instrumentation, clazz);
-            }
-            if (!shouldRetransform && useJvmti) {
-                shouldRetransform = shouldRetransformHiddenCandidate(jvmtiUtil, clazz);
-            }
-            if (shouldRetransform) {
-                targets.add(clazz);
-            } else if (isHidden) {
-                resetToHidden(clazz, flags);
-                hiddenAddresses.remove(clazz);
-            }
+            targets.add(target);
         }
         return targets;
     }
@@ -299,8 +134,9 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
             LogUtil.errorf("Hidden class %s does not expose expected hidden access flag, skip unsafe retransform.", clazz.getName());
             return null;
         }
+        KlassAndAccessFlags original = new KlassAndAccessFlags(klass, accessFlags);
         uns.putInt(klass + KLASS_ACCESS_FLAGS_OFFSET, accessFlags & ~JVM_ACC_IS_HIDDEN_CLASS & ~JVM_ACC_IS_BEING_REDEFINED);
-        return new KlassAndAccessFlags(klass, accessFlags);
+        return original;
     }
 
     private void prepareRetransformDependencies(Class<?> clazz) {
@@ -355,7 +191,6 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
             for (Class<?> target : new LinkedHashSet<>(Arrays.asList(loaded))) {
                 try {
                     if (shouldRetransform(jvmti, target)) {
-                        prepareRetransformDependencies(target);
                         targets.add(target);
                     }
                 } catch (Throwable failure) {
@@ -363,7 +198,12 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
                     LogUtil.errorf("Cannot prepare %s for JVMTI retransform: %s", target.getName(), failure.getMessage());
                 }
             }
-            int transformed = retransformBisected(jvmti, targets, null);
+            int transformed = 0;
+            for (Class<?> target : targets) {
+                if (retransformTarget(jvmti, target, null)) {
+                    transformed++;
+                }
+            }
             loadedLivingEntitiesRetransformed = prepared && transformed > 0 && transformed == targets.size();
             LogUtil.logf("Retransformed %d/%d loaded LivingEntity and renderer classes via JVMTI.", transformed, targets.size());
         } catch (Throwable failure) {
@@ -444,44 +284,26 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
         return entityTransformersInstalled;
     }
 
-    private boolean installTransformersForHiddenRetransform(IInstrumentations instrumentation) {
-        if (instrumentation == null) {
-            return false;
-        }
-        if (hiddenRetransformInstalled) {
-            return true;
-        }
-        ClassFileTransformer healthTransformer = SporeLivingEntityHealthTransformer.newInstance();
-        ClassFileTransformer deathTimeTransformer = SporeLivingEntityDeathTimeTransformer.newInstance();
-        ClassFileTransformer effectApplicationTransformer = SporeLivingEntityEffectApplicationTransformer.newInstance();
-        instrumentation.addTransformer(healthTransformer);
-        instrumentation.addTransformer(deathTimeTransformer);
-        instrumentation.addTransformer(effectApplicationTransformer);
-        hiddenRetransformInstalled = true;
-        return true;
-    }
-    private int retransformBisected(IJVNTIPointer jvmtiUtil, List<Class<?>> targets,
-                                   Collection<Class<?>> succeeded) {
-        if (targets.isEmpty()) {
-            return 0;
-        }
+    private boolean retransformTarget(IJVNTIPointer jvmti, Class<?> target, Set<Class<?>> succeeded) {
         try {
-            ClassLoader originalContextLoader = Thread.currentThread().getContextClassLoader();
-            ClassLoader targetLoader = commonTargetClassLoader(targets);
+            prepareRetransformDependencies(target);
+            Thread thread = Thread.currentThread();
+            ClassLoader originalContextLoader = thread.getContextClassLoader();
+            ClassLoader targetLoader = target.getClassLoader();
             try {
-                if (targetLoader != null && targetLoader != originalContextLoader) {
-                    Thread.currentThread().setContextClassLoader(targetLoader);
+                if (targetLoader != originalContextLoader) {
+                    thread.setContextClassLoader(targetLoader);
                 }
-                Class<?>[] submitted = targets.toArray(new Class<?>[0]);
-                jvmtiUtil.retransformClasses(submitted);
+                jvmti.retransformClasses(new Class<?>[]{target});
+                // Record the completed request before cleanup, which may fail independently.
                 if (succeeded != null) {
-                    succeeded.addAll(Arrays.asList(submitted));
+                    succeeded.add(target);
                 }
-                return submitted.length;
+                return true;
             } finally {
-                if (targetLoader != null && targetLoader != originalContextLoader) {
+                if (targetLoader != originalContextLoader) {
                     try {
-                        Thread.currentThread().setContextClassLoader(originalContextLoader);
+                        thread.setContextClassLoader(originalContextLoader);
                     } catch (Throwable restoreFailure) {
                         LogUtil.errorf("Failed to restore ContextClassLoader after JVMTI retransform: %s",
                                 restoreFailure.getMessage());
@@ -489,89 +311,13 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
                     }
                 }
             }
-        } catch (Throwable t) {
-            if (targets.size() == 1) {
-                Class<?> target = targets.get(0);
-                LogUtil.errorf("Skipped LivingEntity class %s during retransform: %s",
-                        target.getName(),
-                        t.getMessage());
-                LogUtil.printStackTrace(t);
-                SporeTransformerDebugDump.dumpFailedTransform("jvmti", target, t);
-                return 0;
-            }
-            LogUtil.errorf("Failed to retransform batch of %d loaded LivingEntity classes, split and retry: %s",
-                    targets.size(),
-                    t.getMessage());
-            LogUtil.printStackTrace(t);
-            int middle = targets.size() / 2;
-            return retransformBisected(jvmtiUtil, targets.subList(0, middle), succeeded)
-                    + retransformBisected(jvmtiUtil, targets.subList(middle, targets.size()), succeeded);
+        } catch (Throwable failure) {
+            LogUtil.errorf("Skipped LivingEntity class %s during retransform: %s",
+                    target.getName(), failure.getMessage());
+            LogUtil.printStackTrace(failure);
+            SporeTransformerDebugDump.dumpFailedTransform("jvmti", target, failure);
+            return false;
         }
-    }
-    private int retransformBisected(IInstrumentations instrumentation, List<Class<?>> targets,Collection<Class<?>> visited) {
-        if (targets.isEmpty()) {
-            return 0;
-        }
-        try {
-            ClassLoader originalContextLoader = Thread.currentThread().getContextClassLoader();
-            ClassLoader targetLoader = commonTargetClassLoader(targets);
-            try {
-                if (targetLoader != null && targetLoader != originalContextLoader) {
-                    Thread.currentThread().setContextClassLoader(targetLoader);
-                }
-                Class<?>[] submitted = targets.toArray(new Class<?>[0]);
-                instrumentation.retransformClasses(submitted);
-                visited.addAll(Arrays.asList(submitted));
-                return submitted.length;
-            } finally {
-                if (targetLoader != null && targetLoader != originalContextLoader) {
-                    try {
-                        Thread.currentThread().setContextClassLoader(originalContextLoader);
-                    } catch (Throwable restoreFailure) {
-                        LogUtil.errorf("Failed to restore ContextClassLoader after Instrumentation retransform: %s",
-                                restoreFailure.getMessage());
-                        LogUtil.printStackTrace(restoreFailure);
-                    }
-                }
-            }
-        } catch (Throwable t) {
-            if (targets.size() == 1) {
-                Class<?> target = targets.get(0);
-                LogUtil.errorf("Skipped LivingEntity class %s during retransform: %s",
-                        target.getName(),
-                        t.getMessage());
-                LogUtil.printStackTrace(t);
-                SporeTransformerDebugDump.dumpFailedTransform("instrumentation", target, t);
-                return 0;
-            }
-            LogUtil.errorf("Failed to retransform batch of %d loaded LivingEntity classes, split and retry: %s",
-                    targets.size(),
-                    t.getMessage());
-            LogUtil.printStackTrace(t);
-            int middle = targets.size() / 2;
-            return retransformBisected(instrumentation, targets.subList(0, middle), visited)
-                    + retransformBisected(instrumentation, targets.subList(middle, targets.size()), visited);
-        }
-    }
-
-    private ClassLoader commonTargetClassLoader(List<Class<?>> targets) {
-        ClassLoader result = null;
-        boolean initialized = false;
-        for (Class<?> target : targets) {
-            if (target == null) {
-                continue;
-            }
-            ClassLoader loader = target.getClassLoader();
-            if (!initialized) {
-                result = loader;
-                initialized = true;
-                continue;
-            }
-            if (result != loader) {
-                return null;
-            }
-        }
-        return result;
     }
 
     private boolean shouldRetransform(IJVNTIPointer jvmtiUtil, Class<?> clazz) {
@@ -607,49 +353,6 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
         return false;
     }
 
-
-    private boolean shouldRetransformHiddenCandidate(IInstrumentations instrumentation, Class<?> clazz) {
-        if (clazz == null
-                || instrumentation == null
-                || clazz.isArray()
-                || clazz.isPrimitive()
-                || clazz.isInterface()) {
-            return false;
-        }
-        if (isHiddenLikeClass(clazz) && DISABLE_UNSAFE_HIDDEN_RETRANSFORM) {
-            return false;
-        }
-        if (!LivingEntity.class.isAssignableFrom(clazz)) {
-            return false;
-        }
-        try {
-            return instrumentation.isModifiableClass(clazz);
-        } catch (Throwable t) {
-            LogUtil.errorf("Hidden LivingEntity class %s is not safely modifiable: %s", clazz.getName(), t.getMessage());
-            return false;
-        }
-    }
-    private boolean shouldRetransformHiddenCandidate(IJVNTIPointer jvmtiUtil, Class<?> clazz) {
-        if (clazz == null
-                || jvmtiUtil == null
-                || clazz.isArray()
-                || clazz.isPrimitive()
-                || clazz.isInterface()) {
-            return false;
-        }
-        if (isHiddenLikeClass(clazz) && DISABLE_UNSAFE_HIDDEN_RETRANSFORM) {
-            return false;
-        }
-        if (!LivingEntity.class.isAssignableFrom(clazz)) {
-            return false;
-        }
-        try {
-            return jvmtiUtil.isModifiableClass(clazz);
-        } catch (Throwable t) {
-            LogUtil.errorf("Hidden LivingEntity class %s is not safely modifiable: %s", clazz.getName(), t.getMessage());
-            return false;
-        }
-    }
 
     private boolean isHiddenLikeClass(Class<?> clazz) {
         if (clazz == null) {

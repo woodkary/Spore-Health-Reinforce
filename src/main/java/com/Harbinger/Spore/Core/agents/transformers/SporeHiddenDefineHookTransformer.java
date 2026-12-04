@@ -74,14 +74,14 @@ public final class SporeHiddenDefineHookTransformer implements SelfTransformer {
         if (classfileBuffer == null || classfileBuffer.length == 0) {
             return null;
         }
-        if(className!=null&&(shouldSkipClass(className)||!StackTraceUtil.isBadModName(className)||className.equals("SporeAgent"))) {
+        if(className!=null&&(shouldSkipClass(className)||!StackTraceUtil.isBadModName(className))) {
             return null;
         }
         try {
             ClassReader reader = new ClassReader(classfileBuffer);
             ClassNode classNode = new ClassNode();
             reader.accept(classNode, ClassReader.EXPAND_FRAMES);
-            if (classNode.name == null || shouldSkipClass(classNode.name) || !StackTraceUtil.isBadModName(classNode.name)||classNode.name.equals("SporeAgent")) {
+            if (classNode.name == null || shouldSkipClass(classNode.name) || !StackTraceUtil.isBadModName(classNode.name)) {
                 return null;
             }
             String effectiveClassName = className == null ? classNode.name : className;

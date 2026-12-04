@@ -1,8 +1,6 @@
 package com.Harbinger.Spore.Core.utils;
 
-import com.Harbinger.Spore.Core.agents.IInstrumentations;
 import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
-import com.Harbinger.Spore.Core.agents.InstrumentationUtil;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.agents.transformers.EntitySource;
 import com.Harbinger.Spore.Core.agents.transformers.ICommonBootStrap;
@@ -27,7 +25,6 @@ import org.objectweb.asm.tree.analysis.BasicValue;
 import org.objectweb.asm.tree.analysis.Frame;
 import sun.misc.Unsafe;
 
-import java.lang.instrument.ClassFileTransformer;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.*;
@@ -57,7 +54,6 @@ public final class LifeCycleInvocationInspector
     private final Map<InvocationKey, InvocationEvidence> observedInvocations = new LinkedHashMap<>();
     private final Map<LifeCycleInspectionKey, Set<LifeCycleMethod>> inspectedLifeCycleMethods = new HashMap<>();
     private final Set<String> pendingOwners = new LinkedHashSet<>();
-    private boolean instrumentationTransformerInstalled;
     private boolean jvmtiTransformerInstalled;
     private SelfTransformer jvmtiTransformer;
 
@@ -815,13 +811,17 @@ public final class LifeCycleInvocationInspector
     }
 
     private void inspectAndRetransformRegisteredOwners() {
-        IJVNTIPointer jvmti = null;
-        boolean ready = false;
+        IJVNTIPointer jvmti;
         try {
             jvmti = JVMTIPointerUtil.newInstance();
-            ready = jvmti != null && installJvmtiTransformer(jvmti) && jvmti.isRetransformClassesSupported();
+            if (jvmti == null || !installJvmtiTransformer(jvmti)
+                    || !jvmti.isRetransformClassesSupported()
+                    || !jvmti.isTransformerHookInstalled()) {
+                return;
+            }
         } catch (Throwable failure) {
             LogUtil.errorf("Cannot prepare JVMTI for discovered lifecycle methods: %s", failure.getMessage());
+            return;
         }
         if (pendingOwners.isEmpty()) {
             return;
@@ -833,78 +833,68 @@ public final class LifeCycleInvocationInspector
         }
         List<Class<?>> matching = matchingLoadedClasses(loaded);
         Set<Class<?>> transformed = Collections.newSetFromMap(new IdentityHashMap<>());
-        List<Class<?>> ordinary = new ArrayList<>();
-        List<Class<?>> hidden = new ArrayList<>();
         for (Class<?> target : matching) {
             if (ICommonBootStrap.usesHiddenCompatibility(target)) {
-                hidden.add(target);
-            } else if (ready) {
-                try {
-                    if (jvmti.isModifiableClass(target)) {
-                        prepareRetransformDependencies(target);
-                        ordinary.add(target);
-                    }
-                } catch (Throwable failure) {
-                    LogUtil.errorf("Cannot prepare discovered lifecycle class %s: %s", target.getName(), failure.getMessage());
-                }
+                retransformCompatibilityOwners(jvmti, target, transformed);
+            } else {
+                retransformOrdinaryOwner(jvmti, target, transformed);
             }
-        }
-        retransformBisected(jvmti, ordinary, transformed);
-
-        if (!hidden.isEmpty()) {
-            IInstrumentations instrumentation = InstrumentationUtil.getInstance();
-            if (instrumentation != null) {
-                installInstrumentationTransformer(instrumentation);
-            }
-            retransformCompatibilityOwners(instrumentation, jvmti, hidden, transformed);
         }
         clearCompletedOwners(matching, transformed);
     }
 
-    private void retransformCompatibilityOwners(IInstrumentations instrumentation, IJVNTIPointer jvmti,
-                                                List<Class<?>> matchingClasses, Set<Class<?>> transformed) {
-        Map<Class<?>, KlassAndAccessFlags> hiddenFlags = new IdentityHashMap<>();
+    // The caller has already checked the backend and deduplicated loaded Class identities.
+    private void retransformCompatibilityOwners(IJVNTIPointer jvmti, Class<?> target,
+                                                Set<Class<?>> transformed) {
+        KlassAndAccessFlags hiddenFlags = null;
         try {
-            List<Class<?>> prepared = prepareTargets(matchingClasses, hiddenFlags);
-            if (prepared.isEmpty()) {
+            if (isHiddenLikeClass(target) && DISABLE_UNSAFE_HIDDEN_RETRANSFORM) {
+                LogUtil.logf("Skip hidden-like discovered lifecycle class %s during post-definition retransform.",
+                        target.getName());
                 return;
             }
-
-            List<Class<?>> remaining = new ArrayList<>(prepared);
-            if (instrumentation != null && instrumentation.isRetransformClassesSupported()) {
-                List<Class<?>> instrumentationTargets = modifiableTargets(instrumentation, remaining);
-                retransformBisected(instrumentation, instrumentationTargets, transformed);
-                remaining.removeAll(transformed);
-            }
-
-            if (!remaining.isEmpty()) {
-                if (jvmti == null) {
-                    jvmti = JVMTIPointerUtil.newInstance();
-                }
-                if (jvmti != null && installJvmtiTransformer(jvmti)
-                        && jvmti.isRetransformClassesSupported()
-                        && jvmti.isTransformerHookInstalled()) {
-                    List<Class<?>> jvmtiTargets = modifiableTargets(jvmti, remaining);
-                    retransformBisected(jvmti, jvmtiTargets, transformed);
+            prepareRetransformDependencies(target);
+            if (target.isHidden()) {
+                hiddenFlags = modifyClassAccessFlags(target);
+                if (hiddenFlags == null) {
+                    return;
                 }
             }
-        } catch (Throwable t) {
-            LogUtil.errorf("failed to retransform discovered lifecycle methods, %s", t.getMessage());
-            LogUtil.printStackTrace(t);
+            if (jvmti.isModifiableClass(target)) {
+                retransformWithContextLoader(jvmti, target, transformed);
+            }
+        } catch (Throwable failure) {
+            logRetransformFailure(target, failure);
         } finally {
-            for (Map.Entry<Class<?>, KlassAndAccessFlags> entry : hiddenFlags.entrySet()) {
-                resetToHidden(entry.getKey(), entry.getValue());
+            if (hiddenFlags != null) {
+                try {
+                    resetToHidden(target, hiddenFlags);
+                } catch (Throwable failure) {
+                    LogUtil.errorf("Cannot restore hidden flag for discovered lifecycle class %s: %s",
+                            target.getName(), failure.getMessage());
+                    LogUtil.printStackTrace(failure);
+                }
             }
         }
     }
 
-    private void installInstrumentationTransformer(IInstrumentations instrumentation) {
-        if (instrumentationTransformerInstalled) {
-            return;
+    private void retransformOrdinaryOwner(IJVNTIPointer jvmti, Class<?> target,
+                                          Set<Class<?>> transformed) {
+        try {
+            if (jvmti.isModifiableClass(target)) {
+                prepareRetransformDependencies(target);
+                retransformWithContextLoader(jvmti, target, transformed);
+            }
+        } catch (Throwable failure) {
+            logRetransformFailure(target, failure);
         }
-        ClassFileTransformer transformer = SporeDiscoveredLifeCycleMethodTransformer.newInstance();
-        instrumentation.addTransformer(transformer);
-        instrumentationTransformerInstalled = true;
+    }
+
+    private void logRetransformFailure(Class<?> target, Throwable failure) {
+        LogUtil.errorf("Skipped discovered lifecycle class %s during JVMTI retransform: %s",
+                target.getName(), failure.getMessage());
+        LogUtil.printStackTrace(failure);
+        SporeTransformerDebugDump.dumpFailedTransform("jvmti-discovered-lifecycle", target, failure);
     }
 
     private boolean installJvmtiTransformer(IJVNTIPointer jvmti) {
@@ -952,156 +942,29 @@ public final class LifeCycleInvocationInspector
         return result;
     }
 
-    private List<Class<?>> prepareTargets(List<Class<?>> classes,
-                                          Map<Class<?>, KlassAndAccessFlags> hiddenFlags) {
-        List<Class<?>> targets = new ArrayList<>();
-        for (Class<?> clazz : classes) {
-            if (isHiddenLikeClass(clazz) && DISABLE_UNSAFE_HIDDEN_RETRANSFORM) {
-                LogUtil.logf("Skip hidden-like discovered lifecycle class %s during post-definition retransform.",
-                        clazz.getName());
-                continue;
-            }
-            prepareRetransformDependencies(clazz);
-            if (clazz.isHidden()) {
-                KlassAndAccessFlags flags = modifyClassAccessFlags(clazz);
-                if (flags == null) {
-                    continue;
-                }
-                hiddenFlags.put(clazz, flags);
-            }
-            targets.add(clazz);
-        }
-        return targets;
-    }
-
-    private List<Class<?>> modifiableTargets(IInstrumentations instrumentation, Collection<Class<?>> classes) {
-        List<Class<?>> result = new ArrayList<>();
-        for (Class<?> clazz : classes) {
-            try {
-                if (instrumentation.isModifiableClass(clazz)) {
-                    result.add(clazz);
-                }
-            } catch (Throwable t) {
-                LogUtil.errorf("discovered lifecycle class %s is not modifiable via Instrumentation, %s",
-                        clazz.getName(),
-                        t.getMessage());
-            }
-        }
-        return result;
-    }
-
-    private List<Class<?>> modifiableTargets(IJVNTIPointer jvmti, Collection<Class<?>> classes) {
-        List<Class<?>> result = new ArrayList<>();
-        for (Class<?> clazz : classes) {
-            try {
-                if (jvmti.isModifiableClass(clazz)) {
-                    result.add(clazz);
-                }
-            } catch (Throwable t) {
-                LogUtil.errorf("discovered lifecycle class %s is not modifiable via JVMTI, %s",
-                        clazz.getName(),
-                        t.getMessage());
-            }
-        }
-        return result;
-    }
-
-    private void retransformBisected(IInstrumentations instrumentation,
-                                      List<Class<?>> targets,
-                                      Set<Class<?>> transformed) {
-        if (targets.isEmpty()) {
-            return;
-        }
-        try {
-            retransformWithContextLoader(instrumentation, targets);
-            transformed.addAll(targets);
-        } catch (Throwable t) {
-            if (targets.size() == 1) {
-                Class<?> target = targets.get(0);
-                LogUtil.errorf("Skipped discovered lifecycle class %s during Instrumentation retransform: %s",
-                        target.getName(),
-                        t.getMessage());
-                LogUtil.printStackTrace(t);
-                SporeTransformerDebugDump.dumpFailedTransform("instrumentation-discovered-lifecycle", target, t);
-                return;
-            }
-            int middle = targets.size() / 2;
-            retransformBisected(instrumentation, targets.subList(0, middle), transformed);
-            retransformBisected(instrumentation, targets.subList(middle, targets.size()), transformed);
-        }
-    }
-
-    private void retransformBisected(IJVNTIPointer jvmti,
-                                      List<Class<?>> targets,
-                                      Set<Class<?>> transformed) {
-        if (targets.isEmpty()) {
-            return;
-        }
-        try {
-            retransformWithContextLoader(jvmti, targets);
-            transformed.addAll(targets);
-        } catch (Throwable t) {
-            if (targets.size() == 1) {
-                Class<?> target = targets.get(0);
-                LogUtil.errorf("Skipped discovered lifecycle class %s during JVMTI retransform: %s",
-                        target.getName(),
-                        t.getMessage());
-                LogUtil.printStackTrace(t);
-                SporeTransformerDebugDump.dumpFailedTransform("jvmti-discovered-lifecycle", target, t);
-                return;
-            }
-            int middle = targets.size() / 2;
-            retransformBisected(jvmti, targets.subList(0, middle), transformed);
-            retransformBisected(jvmti, targets.subList(middle, targets.size()), transformed);
-        }
-    }
-
-    private void retransformWithContextLoader(IInstrumentations instrumentation,
-                                              List<Class<?>> targets) throws Throwable {
+    private void retransformWithContextLoader(IJVNTIPointer jvmti, Class<?> target,
+                                              Set<Class<?>> transformed) {
         Thread thread = Thread.currentThread();
         ClassLoader originalLoader = thread.getContextClassLoader();
-        ClassLoader targetLoader = commonTargetClassLoader(targets);
+        ClassLoader targetLoader = target.getClassLoader();
         try {
-            if (targetLoader != null && targetLoader != originalLoader) {
+            if (targetLoader != originalLoader) {
                 thread.setContextClassLoader(targetLoader);
             }
-            instrumentation.retransformClasses(targets.toArray(new Class<?>[0]));
+            jvmti.retransformClasses(new Class<?>[]{target});
+            // Cleanup failures cannot turn an accepted JVMTI request into a failed request.
+            transformed.add(target);
         } finally {
-            if (targetLoader != null && targetLoader != originalLoader) {
-                thread.setContextClassLoader(originalLoader);
+            if (targetLoader != originalLoader) {
+                try {
+                    thread.setContextClassLoader(originalLoader);
+                } catch (Throwable failure) {
+                    LogUtil.errorf("Cannot restore context loader after discovered lifecycle class %s: %s",
+                            target.getName(), failure.getMessage());
+                    LogUtil.printStackTrace(failure);
+                }
             }
         }
-    }
-
-    private void retransformWithContextLoader(IJVNTIPointer jvmti,
-                                              List<Class<?>> targets) throws Throwable {
-        Thread thread = Thread.currentThread();
-        ClassLoader originalLoader = thread.getContextClassLoader();
-        ClassLoader targetLoader = commonTargetClassLoader(targets);
-        try {
-            if (targetLoader != null && targetLoader != originalLoader) {
-                thread.setContextClassLoader(targetLoader);
-            }
-            jvmti.retransformClasses(targets.toArray(new Class<?>[0]));
-        } finally {
-            if (targetLoader != null && targetLoader != originalLoader) {
-                thread.setContextClassLoader(originalLoader);
-            }
-        }
-    }
-
-    private ClassLoader commonTargetClassLoader(List<Class<?>> targets) {
-        ClassLoader result = null;
-        boolean initialized = false;
-        for (Class<?> target : targets) {
-            if (!initialized) {
-                result = target.getClassLoader();
-                initialized = true;
-            } else if (result != target.getClassLoader()) {
-                return null;
-            }
-        }
-        return result;
     }
 
     private void clearCompletedOwners(List<Class<?>> matchingClasses, Set<Class<?>> transformed) {
@@ -1135,11 +998,12 @@ public final class LifeCycleInvocationInspector
                     clazz.getName());
             return null;
         }
+        KlassAndAccessFlags original = new KlassAndAccessFlags(klass, accessFlags);
         unsafe.putInt(
                 klass + KLASS_ACCESS_FLAGS_OFFSET,
                 accessFlags & ~JVM_ACC_IS_HIDDEN_CLASS & ~JVM_ACC_IS_BEING_REDEFINED
         );
-        return new KlassAndAccessFlags(klass, accessFlags);
+        return original;
     }
 
     private void resetToHidden(Class<?> clazz, KlassAndAccessFlags flags) {

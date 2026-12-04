@@ -15,14 +15,13 @@ import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.VarInsnNode;
 
-import java.lang.instrument.ClassFileTransformer;
 import java.lang.invoke.MethodHandle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 public final class SporeDiscoveredLifeCycleMethodTransformer
-        extends SporeClassFileTransformer0 implements SelfTransformer {
+        implements SelfTransformer {
     private static final String HOOK_OWNER = "com/Harbinger/Spore/Core/asmHooks/EntityHeealuthManager";
     private static final String HOOK_INTERFACE = "com/Harbinger/Spore/Core/asmHooks/IEntityHealth";
     private static final String FLOAT_OBJECT_HEALTH_DESC = "(FLjava/lang/Object;)F";
@@ -51,10 +50,6 @@ public final class SporeDiscoveredLifeCycleMethodTransformer
             }
         }
         return new SporeDiscoveredLifeCycleMethodTransformer();
-    }
-
-    public static ClassFileTransformer newInstance() {
-        return (ClassFileTransformer) newSelfTransformer();
     }
 
     public SporeDiscoveredLifeCycleMethodTransformer() {
@@ -287,11 +282,6 @@ public final class SporeDiscoveredLifeCycleMethodTransformer
                 transformed
         );
         return transformed;
-    }
-
-    @Override
-    protected byte[] transformInternal(ClassLoader loader, String className, byte[] classfileBuffer) {
-        return transformClassByte(loader, className, classfileBuffer);
     }
 
     private record HookSpec(String methodName,

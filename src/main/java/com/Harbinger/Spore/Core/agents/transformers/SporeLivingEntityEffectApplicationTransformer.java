@@ -23,14 +23,13 @@ import org.objectweb.asm.tree.VarInsnNode;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.instrument.ClassFileTransformer;
 import java.lang.invoke.MethodHandle;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-public final class SporeLivingEntityEffectApplicationTransformer extends SporeClassFileTransformer0 implements SelfTransformer {
+public final class SporeLivingEntityEffectApplicationTransformer implements SelfTransformer {
     private static final String LIVING_ENTITY_INTERNAL = "net/minecraft/world/entity/LivingEntity";
     private static final String MOB_EFFECT_INSTANCE_INTERNAL = "net/minecraft/world/effect/MobEffectInstance";
     private static final String ENTITY_INTERNAL = "net/minecraft/world/entity/Entity";
@@ -67,10 +66,6 @@ public final class SporeLivingEntityEffectApplicationTransformer extends SporeCl
             }
         }
         return new SporeLivingEntityEffectApplicationTransformer();
-    }
-
-    public static ClassFileTransformer newInstance() {
-        return (ClassFileTransformer) newSelfTransformer();
     }
 
     public SporeLivingEntityEffectApplicationTransformer() {
@@ -372,11 +367,6 @@ public final class SporeLivingEntityEffectApplicationTransformer extends SporeCl
                 transformed
         );
         return transformed;
-    }
-
-    @Override
-    protected byte[] transformInternal(ClassLoader loader, String className, byte[] classfileBuffer) {
-        return transformClassByte(loader, className, classfileBuffer);
     }
 
     private enum EffectMethodKind {

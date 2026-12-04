@@ -4,7 +4,6 @@ import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
-import com.Harbinger.Spore.Core.agents.transformers.ICommonBootStrap;
 import com.Harbinger.Spore.Core.agents.transformers.SporeLivingEntityHealthTransformerBootstrap;
 import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
 import com.Harbinger.Spore.Core.customEntityData.IUnmodifiableData;
@@ -182,14 +181,14 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
         }else{
             subClasses=new Class<?>[]{entityClass,entityClassNoReplace};
         }
-        retransformEntityClasses(subClasses, entity, health, invokeAllRetransformStrategies);
+        retransformEntityClasses(subClasses);
         if (!invokeAllRetransformStrategies && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= health) {
             return;
         }
         //再批量重转换所有父类
         Class<?>[] superClasses=livingSuperClasses(entityClass);
         if(superClasses!=null) {
-            retransformEntityClasses(superClasses, entity, health, invokeAllRetransformStrategies);
+            retransformEntityClasses(superClasses);
         }
         if(!invokeAllRetransformStrategies
                 && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= health) {
@@ -207,14 +206,8 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
         }
         TickableLivingRetransformManager.INSTANCE.add(LivingEntityRetransformationTask.Strategy.MIXED,currentAndAllSuperClasses.toArray(new Class<?>[0]));
     }
-    private void retransformEntityClasses(Class<?>[] targets, LivingEntity entity, float health, boolean invokeAll) {
-        ICommonBootStrap bootstrap = SporeLivingEntityHealthTransformerBootstrap.INSTANCE;
-        bootstrap.retransformMaybeHiddenClasses(targets);
-        Class<?>[] remaining = ICommonBootStrap.remainingForSecondStrategy(targets);
-        if (remaining.length == 0 || (!invokeAll && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= health)) {
-            return;
-        }
-        bootstrap.retransformMaybeHiddenClassesJVMTIOnly(remaining);
+    private void retransformEntityClasses(Class<?>[] targets) {
+        SporeLivingEntityHealthTransformerBootstrap.INSTANCE.retransformMaybeHiddenClasses(targets);
     }
 
     private boolean isWrapperClass(Class<?> clazz) {

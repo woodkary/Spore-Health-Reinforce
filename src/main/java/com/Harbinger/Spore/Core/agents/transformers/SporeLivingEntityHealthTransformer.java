@@ -17,14 +17,13 @@ import org.objectweb.asm.tree.VarInsnNode;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.instrument.ClassFileTransformer;
 import java.lang.invoke.MethodHandle;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-public final class SporeLivingEntityHealthTransformer extends SporeClassFileTransformer0 implements SelfTransformer {
+public final class SporeLivingEntityHealthTransformer implements SelfTransformer {
     private static final String LIVING_ENTITY_INTERNAL = "net/minecraft/world/entity/LivingEntity";
     private static final String HOOK_OWNER = "com/Harbinger/Spore/Core/asmHooks/SporeEntityHeeaafastthManager";
     private static final String HOOK_INTERFACE = "com/Harbinger/Spore/Core/asmHooks/ISporeEntityHealth";
@@ -48,10 +47,6 @@ public final class SporeLivingEntityHealthTransformer extends SporeClassFileTran
             }
         }
         return new SporeLivingEntityHealthTransformer();
-    }
-
-    public static ClassFileTransformer newInstance() {
-        return (ClassFileTransformer) newSelfTransformer();
     }
 
     public SporeLivingEntityHealthTransformer() {
@@ -408,11 +403,6 @@ public final class SporeLivingEntityHealthTransformer extends SporeClassFileTran
                 transformed
         );
         return transformed;
-    }
-
-    @Override
-    protected byte[] transformInternal(ClassLoader loader, String className, byte[] classfileBuffer) {
-        return transformClassByte(loader, className, classfileBuffer);
     }
 
     private enum HookKind {

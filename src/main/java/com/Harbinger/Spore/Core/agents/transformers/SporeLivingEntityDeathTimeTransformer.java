@@ -17,12 +17,11 @@ import org.objectweb.asm.tree.MethodNode;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.instrument.ClassFileTransformer;
 import java.lang.invoke.MethodHandle;
 import java.util.HashSet;
 import java.util.Set;
 
-public final class SporeLivingEntityDeathTimeTransformer extends SporeClassFileTransformer0 implements SelfTransformer {
+public final class SporeLivingEntityDeathTimeTransformer implements SelfTransformer {
     private static final String LIVING_ENTITY_INTERNAL = "net/minecraft/world/entity/LivingEntity";
     private static final String DEATH_TIME_NAME = "deathTime";
     private static final String DEATH_TIME_OBF_NAME = "f_20919_";
@@ -49,10 +48,6 @@ public final class SporeLivingEntityDeathTimeTransformer extends SporeClassFileT
             }
         }
         return new SporeLivingEntityDeathTimeTransformer();
-    }
-
-    public static ClassFileTransformer newInstance() {
-        return (ClassFileTransformer) newSelfTransformer();
     }
 
     public SporeLivingEntityDeathTimeTransformer() {
@@ -246,8 +241,4 @@ public final class SporeLivingEntityDeathTimeTransformer extends SporeClassFileT
         return transformed;
     }
 
-    @Override
-    protected byte[] transformInternal(ClassLoader loader, String className, byte[] classfileBuffer) {
-        return transformClassByte(loader, className, classfileBuffer);
-    }
 }

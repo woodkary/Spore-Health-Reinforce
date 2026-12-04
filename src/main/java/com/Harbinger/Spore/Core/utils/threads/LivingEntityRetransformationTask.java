@@ -106,8 +106,8 @@ public final class LivingEntityRetransformationTask implements IStopStatusAccess
 
     public enum Strategy {
         MIXED(ICommonBootStrap::retransformMaybeHiddenClasses),
-        JVMTI(ICommonBootStrap::retransformMaybeHiddenClassesJVMTIOnly),
-        ALL(Strategy::applyAll),
+        JVMTI(ICommonBootStrap::retransformMaybeHiddenClasses),
+        ALL(ICommonBootStrap::retransformMaybeHiddenClasses),
         LOOP_MIXED(MIXED),
         LOOP_JVMTI(JVMTI),
         LOOP_ALL(ALL);
@@ -148,16 +148,5 @@ public final class LivingEntityRetransformationTask implements IStopStatusAccess
             round.applyClasses(bootstrap, classes);
         }
 
-        private static void applyAll(ICommonBootStrap bootstrap, Class<?>[] classes) {
-            try {
-                bootstrap.retransformMaybeHiddenClasses(classes);
-            } catch (Throwable failure) {
-                LogUtil.errorf("LivingEntity retransform failed: %s", failure.getMessage());
-            }
-            Class<?>[] remaining = ICommonBootStrap.remainingForSecondStrategy(classes);
-            if (remaining.length != 0) {
-                bootstrap.retransformMaybeHiddenClassesJVMTIOnly(remaining);
-            }
-        }
     }
 }

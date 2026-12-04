@@ -5,7 +5,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
 public abstract class SporeClassFileTransformer0 implements ISporeClassFileTransformer {
-    private static final int MAX_SUPER_NAME_CACHE_SIZE = Math.max(
+    public static final int MAX_SUPER_NAME_CACHE_SIZE = Math.max(
             1024,
             Integer.getInteger("spore.transformer.superNameCacheLimit", 8192)
     );
