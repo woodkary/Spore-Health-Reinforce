@@ -54,7 +54,9 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
             return;
         }
         IJVNTIPointer jvmti;
+        ClassLoader originalContextLoader;
         try {
+            originalContextLoader = Thread.currentThread().getContextClassLoader();
             jvmti = JVMTIPointerUtil.newInstance();
             if (!isEntityHookReady(jvmti)) {
                 return;
@@ -63,30 +65,36 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
             LogUtil.errorf("Cannot prepare JVMTI for LivingEntity retransformation: %s", failure.getMessage());
             return;
         }
-        for (Class<?> target : pending) {
-            KlassAndAccessFlags flags = null;
-            try {
-                if (target.isHidden()) {
-                    flags = modifyClassesAccessFlags(target);
-                    if (flags == null) {
-                        continue;
+        Map<Class<?>, KlassAndAccessFlags> hiddenFlags = new LinkedHashMap<>();
+        List<Class<?>> targets = new ArrayList<>();
+        try {
+            for (Class<?> target : pending) {
+                try {
+                    if (target.isHidden()) {
+                        KlassAndAccessFlags flags = modifyClassesAccessFlags(target);
+                        if (flags == null) {
+                            continue;
+                        }
+                        hiddenFlags.put(target, flags);
                     }
-                }
-                if (jvmti.isModifiableClass(target)) {
-                    retransformTarget(jvmti, target, runtimeRetransformedClasses);
-                }
-            } catch (Throwable failure) {
-                LogUtil.errorf("Cannot prepare %s for JVMTI retransform: %s", target.getName(), failure.getMessage());
-                LogUtil.printStackTrace(failure);
-            } finally {
-                if (flags != null) {
-                    try {
-                        resetToHidden(target, flags);
-                    } catch (Throwable restoreFailure) {
-                        LogUtil.errorf("Failed to restore hidden class flags for %s: %s",
-                                target.getName(), restoreFailure.getMessage());
-                        LogUtil.printStackTrace(restoreFailure);
+                    if (jvmti.isModifiableClass(target)) {
+                        prepareRetransformDependencies(target);
+                        targets.add(target);
                     }
+                } catch (Throwable failure) {
+                    logRetransformError(failure, "Cannot prepare %s for JVMTI retransform: %s",
+                            target.getName(), failure.getMessage());
+                }
+            }
+            retransformBisected(jvmti, List.copyOf(targets), runtimeRetransformedClasses, originalContextLoader);
+        } finally {
+            // Keep every prepared hidden class compatible throughout the entire recursion.
+            for (var entry : hiddenFlags.entrySet()) {
+                try {
+                    resetToHidden(entry.getKey(), entry.getValue());
+                } catch (Throwable restoreFailure) {
+                    logRetransformError(restoreFailure, "Failed to restore hidden class flags for %s: %s",
+                            entry.getKey().getName(), restoreFailure.getMessage());
                 }
             }
         }
@@ -178,6 +186,7 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
             return;
         }
         try {
+            ClassLoader originalContextLoader = Thread.currentThread().getContextClassLoader();
             IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
             if (!isJvmtiReady(jvmti)) {
                 return;
@@ -187,23 +196,24 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
                 return;
             }
             List<Class<?>> targets = new ArrayList<>();
+            Set<Class<?>> seen = Collections.newSetFromMap(new IdentityHashMap<>());
             boolean prepared = true;
-            for (Class<?> target : new LinkedHashSet<>(Arrays.asList(loaded))) {
+            for (Class<?> target : loaded.clone()) {
+                if (!seen.add(target)) {
+                    continue;
+                }
                 try {
                     if (shouldRetransform(jvmti, target)) {
+                        prepareRetransformDependencies(target);
                         targets.add(target);
                     }
                 } catch (Throwable failure) {
                     prepared = false;
-                    LogUtil.errorf("Cannot prepare %s for JVMTI retransform: %s", target.getName(), failure.getMessage());
+                    logRetransformError(failure, "Cannot prepare %s for JVMTI retransform: %s",
+                            target.getName(), failure.getMessage());
                 }
             }
-            int transformed = 0;
-            for (Class<?> target : targets) {
-                if (retransformTarget(jvmti, target, null)) {
-                    transformed++;
-                }
-            }
+            int transformed = retransformBisected(jvmti, List.copyOf(targets), null, originalContextLoader);
             loadedLivingEntitiesRetransformed = prepared && transformed > 0 && transformed == targets.size();
             LogUtil.logf("Retransformed %d/%d loaded LivingEntity and renderer classes via JVMTI.", transformed, targets.size());
         } catch (Throwable failure) {
@@ -284,39 +294,86 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
         return entityTransformersInstalled;
     }
 
-    private boolean retransformTarget(IJVNTIPointer jvmti, Class<?> target, Set<Class<?>> succeeded) {
+    private int retransformBisected(IJVNTIPointer jvmti, List<Class<?>> targets,
+                                    Set<Class<?>> succeeded, ClassLoader originalContextLoader) {
+        if (targets.isEmpty()) {
+            return 0;
+        }
+        boolean completed;
         try {
-            prepareRetransformDependencies(target);
-            Thread thread = Thread.currentThread();
-            ClassLoader originalContextLoader = thread.getContextClassLoader();
-            ClassLoader targetLoader = target.getClassLoader();
+            completed = retransformWithContextLoader(jvmti, targets, originalContextLoader);
+        } catch (Throwable failure) {
+            if (targets.size() == 1) {
+                Class<?> target = targets.get(0);
+                logRetransformError(failure, "Skipped LivingEntity class %s during retransform: %s",
+                        target.getName(), failure.getMessage());
+                try {
+                    SporeTransformerDebugDump.dumpFailedTransform("jvmti", target, failure);
+                } catch (Throwable ignored) {
+                    // Diagnostics must not prevent the remaining branches from running.
+                }
+                return 0;
+            }
             try {
-                if (targetLoader != originalContextLoader) {
-                    thread.setContextClassLoader(targetLoader);
-                }
-                jvmti.retransformClasses(new Class<?>[]{target});
-                // Record the completed request before cleanup, which may fail independently.
-                if (succeeded != null) {
-                    succeeded.add(target);
-                }
-                return true;
-            } finally {
-                if (targetLoader != originalContextLoader) {
-                    try {
-                        thread.setContextClassLoader(originalContextLoader);
-                    } catch (Throwable restoreFailure) {
-                        LogUtil.errorf("Failed to restore ContextClassLoader after JVMTI retransform: %s",
-                                restoreFailure.getMessage());
-                        LogUtil.printStackTrace(restoreFailure);
+                LogUtil.errorf("JVMTI retransform failed for %d LivingEntity/renderer classes; splitting: %s",
+                        targets.size(), failure.getMessage());
+            } catch (Throwable ignored) {
+            }
+            int middle = targets.size() / 2;
+            return retransformBisected(jvmti, targets.subList(0, middle), succeeded, originalContextLoader)
+                    + retransformBisected(jvmti, targets.subList(middle, targets.size()), succeeded, originalContextLoader);
+        }
+        if (!completed) {
+            return 0;
+        }
+        // Only submission failures above trigger splitting. Success bookkeeping is independent.
+        if (succeeded != null) {
+            succeeded.addAll(targets);
+        }
+        return targets.size();
+    }
+
+    private boolean retransformWithContextLoader(IJVNTIPointer jvmti, List<Class<?>> targets,
+                                                  ClassLoader originalContextLoader) {
+        Thread thread = Thread.currentThread();
+        try {
+            try {
+                ClassLoader targetLoader = targets.get(0).getClassLoader();
+                for (Class<?> target : targets) {
+                    if (target.getClassLoader() != targetLoader) {
+                        targetLoader = originalContextLoader;
+                        break;
                     }
                 }
+                // A common null defining loader is valid; mixed batches use the caller's loader.
+                if (thread.getContextClassLoader() != targetLoader) {
+                    thread.setContextClassLoader(targetLoader);
+                }
+            } catch (Throwable failure) {
+                logRetransformError(failure, "Cannot prepare context loader for JVMTI batch: %s", failure.getMessage());
+                return false;
             }
-        } catch (Throwable failure) {
-            LogUtil.errorf("Skipped LivingEntity class %s during retransform: %s",
-                    target.getName(), failure.getMessage());
+            jvmti.retransformClasses(targets.toArray(new Class<?>[0]));
+            return true;
+        } finally {
+            // This finishes before a failed batch recurses, even if a previous restore failed.
+            try {
+                if (thread.getContextClassLoader() != originalContextLoader) {
+                    thread.setContextClassLoader(originalContextLoader);
+                }
+            } catch (Throwable restoreFailure) {
+                logRetransformError(restoreFailure, "Failed to restore ContextClassLoader after JVMTI retransform: %s",
+                        restoreFailure.getMessage());
+            }
+        }
+    }
+
+    private void logRetransformError(Throwable failure, String format, Object... arguments) {
+        try {
+            LogUtil.errorf(format, arguments);
             LogUtil.printStackTrace(failure);
-            SporeTransformerDebugDump.dumpFailedTransform("jvmti", target, failure);
-            return false;
+        } catch (Throwable ignored) {
+            // A logging failure must not change request success or interrupt cleanup.
         }
     }
 

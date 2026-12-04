@@ -812,7 +812,9 @@ public final class LifeCycleInvocationInspector
 
     private void inspectAndRetransformRegisteredOwners() {
         IJVNTIPointer jvmti;
+        ClassLoader originalContextLoader;
         try {
+            originalContextLoader = Thread.currentThread().getContextClassLoader();
             jvmti = JVMTIPointerUtil.newInstance();
             if (jvmti == null || !installJvmtiTransformer(jvmti)
                     || !jvmti.isRetransformClassesSupported()
@@ -833,20 +835,34 @@ public final class LifeCycleInvocationInspector
         }
         List<Class<?>> matching = matchingLoadedClasses(loaded);
         Set<Class<?>> transformed = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (Class<?> target : matching) {
-            if (ICommonBootStrap.usesHiddenCompatibility(target)) {
-                retransformCompatibilityOwners(jvmti, target, transformed);
-            } else {
-                retransformOrdinaryOwner(jvmti, target, transformed);
+        List<Class<?>> targets = new ArrayList<>();
+        Map<Class<?>, KlassAndAccessFlags> hiddenFlags = new LinkedHashMap<>();
+        try {
+            for (Class<?> target : matching) {
+                if (ICommonBootStrap.usesHiddenCompatibility(target)) {
+                    prepareCompatibilityOwner(jvmti, target, targets, hiddenFlags);
+                } else {
+                    prepareOrdinaryOwner(jvmti, target, targets);
+                }
+            }
+            retransformBisected(jvmti, List.copyOf(targets), transformed, originalContextLoader);
+        } finally {
+            for (var entry : hiddenFlags.entrySet()) {
+                try {
+                    resetToHidden(entry.getKey(), entry.getValue());
+                } catch (Throwable failure) {
+                    logRetransformError(failure, "Cannot restore hidden flag for discovered lifecycle class %s: %s",
+                            entry.getKey().getName(), failure.getMessage());
+                }
             }
         }
+        // Include preparation failures and every loader copy when completing an owner.
         clearCompletedOwners(matching, transformed);
     }
 
     // The caller has already checked the backend and deduplicated loaded Class identities.
-    private void retransformCompatibilityOwners(IJVNTIPointer jvmti, Class<?> target,
-                                                Set<Class<?>> transformed) {
-        KlassAndAccessFlags hiddenFlags = null;
+    private void prepareCompatibilityOwner(IJVNTIPointer jvmti, Class<?> target,
+                                            List<Class<?>> targets, Map<Class<?>, KlassAndAccessFlags> hiddenFlags) {
         try {
             if (isHiddenLikeClass(target) && DISABLE_UNSAFE_HIDDEN_RETRANSFORM) {
                 LogUtil.logf("Skip hidden-like discovered lifecycle class %s during post-definition retransform.",
@@ -855,46 +871,50 @@ public final class LifeCycleInvocationInspector
             }
             prepareRetransformDependencies(target);
             if (target.isHidden()) {
-                hiddenFlags = modifyClassAccessFlags(target);
-                if (hiddenFlags == null) {
+                KlassAndAccessFlags flags = modifyClassAccessFlags(target);
+                if (flags == null) {
                     return;
                 }
+                hiddenFlags.put(target, flags);
             }
             if (jvmti.isModifiableClass(target)) {
-                retransformWithContextLoader(jvmti, target, transformed);
+                targets.add(target);
             }
         } catch (Throwable failure) {
-            logRetransformFailure(target, failure);
-        } finally {
-            if (hiddenFlags != null) {
-                try {
-                    resetToHidden(target, hiddenFlags);
-                } catch (Throwable failure) {
-                    LogUtil.errorf("Cannot restore hidden flag for discovered lifecycle class %s: %s",
-                            target.getName(), failure.getMessage());
-                    LogUtil.printStackTrace(failure);
-                }
-            }
+            logRetransformError(failure, "Cannot prepare discovered lifecycle class %s for JVMTI retransform: %s",
+                    target.getName(), failure.getMessage());
         }
     }
 
-    private void retransformOrdinaryOwner(IJVNTIPointer jvmti, Class<?> target,
-                                          Set<Class<?>> transformed) {
+    private void prepareOrdinaryOwner(IJVNTIPointer jvmti, Class<?> target, List<Class<?>> targets) {
         try {
             if (jvmti.isModifiableClass(target)) {
                 prepareRetransformDependencies(target);
-                retransformWithContextLoader(jvmti, target, transformed);
+                targets.add(target);
             }
         } catch (Throwable failure) {
-            logRetransformFailure(target, failure);
+            logRetransformError(failure, "Cannot prepare discovered lifecycle class %s for JVMTI retransform: %s",
+                    target.getName(), failure.getMessage());
         }
     }
 
     private void logRetransformFailure(Class<?> target, Throwable failure) {
-        LogUtil.errorf("Skipped discovered lifecycle class %s during JVMTI retransform: %s",
+        logRetransformError(failure, "Skipped discovered lifecycle class %s during JVMTI retransform: %s",
                 target.getName(), failure.getMessage());
-        LogUtil.printStackTrace(failure);
-        SporeTransformerDebugDump.dumpFailedTransform("jvmti-discovered-lifecycle", target, failure);
+        try {
+            SporeTransformerDebugDump.dumpFailedTransform("jvmti-discovered-lifecycle", target, failure);
+        } catch (Throwable ignored) {
+            // Diagnostics must not prevent the remaining branches from running.
+        }
+    }
+
+    private void logRetransformError(Throwable failure, String format, Object... arguments) {
+        try {
+            LogUtil.errorf(format, arguments);
+            LogUtil.printStackTrace(failure);
+        } catch (Throwable ignored) {
+            // A logging failure must not change request success or interrupt cleanup.
+        }
     }
 
     private boolean installJvmtiTransformer(IJVNTIPointer jvmti) {
@@ -942,27 +962,68 @@ public final class LifeCycleInvocationInspector
         return result;
     }
 
-    private void retransformWithContextLoader(IJVNTIPointer jvmti, Class<?> target,
-                                              Set<Class<?>> transformed) {
-        Thread thread = Thread.currentThread();
-        ClassLoader originalLoader = thread.getContextClassLoader();
-        ClassLoader targetLoader = target.getClassLoader();
+    private int retransformBisected(IJVNTIPointer jvmti, List<Class<?>> targets,
+                                    Set<Class<?>> transformed, ClassLoader originalContextLoader) {
+        if (targets.isEmpty()) {
+            return 0;
+        }
+        boolean completed;
         try {
-            if (targetLoader != originalLoader) {
-                thread.setContextClassLoader(targetLoader);
+            completed = retransformWithContextLoader(jvmti, targets, originalContextLoader);
+        } catch (Throwable failure) {
+            if (targets.size() == 1) {
+                logRetransformFailure(targets.get(0), failure);
+                return 0;
             }
-            jvmti.retransformClasses(new Class<?>[]{target});
-            // Cleanup failures cannot turn an accepted JVMTI request into a failed request.
-            transformed.add(target);
-        } finally {
-            if (targetLoader != originalLoader) {
-                try {
-                    thread.setContextClassLoader(originalLoader);
-                } catch (Throwable failure) {
-                    LogUtil.errorf("Cannot restore context loader after discovered lifecycle class %s: %s",
-                            target.getName(), failure.getMessage());
-                    LogUtil.printStackTrace(failure);
+            try {
+                LogUtil.errorf("JVMTI retransform failed for %d discovered lifecycle classes; splitting: %s",
+                        targets.size(), failure.getMessage());
+            } catch (Throwable ignored) {
+            }
+            int middle = targets.size() / 2;
+            return retransformBisected(jvmti, targets.subList(0, middle), transformed, originalContextLoader)
+                    + retransformBisected(jvmti, targets.subList(middle, targets.size()), transformed, originalContextLoader);
+        }
+        if (!completed) {
+            return 0;
+        }
+        // Callback execution alone is not success; only a normally returned request is.
+        transformed.addAll(targets);
+        return targets.size();
+    }
+
+    private boolean retransformWithContextLoader(IJVNTIPointer jvmti, List<Class<?>> targets,
+                                                  ClassLoader originalContextLoader) {
+        Thread thread = Thread.currentThread();
+        try {
+            try {
+                ClassLoader targetLoader = targets.get(0).getClassLoader();
+                for (Class<?> target : targets) {
+                    if (target.getClassLoader() != targetLoader) {
+                        targetLoader = originalContextLoader;
+                        break;
+                    }
                 }
+                // A common null defining loader is valid; mixed batches use the caller's loader.
+                if (thread.getContextClassLoader() != targetLoader) {
+                    thread.setContextClassLoader(targetLoader);
+                }
+            } catch (Throwable failure) {
+                logRetransformError(failure, "Cannot prepare context loader for discovered lifecycle batch: %s",
+                        failure.getMessage());
+                return false;
+            }
+            jvmti.retransformClasses(targets.toArray(new Class<?>[0]));
+            return true;
+        } finally {
+            // Restore the round's caller context before recursing into a failed batch.
+            try {
+                if (thread.getContextClassLoader() != originalContextLoader) {
+                    thread.setContextClassLoader(originalContextLoader);
+                }
+            } catch (Throwable failure) {
+                logRetransformError(failure, "Cannot restore context loader after discovered lifecycle batch: %s",
+                        failure.getMessage());
             }
         }
     }

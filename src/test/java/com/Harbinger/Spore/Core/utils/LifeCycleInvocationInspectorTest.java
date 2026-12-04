@@ -379,7 +379,7 @@ class LifeCycleInvocationInspectorTest {
         inspectMethod(inspector, FinalLifecycleEntity.class, booleanStaticMethod(
                 "m_21224_", owner, methodName, BOOLEAN_STATIC_DESC, 0, BooleanPolarity.NEGATED));
         ClassLoader original = Thread.currentThread().getContextClassLoader();
-        List<List<Class<?>>> submissions = List.of(List.of(first), List.of(second));
+        List<List<Class<?>>> submissions = List.of(List.of(first, second));
         Field singleton = JVMTIPointerUtil.class.getDeclaredField("INSTANCE");
         singleton.setAccessible(true);
         synchronized (JVMTIPointerUtil.class) {
@@ -396,8 +396,8 @@ class LifeCycleInvocationInspectorTest {
                 inspector.inspectAndRetransformInvocations();
                 assertTrue(SporeDiscoveredLifeCycleMethodRegistry.targetsForOwner(owner)
                         .containsKey(methodName + BOOLEAN_STATIC_DESC));
-                assertEquals(submissions, backend.calls);
-                assertEquals(List.of(first.getClassLoader(), second.getClassLoader()),
+                assertEquals(List.of(List.of(first, second), List.of(first), List.of(second)), backend.calls);
+                assertEquals(List.of(original, first.getClassLoader(), second.getClassLoader()),
                         backend.contextLoaders);
                 assertEquals(Set.of(owner), pendingOwners(inspector));
                 assertEquals(original, Thread.currentThread().getContextClassLoader());
