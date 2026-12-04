@@ -1,9 +1,14 @@
 package com.Harbinger.Spore.Core.utils.transformation;
 
+import com.Harbinger.Spore.Core.agents.transformers.InstrumentationImplTransformUtil;
+
 import java.util.Optional;
 import java.util.function.*;
 
 public final class SporeWindowProvider implements ISporeWP {
+    static{
+        InstrumentationImplTransformUtil.INSTANCE.inspectInstrumentationImpl();
+    }
     @Override
     public String name() {
         return "spore";
