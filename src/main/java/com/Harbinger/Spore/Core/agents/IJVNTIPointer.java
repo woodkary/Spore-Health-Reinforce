@@ -10,6 +10,7 @@ public interface IJVNTIPointer {
         return addTransformer(transformer);
     }
 
+    /** Returns a complete snapshot of live class identities, or throws if enumeration failed. */
     Class<?>[] getAllLoadedClasses();
     boolean isModifiableClass(Class<?> clazz);
     boolean isRetransformClassesSupported();

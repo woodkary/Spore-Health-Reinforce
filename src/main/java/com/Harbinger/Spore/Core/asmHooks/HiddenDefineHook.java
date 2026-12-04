@@ -1,7 +1,6 @@
 package com.Harbinger.Spore.Core.asmHooks;
 
 import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
-import com.Harbinger.Spore.Core.agents.InstrumentationUtil;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.agents.transformers.SelfTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeHiddenDefineHookTransformer;
@@ -87,21 +86,17 @@ public final class HiddenDefineHook implements SelfTransformer {
             Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Class<?>,Class<?>> actualHiddenToOriginal =
             Collections.synchronizedMap(new WeakHashMap<>());
-    public static void inspectHiddenDefine() {
-        synchronized (HiddenDefineHook.class) {
-            if (!jvmtiInstalled) {
-                IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
-                if (jvmti != null) {
-                    if (definitionListener == null) {
-                        definitionListener = SporeHiddenDefineHookTransformer.newSelfTransformer();
-                    }
-                    jvmti.addTransformer(SporeHiddenDefineHookTransformer.class, definitionListener);
-                    jvmtiInstalled = jvmti.isTransformerHookInstalled();
+    public static synchronized void inspectHiddenDefine() {
+        if (!jvmtiInstalled) {
+            IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
+            if (jvmti != null) {
+                if (definitionListener == null) {
+                    definitionListener = SporeHiddenDefineHookTransformer.newSelfTransformer();
                 }
+                jvmti.addTransformer(SporeHiddenDefineHookTransformer.class, definitionListener);
+                jvmtiInstalled = jvmti.isTransformerHookInstalled();
             }
         }
-        // Preserve the mixin bootstrap's existing AgentBridge initialization point.
-        InstrumentationUtil.getInstance();
     }
     //直接调用lookup.defineHiddenClass(...)的改调用钩子，需要调用者lookup，和参数byte[]
     public static byte[] lookupDefineHiddenClassHook(MethodHandles.Lookup hostLookup,byte[] original){

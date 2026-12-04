@@ -386,6 +386,12 @@ class LifeCycleInvocationInspectorTest {
             Object previous = singleton.get(null);
             singleton.set(null, backend);
             try {
+                backend.enumerationFails = true;
+                inspector.inspectAndRetransformInvocations();
+                assertTrue(backend.calls.isEmpty());
+                assertEquals(Set.of(owner), pendingOwners(inspector));
+
+                backend.enumerationFails = false;
                 backend.reject = first;
                 inspector.inspectAndRetransformInvocations();
                 assertTrue(SporeDiscoveredLifeCycleMethodRegistry.targetsForOwner(owner)
@@ -1624,6 +1630,7 @@ class LifeCycleInvocationInspectorTest {
         final List<List<Class<?>>> calls = new ArrayList<>();
         final List<ClassLoader> contextLoaders = new ArrayList<>();
         Class<?> reject;
+        boolean enumerationFails;
 
         OwnerJvmti(Class<?>... loaded) { this.loaded = loaded; }
 
@@ -1636,7 +1643,12 @@ class LifeCycleInvocationInspectorTest {
             }
             return this;
         }
-        @Override public Class<?>[] getAllLoadedClasses() { return loaded; }
+        @Override public Class<?>[] getAllLoadedClasses() {
+            if (enumerationFails) {
+                throw new IllegalStateException("Fixture cannot enumerate loaded classes");
+            }
+            return loaded;
+        }
         @Override public boolean isModifiableClass(Class<?> clazz) { return true; }
         @Override public boolean isRetransformClassesSupported() { return true; }
         @Override public boolean isTransformerHookInstalled() { return true; }

@@ -97,8 +97,8 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
             throw new UnsupportedOperationException("Loaded class identities require the JNI bridge");
         }
         Class<?>[] loaded = getAllLoadedClasses0();
-        if (loaded == null) {
-            throw new IllegalStateException("JVMTI GetLoadedClasses failed");
+        if (loaded == null || loaded.length == 0) {
+            throw new IllegalStateException("JVMTI GetLoadedClasses returned no classes");
         }
         for (Class<?> target : loaded) {
             if (target == null) {

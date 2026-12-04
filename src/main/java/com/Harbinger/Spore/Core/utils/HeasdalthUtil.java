@@ -2,9 +2,7 @@ package com.Harbinger.Spore.Core.utils;
 
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
-import com.Harbinger.Spore.Core.agents.IInstrumentations;
 import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
-import com.Harbinger.Spore.Core.agents.InstrumentationUtil;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.agents.transformers.ICommonBootStrap;
 import com.Harbinger.Spore.Core.agents.transformers.SporeLivingEntityHealthTransformerBootstrap;
@@ -940,34 +938,30 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
                 return;
             }
             Class<?>[] allClasses = allClasses();
-            if (allClasses != null) {
-                initializeStaticHealthMaps(allClasses);
-                staticHealthMapsInitialized = true;
+            if (allClasses == null || allClasses.length == 0) {
+                return;
             }
+            initializeStaticHealthMaps(allClasses);
+            staticHealthMapsInitialized = true;
         }
     }
-    private Class<?>[] allClasses(){
-        IInstrumentations instrumentation = InstrumentationUtil.getInstance();
-        if (instrumentation != null) {
-            return instrumentation.getAllLoadedClasses();
-        }
+
+    private Class<?>[] allClasses() {
         try {
             IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
-            return jvmti == null ? null : jvmti.getAllLoadedClasses();
-        } catch (RuntimeException failure) {
-            LogUtil.errorf("Cannot enumerate loaded classes for health maps: %s", failure.getMessage());
+            if (jvmti == null) {
+                LogUtil.error("Cannot enumerate loaded classes for health maps because JVMTI is unavailable.");
+                return null;
+            }
+            return jvmti.getAllLoadedClasses();
+        } catch (RuntimeException | LinkageError failure) {
+            LogUtil.errorf("Cannot enumerate loaded classes for health maps: %s", failure);
             return null;
         }
     }
 
     private void initializeStaticHealthMaps(Class<?>[] loadedClasses) {
-        if (loadedClasses == null || loadedClasses.length == 0) {
-            return;
-        }
         for (Class<?> clazz : loadedClasses) {
-            if (clazz == null) {
-                continue;
-            }
             String className = clazz.getName().toLowerCase(Locale.ROOT);
             if (!className.contains("heal") && !className.contains("hp")) {
                 continue;

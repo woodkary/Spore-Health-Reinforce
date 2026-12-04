@@ -219,18 +219,16 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
         try {
             IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
             if (isEntityHookReady(jvmti)) {
-                List<Class<?>> targets = new ArrayList<>(ordinary.size());
                 for (Class<?> target : ordinary) {
                     try {
                         if (jvmti.isModifiableClass(target)) {
                             prepareRetransformDependencies(target);
-                            targets.add(target);
+                            retransformBisected(jvmti, List.of(target), runtimeRetransformedClasses);
                         }
                     } catch (Throwable failure) {
                         LogUtil.errorf("Cannot prepare %s for JVMTI retransform: %s", target.getName(), failure.getMessage());
                     }
                 }
-                retransformBisected(jvmti, targets, runtimeRetransformedClasses);
             }
         } catch (Throwable failure) {
             LogUtil.errorf("Cannot prepare JVMTI for LivingEntity retransformation: %s", failure.getMessage());

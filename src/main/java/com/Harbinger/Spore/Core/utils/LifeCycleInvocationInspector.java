@@ -828,6 +828,9 @@ public final class LifeCycleInvocationInspector
         }
 
         Class<?>[] loaded = safeLoadedClasses(jvmti);
+        if (loaded == null) {
+            return;
+        }
         List<Class<?>> matching = matchingLoadedClasses(loaded);
         Set<Class<?>> transformed = Collections.newSetFromMap(new IdentityHashMap<>());
         List<Class<?>> ordinary = new ArrayList<>();
@@ -848,33 +851,12 @@ public final class LifeCycleInvocationInspector
         }
         retransformBisected(jvmti, ordinary, transformed);
 
-        // Preserve the existing enumeration and backend choice for hidden compatibility targets.
-        if (loaded == null || !hidden.isEmpty()) {
+        if (!hidden.isEmpty()) {
             IInstrumentations instrumentation = InstrumentationUtil.getInstance();
             if (instrumentation != null) {
-                List<Class<?>> legacyMatches = matchingLoadedClasses(safeLoadedClasses(instrumentation));
-                hidden.clear();
-                for (Class<?> target : legacyMatches) {
-                    if (ICommonBootStrap.usesHiddenCompatibility(target)) {
-                        hidden.add(target);
-                    }
-                }
-                if (loaded == null) {
-                    matching = legacyMatches;
-                } else {
-                    for (Class<?> target : hidden) {
-                        if (!matching.contains(target)) {
-                            matching.add(target);
-                        }
-                    }
-                }
+                installInstrumentationTransformer(instrumentation);
             }
-            if (!hidden.isEmpty()) {
-                if (instrumentation != null) {
-                    installInstrumentationTransformer(instrumentation);
-                }
-                retransformCompatibilityOwners(instrumentation, jvmti, hidden, transformed);
-            }
+            retransformCompatibilityOwners(instrumentation, jvmti, hidden, transformed);
         }
         clearCompletedOwners(matching, transformed);
     }
@@ -937,24 +919,15 @@ public final class LifeCycleInvocationInspector
         return jvmtiTransformerInstalled;
     }
 
-    private Class<?>[] safeLoadedClasses(IInstrumentations instrumentation) {
-        if (instrumentation == null) {
-            return new Class<?>[0];
-        }
-        try {
-            Class<?>[] classes = instrumentation.getAllLoadedClasses();
-            return classes == null ? new Class<?>[0] : classes;
-        } catch (Throwable t) {
-            LogUtil.errorf("failed to enumerate loaded classes via Instrumentation, %s", t.getMessage());
-            return new Class<?>[0];
-        }
-    }
-
     private Class<?>[] safeLoadedClasses(IJVNTIPointer jvmti) {
+        if (jvmti == null) {
+            LogUtil.error("Cannot enumerate loaded classes for lifecycle rules because JVMTI is unavailable.");
+            return null;
+        }
         try {
-            return jvmti == null ? null : jvmti.getAllLoadedClasses();
-        } catch (Throwable failure) {
-            LogUtil.errorf("Failed to enumerate loaded classes via JVMTI: %s", failure.getMessage());
+            return jvmti.getAllLoadedClasses();
+        } catch (RuntimeException | LinkageError failure) {
+            LogUtil.errorf("Failed to enumerate loaded classes for lifecycle rules: %s", failure);
             return null;
         }
     }
