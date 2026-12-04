@@ -9,9 +9,9 @@ public abstract class SporeClassFileTransformer0 implements ISporeClassFileTrans
             1024,
             Integer.getInteger("spore.transformer.superNameCacheLimit", 8192)
     );
-    protected static final ConcurrentMap<String, String> superNameCache = new ConcurrentHashMap<>();
+    public static final ConcurrentMap<String, String> superNameCache = new ConcurrentHashMap<>();
 
-    protected static void cacheSuperName(String className, String superName) {
+    public static void cacheSuperName(String className, String superName) {
         if (className == null || superName == null) {
             return;
         }

@@ -22,10 +22,9 @@ import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.VarInsnNode;
 
-import java.lang.instrument.ClassFileTransformer;
 import java.lang.invoke.MethodHandle;
 
-public final class SporeHiddenDefineHookTransformer extends SporeClassFileTransformer0 implements SelfTransformer {
+public final class SporeHiddenDefineHookTransformer implements SelfTransformer {
     private static final String LOOKUP_OWNER = "java/lang/invoke/MethodHandles$Lookup";
     private static final String LOOKUP_DESC = "Ljava/lang/invoke/MethodHandles$Lookup;";
     private static final String CLASS_OPTION_ARRAY_DESC = "[Ljava/lang/invoke/MethodHandles$Lookup$ClassOption;";
@@ -46,37 +45,19 @@ public final class SporeHiddenDefineHookTransformer extends SporeClassFileTransf
             "(" + LOOKUP_DESC + ")" + LOOKUP_DESC;
     private static final String FIND_STATIC_HOOK_DESC =
             "(" + METHOD_HANDLE_DESC + ")" + METHOD_HANDLE_DESC;
-    private static final Class<? extends ClassFileTransformer> TRANSFORM_CLASS =
-            (Class<? extends ClassFileTransformer>) BytecodeUtil.resolveHiddenClassOrSelf(
+    private static final Class<?> TRANSFORM_CLASS =
+            BytecodeUtil.resolveHiddenClassOrSelf(
                     SporeHiddenDefineHookTransformer.class
             );
     private static MethodHandle constructor;
 
-    static {
-        constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
-                constructor,
-                TRANSFORM_CLASS,
-                SporeHiddenDefineHookTransformer.class
-        );
-    }
-
     public static SelfTransformer newSelfTransformer() {
-        ClassFileTransformer res = newInstance();
-        if (res instanceof SelfTransformer selfTransformer) {
-            return selfTransformer;
-        }
-        return new SporeHiddenDefineHookTransformer();
-    }
-
-    public static ClassFileTransformer newInstance() {
         constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
-                constructor,
-                TRANSFORM_CLASS,
-                SporeHiddenDefineHookTransformer.class
+                constructor, TRANSFORM_CLASS, SporeHiddenDefineHookTransformer.class
         );
         if (constructor != null) {
             try {
-                return (ClassFileTransformer) constructor.invoke();
+                return (SelfTransformer) constructor.invoke();
             } catch (Throwable t) {
                 LogUtil.errorf("failed to init hidden SporeHiddenDefineHookTransformer, %s", t.getMessage());
                 LogUtil.printStackTrace(t);
@@ -89,7 +70,7 @@ public final class SporeHiddenDefineHookTransformer extends SporeClassFileTransf
     }
 
     @Override
-    protected byte[] transformInternal(ClassLoader loader, String className, byte[] classfileBuffer) {
+    public byte[] transformClassByte(ClassLoader loader, String className, byte[] classfileBuffer) {
         if (classfileBuffer == null || classfileBuffer.length == 0) {
             return null;
         }
@@ -436,10 +417,5 @@ public final class SporeHiddenDefineHookTransformer extends SporeClassFileTransf
                 transformed
         );
         return transformed;
-    }
-
-    @Override
-    public byte[] transformClassByte(ClassLoader loader, String className, byte[] classfileBuffer) {
-        return transformInternal(loader, className, classfileBuffer);
     }
 }

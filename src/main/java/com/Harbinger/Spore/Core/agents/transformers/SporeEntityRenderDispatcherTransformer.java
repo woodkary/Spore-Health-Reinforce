@@ -10,14 +10,13 @@ import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.*;
 
 import java.io.InputStream;
-import java.lang.instrument.ClassFileTransformer;
 import java.lang.invoke.MethodHandle;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-public final class SporeEntityRenderDispatcherTransformer extends SporeClassFileTransformer0 implements SelfTransformer {
+public final class SporeEntityRenderDispatcherTransformer implements SelfTransformer {
     private static final String DISPATCHER = "net/minecraft/client/renderer/entity/EntityRenderDispatcher";
     private static final String ENTITY = "net/minecraft/world/entity/Entity";
     private static final String HOOK = "com/Harbinger/Spore/Core/asmHooks/SporeEntityRenderDispatcherHook";
@@ -29,45 +28,44 @@ public final class SporeEntityRenderDispatcherTransformer extends SporeClassFile
     );
     private static MethodHandle constructor;
 
-    static {
-        if (!TRANSFORM_CLASS.isHidden()) {
-            throw new IllegalStateException("EntityRenderDispatcher transformer must be a hidden class");
-        }
-        constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
-                constructor, TRANSFORM_CLASS, SporeEntityRenderDispatcherTransformer.class);
-    }
-
-    public SporeEntityRenderDispatcherTransformer() {
-    }
-
-    public static ClassFileTransformer newInstance() {
-        constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
-                constructor, TRANSFORM_CLASS, SporeEntityRenderDispatcherTransformer.class);
-        try {
-            if (constructor == null) {
-                throw new IllegalStateException("Hidden dispatcher transformer constructor is unavailable");
-            }
-            ClassFileTransformer transformer = (ClassFileTransformer) constructor.invoke();
-            if (!transformer.getClass().isHidden()) {
-                throw new IllegalStateException("Dispatcher transformer factory returned a named class");
-            }
-            return transformer;
-        } catch (Throwable failure) {
-            throw new IllegalStateException("Failed to construct hidden EntityRenderDispatcher transformer", failure);
-        }
-    }
-
     public static SelfTransformer newSelfTransformer() {
-        return (SelfTransformer) newInstance();
+        constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
+                constructor, TRANSFORM_CLASS, SporeEntityRenderDispatcherTransformer.class
+        );
+        if (constructor != null) {
+            try {
+                return (SelfTransformer) constructor.invoke();
+            } catch (Throwable t) {
+                LogUtil.errorf("failed to init hidden SporeEntityRenderDispatcherTransformer, %s", t.getMessage());
+                LogUtil.printStackTrace(t);
+            }
+        }
+        return new SporeEntityRenderDispatcherTransformer();
+    }
+
+    public static boolean isHookAvailable() {
+        return isHookAvailable(SporeEntityRenderDispatcherTransformer.class.getClassLoader());
+    }
+
+    private static boolean isHookAvailable(ClassLoader targetLoader) {
+        try {
+            String hookName = HOOK.replace('/', '.');
+            ClassLoader owner = SporeEntityRenderDispatcherTransformer.class.getClassLoader();
+            Class<?> hook = Class.forName(hookName, false, owner);
+            if (targetLoader != owner && Class.forName(hookName, false, targetLoader) != hook) {
+                return false;
+            }
+            // Initialization can re-enter the transformer while the singleton is still being created.
+            Object instance = hook.getField("INSTANCE").get(null);
+            return instance != null && instance.getClass().isHidden();
+        } catch (Throwable failure) {
+            LogUtil.errorf("Cannot initialize the client dispatcher hook: %s", failure);
+            return false;
+        }
     }
 
     @Override
     public byte[] transformClassByte(ClassLoader loader, String className, byte[] classfileBuffer) {
-        return transformInternal(loader, className, classfileBuffer);
-    }
-
-    @Override
-    protected byte[] transformInternal(ClassLoader loader, String className, byte[] classfileBuffer) {
         if (classfileBuffer == null || classfileBuffer.length == 0) {
             return null;
         }
@@ -77,7 +75,7 @@ public final class SporeEntityRenderDispatcherTransformer extends SporeClassFile
             if (node.name == null || node.superName == null) {
                 return null;
             }
-            cacheSuperName(node.name, node.superName);
+            SporeClassFileTransformer0.cacheSuperName(node.name, node.superName);
             // Project-owned dispatcher subclasses must be covered too.
             if (!isDispatcher(node, loader)) {
                 return null;
@@ -86,6 +84,9 @@ public final class SporeEntityRenderDispatcherTransformer extends SporeClassFile
             for (MethodNode method : node.methods) {
                 if (!matches(method) || alreadyInjected(method)) {
                     continue;
+                }
+                if (!modified && !isHookAvailable(loader)) {
+                    return null;
                 }
                 patch(node.name, method);
                 modified = true;
@@ -122,14 +123,14 @@ public final class SporeEntityRenderDispatcherTransformer extends SporeClassFile
             if (DISPATCHER.equals(name)) {
                 return true;
             }
-            parent = superNameCache.get(name);
+            parent = SporeClassFileTransformer0.superNameCache.get(name);
             if (parent == null) {
                 ClassNode ancestor = readParent(loader, name);
                 if (ancestor == null) {
                     return false;
                 }
                 parent = ancestor.superName;
-                cacheSuperName(ancestor.name, parent);
+                SporeClassFileTransformer0.cacheSuperName(ancestor.name, parent);
             }
         }
         return false;

@@ -1,8 +1,11 @@
 package com.Harbinger.Spore.Core.utils;
 
+import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
+import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.agents.transformers.EntitySource;
 import com.Harbinger.Spore.Core.agents.transformers.LifeCycleMethodCategory;
 import com.Harbinger.Spore.Core.agents.transformers.LifeCycleMethodTarget;
+import com.Harbinger.Spore.Core.agents.transformers.SelfTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeDiscoveredLifeCycleMethodRegistry;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -21,6 +24,8 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
@@ -341,6 +346,77 @@ class LifeCycleInvocationInspectorTest {
         List<?> matches = matchingLoadedClasses(inspector, new Class<?>[]{LivingEntity.class});
         assertEquals(1, matches.size());
         assertEquals(LivingEntity.class, matches.get(0));
+    }
+
+    @Test
+    void submitsEveryLoadedCopyOfAnOwnerOnRegistrationAndRevocation() throws Exception {
+        String name = "test.lifecycle.DualLoaderOwner";
+        String owner = internalName(name);
+        String methodName = "calculateFlag";
+        ClassWriter writer = new ClassWriter(0);
+        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, owner, null, "java/lang/Object", null);
+        MethodVisitor target = writer.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+                methodName, BOOLEAN_STATIC_DESC, null, null);
+        target.visitCode();
+        target.visitInsn(Opcodes.ICONST_1);
+        target.visitInsn(Opcodes.IRETURN);
+        target.visitMaxs(1, 1);
+        target.visitEnd();
+        writer.visitEnd();
+        Map<String, byte[]> definitions = Map.of(name, writer.toByteArray());
+        ClassLoader parent = getClass().getClassLoader();
+        Class<?> first = new ResourceMismatchClassLoader(parent, definitions, definitions).define(name);
+        Class<?> second = new ResourceMismatchClassLoader(parent, definitions, definitions).define(name);
+        OwnerJvmti backend = new OwnerJvmti(first, second, first);
+        LifeCycleInvocationInspector inspector = new LifeCycleInvocationInspector();
+        // The fake backend records requests. No native listener or real bytecode rewriting is needed.
+        Field transformer = declaredField(LifeCycleInvocationInspector.class, "jvmtiTransformer");
+        transformer.setAccessible(true);
+        transformer.set(inspector, (SelfTransformer) (loader, className, bytes) -> null);
+
+        inspectMethod(inspector, FinalLifecycleEntity.class, booleanStaticMethod(
+                "m_6084_", owner, methodName, BOOLEAN_STATIC_DESC, 0, BooleanPolarity.DIRECT));
+        inspectMethod(inspector, FinalLifecycleEntity.class, booleanStaticMethod(
+                "m_21224_", owner, methodName, BOOLEAN_STATIC_DESC, 0, BooleanPolarity.NEGATED));
+        ClassLoader original = Thread.currentThread().getContextClassLoader();
+        List<Class<?>> pair = List.of(first, second);
+        Field singleton = JVMTIPointerUtil.class.getDeclaredField("INSTANCE");
+        singleton.setAccessible(true);
+        synchronized (JVMTIPointerUtil.class) {
+            Object previous = singleton.get(null);
+            singleton.set(null, backend);
+            try {
+                backend.reject = first;
+                inspector.inspectAndRetransformInvocations();
+                assertTrue(SporeDiscoveredLifeCycleMethodRegistry.targetsForOwner(owner)
+                        .containsKey(methodName + BOOLEAN_STATIC_DESC));
+                assertEquals(List.of(pair, List.of(first), List.of(second)), backend.calls);
+                assertEquals(Arrays.asList(original, first.getClassLoader(), second.getClassLoader()),
+                        backend.contextLoaders);
+                assertEquals(Set.of(owner), pendingOwners(inspector));
+                assertEquals(original, Thread.currentThread().getContextClassLoader());
+
+                backend.reject = null;
+                backend.calls.clear();
+                inspector.inspectAndRetransformInvocations();
+                assertEquals(List.of(pair), backend.calls);
+                assertTrue(pendingOwners(inspector).isEmpty());
+                backend.calls.clear();
+                inspector.inspectAndRetransformInvocations();
+                assertTrue(backend.calls.isEmpty());
+
+                inspectMethod(inspector, FinalLifecycleEntity.class, booleanStaticMethod(
+                        "m_6084_", owner, methodName, BOOLEAN_STATIC_DESC, 0, BooleanPolarity.NEGATED));
+                assertTrue(SporeDiscoveredLifeCycleMethodRegistry.isInvalid(owner, methodName, BOOLEAN_STATIC_DESC));
+                assertEquals(Set.of(owner), pendingOwners(inspector));
+                inspector.inspectAndRetransformInvocations();
+                assertEquals(List.of(pair), backend.calls);
+                assertTrue(pendingOwners(inspector).isEmpty());
+                assertEquals(original, Thread.currentThread().getContextClassLoader());
+            } finally {
+                singleton.set(null, previous);
+            }
+        }
     }
 
     @Test
@@ -1541,6 +1617,35 @@ class LifeCycleInvocationInspectorTest {
         public float calculateValue() {
             return 1.0F;
         }
+    }
+
+    private static final class OwnerJvmti implements IJVNTIPointer {
+        final Class<?>[] loaded;
+        final List<List<Class<?>>> calls = new ArrayList<>();
+        final List<ClassLoader> contextLoaders = new ArrayList<>();
+        Class<?> reject;
+
+        OwnerJvmti(Class<?>... loaded) { this.loaded = loaded; }
+
+        @Override public IJVNTIPointer retransformClasses(Class<?>[] classes) {
+            List<Class<?>> batch = List.of(classes);
+            calls.add(batch);
+            contextLoaders.add(Thread.currentThread().getContextClassLoader());
+            if (reject != null && batch.contains(reject)) {
+                throw new IllegalStateException("Fixture rejected this class");
+            }
+            return this;
+        }
+        @Override public Class<?>[] getAllLoadedClasses() { return loaded; }
+        @Override public boolean isModifiableClass(Class<?> clazz) { return true; }
+        @Override public boolean isRetransformClassesSupported() { return true; }
+        @Override public boolean isTransformerHookInstalled() { return true; }
+        @Override public IJVNTIPointer addTransformer(SelfTransformer transformer) { return this; }
+        @Override public IJVNTIPointer allocate() { throw new AssertionError(); }
+        @Override public IJVNTIPointer deallocate() { throw new AssertionError(); }
+        @Override public IJVNTIPointer addCapabilities() { throw new AssertionError(); }
+        @Override public IJVNTIPointer setEventCallbacks() { throw new AssertionError(); }
+        @Override public IJVNTIPointer setEventNotificationMode() { throw new AssertionError(); }
     }
 
     private static final class ResourceMismatchClassLoader extends ClassLoader {

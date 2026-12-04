@@ -28,54 +28,40 @@ public final class SporeDiscoveredLifeCycleMethodTransformer
     private static final String FLOAT_OBJECT_HEALTH_DESC = "(FLjava/lang/Object;)F";
     private static final String DOUBLE_OBJECT_HEALTH_DESC = "(DLjava/lang/Object;)D";
     private static final String BOOLEAN_OBJECT_DESC = "(ZLjava/lang/Object;)Z";
-    private static final Class<? extends ClassFileTransformer> TRANSFORM_CLASS = resolveTransformerClass();
+    private static final Class<?> TRANSFORM_CLASS = resolveTransformerClass();
     private static MethodHandle constructor;
 
-    private static Class<? extends ClassFileTransformer> resolveTransformerClass() {
+    private static Class<?> resolveTransformerClass() {
         SporeDiscoveredLifeCycleMethodRegistry.owners();
-        return (Class<? extends ClassFileTransformer>) BytecodeUtil.resolveHiddenClassOrSelf(
-                SporeDiscoveredLifeCycleMethodTransformer.class
-        );
-    }
-
-    static {
-        constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
-                constructor,
-                TRANSFORM_CLASS,
+        return BytecodeUtil.resolveHiddenClassOrSelf(
                 SporeDiscoveredLifeCycleMethodTransformer.class
         );
     }
 
     public static SelfTransformer newSelfTransformer() {
-        ClassFileTransformer transformer = newInstance();
-        return transformer instanceof SelfTransformer selfTransformer
-                ? selfTransformer
-                : new SporeDiscoveredLifeCycleMethodTransformer();
-    }
-
-    public static ClassFileTransformer newInstance() {
         constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
-                constructor,
-                TRANSFORM_CLASS,
-                SporeDiscoveredLifeCycleMethodTransformer.class
+                constructor, TRANSFORM_CLASS, SporeDiscoveredLifeCycleMethodTransformer.class
         );
         if (constructor != null) {
             try {
-                return (ClassFileTransformer) constructor.invoke();
+                return (SelfTransformer) constructor.invoke();
             } catch (Throwable t) {
-                LogUtil.errorf("failed to init hidden SporeDiscoveredLifeCycleMethodTransformer, %s",
-                        t.getMessage());
+                LogUtil.errorf("failed to init hidden SporeDiscoveredLifeCycleMethodTransformer, %s", t.getMessage());
                 LogUtil.printStackTrace(t);
             }
         }
         return new SporeDiscoveredLifeCycleMethodTransformer();
     }
 
+    public static ClassFileTransformer newInstance() {
+        return (ClassFileTransformer) newSelfTransformer();
+    }
+
     public SporeDiscoveredLifeCycleMethodTransformer() {
     }
 
     @Override
-    protected byte[] transformInternal(ClassLoader loader, String className, byte[] classfileBuffer) {
+    public byte[] transformClassByte(ClassLoader loader, String className, byte[] classfileBuffer) {
         if (classfileBuffer == null || classfileBuffer.length == 0) {
             return null;
         }
@@ -304,8 +290,8 @@ public final class SporeDiscoveredLifeCycleMethodTransformer
     }
 
     @Override
-    public byte[] transformClassByte(ClassLoader loader, String className, byte[] classfileBuffer) {
-        return transformInternal(loader, className, classfileBuffer);
+    protected byte[] transformInternal(ClassLoader loader, String className, byte[] classfileBuffer) {
+        return transformClassByte(loader, className, classfileBuffer);
     }
 
     private record HookSpec(String methodName,

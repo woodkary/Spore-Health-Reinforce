@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Core.utils.threads;
 
+import com.Harbinger.Spore.Core.agents.transformers.ICommonBootStrap;
 import com.Harbinger.Spore.Core.agents.transformers.SporeLivingEntityHealthTransformerBootstrap;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.unremovableCollections.ISporeSet;
@@ -11,42 +12,34 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class LivingEntityRetransformationTask implements IStopStatusAccessibleRunnable {
     private static final Class<?>[] EMPTY_CLASSES = new Class<?>[0];
     private static final ISporeSet<IStopStatusAccessibleRunnable> taskSet= SporeSetProxy.newInstance(ConcurrentHashMap.newKeySet());
-    public static void submitLivingEntityClassesMixed(Class<?>... classes){
-        IStopStatusAccessibleRunnable runnable = new LivingEntityRetransformationTask(Strategy.MIXED,classes);
-        if(taskSet.actualAdd(runnable)){
-            PersistentThreadPool.INSTANCE.submit(runnable);
-        }
+    public static void submitLivingEntityClasses(Class<?>... classes) {
+        submitLivingEntityClasses(Strategy.MIXED, classes);
     }
-    public static void submitLivingEntityClassesJVMTIOnly(Class<?>... classes){
-        IStopStatusAccessibleRunnable runnable = new LivingEntityRetransformationTask(Strategy.JVMTI,classes);
-        if(taskSet.actualAdd(runnable)){
-            PersistentThreadPool.INSTANCE.submit(runnable);
-        }
+
+    public static void submitLivingEntityClassesMixed(Class<?>... classes) {
+        submitLivingEntityClasses(classes);
     }
-    public static void submitLivingEntityClassesAll(Class<?>... classes){
-        IStopStatusAccessibleRunnable runnable = new LivingEntityRetransformationTask(Strategy.ALL,classes);
-        if(taskSet.actualAdd(runnable)){
-            PersistentThreadPool.INSTANCE.submit(runnable);
-        }
+
+    public static void submitLivingEntityClassesJVMTIOnly(Class<?>... classes) {
+        submitLivingEntityClasses(Strategy.JVMTI, classes);
     }
-    public static void submitLivingEntityClassesLoopMixed(Class<?>... classes){
-        IStopStatusAccessibleRunnable runnable = new LivingEntityRetransformationTask(Strategy.LOOP_MIXED,classes);
-        if(taskSet.actualAdd(runnable)){
-            PersistentThreadPool.INSTANCE.submit(runnable);
-        }
+
+    public static void submitLivingEntityClassesAll(Class<?>... classes) {
+        submitLivingEntityClasses(Strategy.ALL, classes);
     }
-    public static void submitLivingEntityClassesLoopAll(Class<?>... classes){
-        IStopStatusAccessibleRunnable runnable = new LivingEntityRetransformationTask(Strategy.LOOP_ALL,classes);
-        if(taskSet.actualAdd(runnable)){
-            PersistentThreadPool.INSTANCE.submit(runnable);
-        }
+
+    public static void submitLivingEntityClassesLoopMixed(Class<?>... classes) {
+        submitLivingEntityClasses(Strategy.LOOP_MIXED, classes);
     }
-    public static void submitLivingEntityClasses(Strategy strategy, Class<?>... classes){
-        IStopStatusAccessibleRunnable runnable = new LivingEntityRetransformationTask(strategy,classes);
-        if(taskSet.actualAdd(runnable)){
-            PersistentThreadPool.INSTANCE.submit(runnable);
-        }
+
+    public static void submitLivingEntityClassesLoopAll(Class<?>... classes) {
+        submitLivingEntityClasses(Strategy.LOOP_ALL, classes);
     }
+
+    public static void submitLivingEntityClasses(Strategy strategy, Class<?>... classes) {
+        submitTask(new LivingEntityRetransformationTask(strategy, classes));
+    }
+
     public static void submitTask(IStopStatusAccessibleRunnable runnable){
         if(taskSet.actualAdd(runnable)){
             PersistentThreadPool.INSTANCE.submit(runnable);
@@ -97,7 +90,7 @@ public final class LivingEntityRetransformationTask implements IStopStatusAccess
                     ? livingEntityClasses
                     : dynamicLivingEntityClasses.toArray(EMPTY_CLASSES);
             if (classes.length != 0) {
-                strategy.strategy.applyClasses(classes);
+                strategy.execute(classes);
             }
         } catch (Throwable throwable) {
             LogUtil.errorf("LivingEntity retransform task failed. %s",throwable.getMessage());
@@ -108,81 +101,63 @@ public final class LivingEntityRetransformationTask implements IStopStatusAccess
     }
 
     private interface RetransformStrategy {
-        void applyClasses(Class<?>... classes);
+        void applyClasses(ICommonBootStrap bootstrap, Class<?>[] classes);
     }
+
     public enum Strategy {
-        MIXED(SporeLivingEntityHealthTransformerBootstrap.INSTANCE::retransformMaybeHiddenClasses),
-        JVMTI(SporeLivingEntityHealthTransformerBootstrap.INSTANCE::retransformMaybeHiddenClassesJVMTIOnly),
-        ALL((classes)->{
-            try {
-                SporeLivingEntityHealthTransformerBootstrap.INSTANCE.retransformMaybeHiddenClasses(classes);
-            }catch (Throwable throwable) {
-                LogUtil.errorf("ALL_STRATEGY: LivingEntity retransform with mixed strategy failed. %s",throwable.getMessage());
-            }
-            try {
-                SporeLivingEntityHealthTransformerBootstrap.INSTANCE.retransformMaybeHiddenClassesJVMTIOnly(classes);
-            }catch (Throwable throwable) {
-                LogUtil.errorf("ALL_STRATEGY: LivingEntity retransform with JVMTI strategy failed. %s",throwable.getMessage());
-            }
-        }),
-        LOOP_MIXED((classes)->{
-            while(true){
-                try{
-                    synchronized (Thread.currentThread()) {
-                        try {
-                            Thread.sleep(50L);
-                        }catch (InterruptedException ignored){}
-                    }
-                    SporeLivingEntityHealthTransformerBootstrap.INSTANCE.retransformMaybeHiddenClasses(classes);
-                }catch (Throwable throwable){
-                    LogUtil.errorf("error when trying to retransform LOOP_MIXED, try again. %s",throwable.getMessage());
-                }
+        MIXED(ICommonBootStrap::retransformMaybeHiddenClasses),
+        JVMTI(ICommonBootStrap::retransformMaybeHiddenClassesJVMTIOnly),
+        ALL(Strategy::applyAll),
+        LOOP_MIXED(MIXED),
+        LOOP_JVMTI(JVMTI),
+        LOOP_ALL(ALL);
 
-            }
-        }),
-        LOOP_JVMTI((classes)->{
-            while(true){
-                try{
-                    synchronized (Thread.currentThread()) {
-                        try {
-                            Thread.sleep(50L);
-                        }catch (InterruptedException ignored){}
-                    }
-                    SporeLivingEntityHealthTransformerBootstrap.INSTANCE.retransformMaybeHiddenClassesJVMTIOnly(classes);
-                }catch (Throwable throwable){
-                    LogUtil.errorf("error when trying to retransform LOOP_JVMTI, try again. %s",throwable.getMessage());
-                }
+        private final RetransformStrategy round;
+        final boolean repeating;
 
+        Strategy(RetransformStrategy action) {
+            round = action;
+            repeating = false;
+        }
+
+        Strategy(Strategy singleRound) {
+            round = singleRound.round;
+            repeating = true;
+        }
+
+        private void execute(Class<?>[] classes) {
+            ICommonBootStrap bootstrap = SporeLivingEntityHealthTransformerBootstrap.INSTANCE;
+            if (!repeating) {
+                applyRound(bootstrap, classes);
+                return;
             }
-        }),
-        LOOP_ALL((classes)->{
-            while(true){
+            while (true) {
                 try {
-                    synchronized (Thread.currentThread()) {
-                        try {
-                            Thread.sleep(50L);
-                        }catch (InterruptedException ignored){}
-                    }
-                    try {
-                        SporeLivingEntityHealthTransformerBootstrap.INSTANCE.retransformMaybeHiddenClasses(classes);
-                    }catch (Throwable throwable) {
-                        LogUtil.errorf("LOOP_ALL_STRATEGY: LivingEntity retransform with mixed strategy failed. %s",throwable.getMessage());
-                    }
-                    try {
-                        SporeLivingEntityHealthTransformerBootstrap.INSTANCE.retransformMaybeHiddenClassesJVMTIOnly(classes);
-                    }catch (Throwable throwable) {
-                        LogUtil.errorf("LOOP_ALL_STRATEGY: LivingEntity retransform with JVMTI strategy failed. %s",throwable.getMessage());
-                    }
-                }catch (Throwable throwable) {
-                    LogUtil.errorf("LOOP_ALL_STRATEGY: error when trying to retransform classes. try again. %s",throwable.getMessage());
+                    Thread.sleep(50L);
+                } catch (InterruptedException ignored) {
+                }
+                try {
+                    applyRound(bootstrap, classes);
+                } catch (Throwable failure) {
+                    LogUtil.errorf("LivingEntity retransform failed during %s: %s", this, failure.getMessage());
                 }
             }
-        });
+        }
 
-        private final RetransformStrategy strategy;
+        void applyRound(ICommonBootStrap bootstrap, Class<?>[] classes) {
+            round.applyClasses(bootstrap, classes);
+        }
 
-        Strategy(RetransformStrategy strategy) {
-            this.strategy = strategy;
+        private static void applyAll(ICommonBootStrap bootstrap, Class<?>[] classes) {
+            try {
+                bootstrap.retransformMaybeHiddenClasses(classes);
+            } catch (Throwable failure) {
+                LogUtil.errorf("LivingEntity retransform failed: %s", failure.getMessage());
+            }
+            Class<?>[] remaining = ICommonBootStrap.remainingForSecondStrategy(classes);
+            if (remaining.length != 0) {
+                bootstrap.retransformMaybeHiddenClassesJVMTIOnly(remaining);
+            }
         }
     }
 }

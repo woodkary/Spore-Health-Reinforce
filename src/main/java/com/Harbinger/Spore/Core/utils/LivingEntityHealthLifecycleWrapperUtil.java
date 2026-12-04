@@ -157,7 +157,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
                 currentClass!=SporeDeadLocalPlayer.localPlayerClass&&
                 currentClass!=SporeDeadServerPlayer.class&&
                 currentClass!=SporeDeadLocalPlayer.class){
-            LivingEntityRetransformationTask.submitLivingEntityClassesMixed(currentClass);
+            LivingEntityRetransformationTask.submitLivingEntityClasses(currentClass);
         }
     }
     private Class<?> getDeadPlayerWrapper(Class<?> wrapper,Player player){

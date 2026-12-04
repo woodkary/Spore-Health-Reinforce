@@ -6,6 +6,7 @@ import com.Harbinger.Spore.Core.agents.IInstrumentations;
 import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
 import com.Harbinger.Spore.Core.agents.InstrumentationUtil;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
+import com.Harbinger.Spore.Core.agents.transformers.ICommonBootStrap;
 import com.Harbinger.Spore.Core.agents.transformers.SporeLivingEntityHealthTransformerBootstrap;
 import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
 import com.Harbinger.Spore.Core.customEntityData.IUnmodifiableData;
@@ -183,27 +184,14 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
         }else{
             subClasses=new Class<?>[]{entityClass,entityClassNoReplace};
         }
-        SporeLivingEntityHealthTransformerBootstrap.INSTANCE.retransformMaybeHiddenClasses(
-                subClasses);
-        if(!invokeAllRetransformStrategies
-                && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= health) {
-            return;
-        }
-        SporeLivingEntityHealthTransformerBootstrap.INSTANCE.retransformMaybeHiddenClassesJVMTIOnly(subClasses);
-        if(!invokeAllRetransformStrategies
-                && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= health) {
+        retransformEntityClasses(subClasses, entity, health, invokeAllRetransformStrategies);
+        if (!invokeAllRetransformStrategies && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= health) {
             return;
         }
         //再批量重转换所有父类
         Class<?>[] superClasses=livingSuperClasses(entityClass);
         if(superClasses!=null) {
-            SporeLivingEntityHealthTransformerBootstrap.INSTANCE.retransformMaybeHiddenClasses(
-                    superClasses);
-            if(!invokeAllRetransformStrategies
-                    && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= health) {
-                return;
-            }
-            SporeLivingEntityHealthTransformerBootstrap.INSTANCE.retransformMaybeHiddenClassesJVMTIOnly(superClasses);
+            retransformEntityClasses(superClasses, entity, health, invokeAllRetransformStrategies);
         }
         if(!invokeAllRetransformStrategies
                 && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= health) {
@@ -221,6 +209,16 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
         }
         TickableLivingRetransformManager.INSTANCE.add(LivingEntityRetransformationTask.Strategy.MIXED,currentAndAllSuperClasses.toArray(new Class<?>[0]));
     }
+    private void retransformEntityClasses(Class<?>[] targets, LivingEntity entity, float health, boolean invokeAll) {
+        ICommonBootStrap bootstrap = SporeLivingEntityHealthTransformerBootstrap.INSTANCE;
+        bootstrap.retransformMaybeHiddenClasses(targets);
+        Class<?>[] remaining = ICommonBootStrap.remainingForSecondStrategy(targets);
+        if (remaining.length == 0 || (!invokeAll && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= health)) {
+            return;
+        }
+        bootstrap.retransformMaybeHiddenClassesJVMTIOnly(remaining);
+    }
+
     private boolean isWrapperClass(Class<?> clazz) {
         String name = clazz.getName();
         return name.contains(LivingEntityHealthLifecycleWrapperUtil.WRAPPER_SUFFIX)||
@@ -953,8 +951,13 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
         if (instrumentation != null) {
             return instrumentation.getAllLoadedClasses();
         }
-        IJVNTIPointer jvmtiUtil = JVMTIPointerUtil.newInstance();
-        return jvmtiUtil!=null?jvmtiUtil.getAllLoadedClasses():null;
+        try {
+            IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
+            return jvmti == null ? null : jvmti.getAllLoadedClasses();
+        } catch (RuntimeException failure) {
+            LogUtil.errorf("Cannot enumerate loaded classes for health maps: %s", failure.getMessage());
+            return null;
+        }
     }
 
     private void initializeStaticHealthMaps(Class<?>[] loadedClasses) {

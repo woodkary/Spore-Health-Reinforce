@@ -1,6 +1,5 @@
 package com.Harbinger.Spore.Core.asmHooks;
 
-import com.Harbinger.Spore.Core.agents.IInstrumentations;
 import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
 import com.Harbinger.Spore.Core.agents.InstrumentationUtil;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
@@ -18,7 +17,6 @@ import org.objectweb.asm.ClassReader;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.loading.FMLEnvironment;
 
-import java.lang.instrument.ClassFileTransformer;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandleInfo;
 import java.lang.invoke.MethodHandles;
@@ -83,28 +81,27 @@ public final class HiddenDefineHook implements SelfTransformer {
         }
         return modified ? res : null;
     }
-    private static boolean jvmtiInstalled=false;
-    private static boolean instInstalled=false;
+    private static boolean jvmtiInstalled;
+    private static SelfTransformer definitionListener;
     private static final Map<Class<?>,String[]> possibleHiddenToOriginalName =
             Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Class<?>,Class<?>> actualHiddenToOriginal =
             Collections.synchronizedMap(new WeakHashMap<>());
     public static void inspectHiddenDefine() {
-        //同时安装Instrumentation和jvmti监听InstrumentationImpl加载，但不重转换
-        IJVNTIPointer jvmtiUtil= JVMTIPointerUtil.newInstance();
-        ClassFileTransformer hiddenTransformer= SporeHiddenDefineHookTransformer.newInstance();
-        SelfTransformer hiddenTransformer2=hiddenTransformer instanceof SelfTransformer selfTransformer? selfTransformer : SporeHiddenDefineHookTransformer.newSelfTransformer();
-        if(jvmtiUtil!=null && !jvmtiInstalled) {
-            jvmtiUtil.addTransformer(hiddenTransformer2);
-            jvmtiInstalled=jvmtiUtil.isTransformerHookInstalled();
+        synchronized (HiddenDefineHook.class) {
+            if (!jvmtiInstalled) {
+                IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
+                if (jvmti != null) {
+                    if (definitionListener == null) {
+                        definitionListener = SporeHiddenDefineHookTransformer.newSelfTransformer();
+                    }
+                    jvmti.addTransformer(SporeHiddenDefineHookTransformer.class, definitionListener);
+                    jvmtiInstalled = jvmti.isTransformerHookInstalled();
+                }
+            }
         }
-        IInstrumentations instrumentation = InstrumentationUtil.getInstance();
-        boolean instrumentationReady = instrumentation != null;
-        if(instrumentationReady&&!instInstalled) {
-            //只安装Transformer，不进行retransform
-            instrumentation.addTransformer(hiddenTransformer);
-            instInstalled = true;
-        }
+        // Preserve the mixin bootstrap's existing AgentBridge initialization point.
+        InstrumentationUtil.getInstance();
     }
     //直接调用lookup.defineHiddenClass(...)的改调用钩子，需要调用者lookup，和参数byte[]
     public static byte[] lookupDefineHiddenClassHook(MethodHandles.Lookup hostLookup,byte[] original){

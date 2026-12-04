@@ -1,9 +1,11 @@
 package com.Harbinger.Spore.Core.agents.transformers;
 
+import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
+import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.asmHooks.UnsafePutHook;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
-import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
+import com.Harbinger.Spore.Core.utils.MethodHandleUtil;
 import com.Harbinger.Spore.Core.utils.SporeClassFilter;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
@@ -11,20 +13,13 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.*;
 
-import java.lang.instrument.ClassFileTransformer;
 import java.lang.invoke.MethodHandle;
-
-import com.Harbinger.Spore.Core.agents.IInstrumentations;
-import com.Harbinger.Spore.Core.agents.InstrumentationUtil;
-import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
-import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
-
 import java.util.Locale;
 
 /**
  * Guards Unsafe put/putVolatile calls made by mod classes.
  */
-public final class SporeUnsafePutTransformer extends SporeClassFileTransformer0 implements SelfTransformer {
+public final class SporeUnsafePutTransformer implements SelfTransformer {
     private static final String HOOK_OWNER = "com/Harbinger/Spore/Core/asmHooks/IUnsafePutHook";
     private static final String UNSAFE_PUT_HOOK_OWNER = "com/Harbinger/Spore/Core/asmHooks/UnsafePutHook";
     private static final String METHOD_HANDLE_OWNER = "java/lang/invoke/MethodHandle";
@@ -32,59 +27,45 @@ public final class SporeUnsafePutTransformer extends SporeClassFileTransformer0 
     private static final String HOOK_DESC = "L" + HOOK_OWNER + ";";
     private static final String IS_TARGET_DESC = "(Ljava/lang/Object;)Z";
     private static final String IS_HANDLE_DESC = "(Ljava/lang/invoke/MethodHandle;)I";
-    private static final Class<? extends ClassFileTransformer> TRANSFORM_CLASS =
-            (Class<? extends ClassFileTransformer>) BytecodeUtil.resolveHiddenClassOrSelf(SporeUnsafePutTransformer.class);
+    private static final Class<?> TRANSFORM_CLASS =
+            BytecodeUtil.resolveHiddenClassOrSelf(SporeUnsafePutTransformer.class);
 
     private static MethodHandle constructor;
-    private static volatile boolean jvmtiInstalled;
-    private static volatile boolean instrumentationInstalled;
-
-    static {
-        try {
-            constructor = ClassUtil.getLookup().findConstructor(
-                    TRANSFORM_CLASS, java.lang.invoke.MethodType.methodType(void.class));
-        } catch (Throwable ignored) {
-        }
-    }
+    private static SelfTransformer registeredTransformer;
+    private static boolean jvmtiInstalled;
 
     public static SelfTransformer newSelfTransformer() {
-        ClassFileTransformer transformer = newInstance();
-        return transformer instanceof SelfTransformer self ? self : new SporeUnsafePutTransformer();
-    }
-
-    public static ClassFileTransformer newInstance() {
-        if (constructor == null) {
-            try {
-                constructor = ClassUtil.getLookup().findConstructor(
-                        TRANSFORM_CLASS, java.lang.invoke.MethodType.methodType(void.class));
-            } catch (Throwable ignored) {
-            }
-        }
+        constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
+                constructor, TRANSFORM_CLASS, SporeUnsafePutTransformer.class
+        );
         if (constructor != null) {
             try {
-                return (ClassFileTransformer) constructor.invoke();
+                return (SelfTransformer) constructor.invoke();
             } catch (Throwable t) {
                 LogUtil.errorf("failed to init hidden SporeUnsafePutTransformer, %s", t.getMessage());
+                LogUtil.printStackTrace(t);
             }
         }
         return new SporeUnsafePutTransformer();
     }
 
     public static synchronized void install() {
+        if (jvmtiInstalled) {
+            return;
+        }
         IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
-        if (jvmti != null && !jvmtiInstalled) {
-            jvmti.addTransformer(newSelfTransformer());
-            jvmtiInstalled = jvmti.isTransformerHookInstalled();
+        if (jvmti == null) {
+            return;
         }
-        IInstrumentations instrumentation = InstrumentationUtil.getInstance();
-        if (instrumentation != null && !instrumentationInstalled) {
-            instrumentation.addTransformer(newInstance());
-            instrumentationInstalled = true;
+        if (registeredTransformer == null) {
+            registeredTransformer = newSelfTransformer();
         }
+        jvmti.addTransformer(SporeUnsafePutTransformer.class, registeredTransformer);
+        jvmtiInstalled = jvmti.isTransformerHookInstalled();
     }
 
     @Override
-    protected byte[] transformInternal(ClassLoader loader, String className, byte[] classfileBuffer) {
+    public byte[] transformClassByte(ClassLoader loader, String className, byte[] classfileBuffer) {
         if (classfileBuffer == null || classfileBuffer.length == 0) return null;
         String normalized = className == null ? null : className.replace('/', '.');
         if (normalized != null && !isBadModNameCopy(normalized)) return null;
@@ -365,10 +346,5 @@ public final class SporeUnsafePutTransformer extends SporeClassFileTransformer0 
     private boolean starts(String n, String... p) {
         for (String s : p) if (n.startsWith(s)) return true;
         return false;
-    }
-
-    @Override
-    public byte[] transformClassByte(ClassLoader loader, String className, byte[] classfileBuffer) {
-        return transformInternal(loader, className, classfileBuffer);
     }
 }

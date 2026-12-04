@@ -23,14 +23,13 @@ import org.objectweb.asm.tree.VarInsnNode;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.instrument.ClassFileTransformer;
 import java.lang.invoke.MethodHandle;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-public final class SporeEntityRendererTransformer extends SporeClassFileTransformer0 implements SelfTransformer {
+public final class SporeEntityRendererTransformer implements SelfTransformer {
     private static final String ENTITY_RENDERER_INTERNAL = "net/minecraft/client/renderer/entity/EntityRenderer";
     private static final String SIMPLE_REMOVE_OWNER = "com/Harbinger/Spore/Core/utils/simpleRemoval/SimpleRemoveUtil";
     private static final String SIMPLE_REMOVE_INTERFACE = "com/Harbinger/Spore/Core/utils/simpleRemoval/ISimpleRemoval";
@@ -40,37 +39,19 @@ public final class SporeEntityRendererTransformer extends SporeClassFileTransfor
     private static final String RENDER_DESC_TAIL = "FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V";
     private static final String RENDER_NAME_TAG_DESC_TAIL = "Lnet/minecraft/network/chat/Component;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V";
     private static final String SHOULD_RENDER_DESC_TAIL = "Lnet/minecraft/client/renderer/culling/Frustum;DDD)Z";
-    private static final Class<? extends ClassFileTransformer> TRANSFORM_CLASS =
-            (Class<? extends ClassFileTransformer>) BytecodeUtil.resolveHiddenClassOrSelf(
+    private static final Class<?> TRANSFORM_CLASS =
+            BytecodeUtil.resolveHiddenClassOrSelf(
                     SporeEntityRendererTransformer.class
             );
     private static MethodHandle constructor;
 
-    static {
-        constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
-                constructor,
-                TRANSFORM_CLASS,
-                SporeEntityRendererTransformer.class
-        );
-    }
-
     public static SelfTransformer newSelfTransformer() {
-        ClassFileTransformer transformer = newInstance();
-        if (transformer instanceof SelfTransformer selfTransformer) {
-            return selfTransformer;
-        }
-        return new SporeEntityRendererTransformer();
-    }
-
-    public static ClassFileTransformer newInstance() {
         constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
-                constructor,
-                TRANSFORM_CLASS,
-                SporeEntityRendererTransformer.class
+                constructor, TRANSFORM_CLASS, SporeEntityRendererTransformer.class
         );
         if (constructor != null) {
             try {
-                return (ClassFileTransformer) constructor.invoke();
+                return (SelfTransformer) constructor.invoke();
             } catch (Throwable t) {
                 LogUtil.errorf("failed to init hidden SporeEntityRendererTransformer, %s", t.getMessage());
                 LogUtil.printStackTrace(t);
@@ -79,11 +60,8 @@ public final class SporeEntityRendererTransformer extends SporeClassFileTransfor
         return new SporeEntityRendererTransformer();
     }
 
-    public SporeEntityRendererTransformer() {
-    }
-
     @Override
-    protected byte[] transformInternal(ClassLoader loader, String className, byte[] classfileBuffer) {
+    public byte[] transformClassByte(ClassLoader loader, String className, byte[] classfileBuffer) {
         if (classfileBuffer == null || classfileBuffer.length == 0) {
             return null;
         }
@@ -95,7 +73,7 @@ public final class SporeEntityRendererTransformer extends SporeClassFileTransfor
                 return null;
             }
             String effectiveClassName = className == null ? classNode.name : className;
-            cacheSuperName(classNode.name, classNode.superName);
+            SporeClassFileTransformer0.cacheSuperName(classNode.name, classNode.superName);
             if (SporeClassFilter.isOwnInternalName(classNode.name)
                     || !isSubClass(classNode, loader, ENTITY_RENDERER_INTERNAL)) {
                 return null;
@@ -122,7 +100,7 @@ public final class SporeEntityRendererTransformer extends SporeClassFileTransfor
             if (targetInternalName.equals(superName)) {
                 return true;
             }
-            String cached = superNameCache.get(superName);
+            String cached = SporeClassFileTransformer0.superNameCache.get(superName);
             if (cached != null) {
                 superName = cached;
                 continue;
@@ -132,7 +110,7 @@ public final class SporeEntityRendererTransformer extends SporeClassFileTransfor
                 return false;
             }
             if (parent.superName != null) {
-                cacheSuperName(parent.name, parent.superName);
+                SporeClassFileTransformer0.cacheSuperName(parent.name, parent.superName);
             }
             superName = parent.superName;
         }
@@ -308,10 +286,5 @@ public final class SporeEntityRendererTransformer extends SporeClassFileTransfor
                 transformed
         );
         return transformed;
-    }
-
-    @Override
-    public byte[] transformClassByte(ClassLoader loader, String className, byte[] classfileBuffer) {
-        return transformInternal(loader, className, classfileBuffer);
     }
 }

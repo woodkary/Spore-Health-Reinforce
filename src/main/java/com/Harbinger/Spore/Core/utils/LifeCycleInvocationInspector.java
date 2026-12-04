@@ -5,8 +5,10 @@ import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
 import com.Harbinger.Spore.Core.agents.InstrumentationUtil;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.agents.transformers.EntitySource;
+import com.Harbinger.Spore.Core.agents.transformers.ICommonBootStrap;
 import com.Harbinger.Spore.Core.agents.transformers.LifeCycleMethodCategory;
 import com.Harbinger.Spore.Core.agents.transformers.LifeCycleMethodTarget;
+import com.Harbinger.Spore.Core.agents.transformers.SelfTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeDiscoveredLifeCycleMethodRegistry;
 import com.Harbinger.Spore.Core.agents.transformers.SporeDiscoveredLifeCycleMethodTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeTransformerDebugDump;
@@ -57,6 +59,7 @@ public final class LifeCycleInvocationInspector
     private final Set<String> pendingOwners = new LinkedHashSet<>();
     private boolean instrumentationTransformerInstalled;
     private boolean jvmtiTransformerInstalled;
+    private SelfTransformer jvmtiTransformer;
 
     public LifeCycleInvocationInspector() {
     }
@@ -122,7 +125,7 @@ public final class LifeCycleInvocationInspector
 
     private void inspectAndRetransformInvocationsInternal() {
         registerFrequentMethods();
-        if (!SporeDiscoveredLifeCycleMethodRegistry.owners().isEmpty()) {
+        if (!pendingOwners.isEmpty() || !SporeDiscoveredLifeCycleMethodRegistry.owners().isEmpty()) {
             inspectAndRetransformRegisteredOwners();
         }
     }
@@ -812,27 +815,73 @@ public final class LifeCycleInvocationInspector
     }
 
     private void inspectAndRetransformRegisteredOwners() {
-        IInstrumentations instrumentation = InstrumentationUtil.getInstance();
-        if (instrumentation != null) {
-            installInstrumentationTransformer(instrumentation);
-        }
-
         IJVNTIPointer jvmti = null;
-        Class<?>[] loadedClasses = safeLoadedClasses(instrumentation);
-        if (loadedClasses.length == 0 && instrumentation == null) {
+        boolean ready = false;
+        try {
             jvmti = JVMTIPointerUtil.newInstance();
-            if (jvmti != null) {
-                installJvmtiTransformer(jvmti);
-                loadedClasses = safeLoadedClasses(jvmti);
-            }
+            ready = jvmti != null && installJvmtiTransformer(jvmti) && jvmti.isRetransformClassesSupported();
+        } catch (Throwable failure) {
+            LogUtil.errorf("Cannot prepare JVMTI for discovered lifecycle methods: %s", failure.getMessage());
         }
-
-        List<Class<?>> matchingClasses = matchingLoadedClasses(loadedClasses);
-        if (matchingClasses.isEmpty()) {
+        if (pendingOwners.isEmpty()) {
             return;
         }
-        Map<Class<?>, KlassAndAccessFlags> hiddenFlags = new IdentityHashMap<>();
+
+        Class<?>[] loaded = safeLoadedClasses(jvmti);
+        List<Class<?>> matching = matchingLoadedClasses(loaded);
         Set<Class<?>> transformed = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<Class<?>> ordinary = new ArrayList<>();
+        List<Class<?>> hidden = new ArrayList<>();
+        for (Class<?> target : matching) {
+            if (ICommonBootStrap.usesHiddenCompatibility(target)) {
+                hidden.add(target);
+            } else if (ready) {
+                try {
+                    if (jvmti.isModifiableClass(target)) {
+                        prepareRetransformDependencies(target);
+                        ordinary.add(target);
+                    }
+                } catch (Throwable failure) {
+                    LogUtil.errorf("Cannot prepare discovered lifecycle class %s: %s", target.getName(), failure.getMessage());
+                }
+            }
+        }
+        retransformBisected(jvmti, ordinary, transformed);
+
+        // Preserve the existing enumeration and backend choice for hidden compatibility targets.
+        if (loaded == null || !hidden.isEmpty()) {
+            IInstrumentations instrumentation = InstrumentationUtil.getInstance();
+            if (instrumentation != null) {
+                List<Class<?>> legacyMatches = matchingLoadedClasses(safeLoadedClasses(instrumentation));
+                hidden.clear();
+                for (Class<?> target : legacyMatches) {
+                    if (ICommonBootStrap.usesHiddenCompatibility(target)) {
+                        hidden.add(target);
+                    }
+                }
+                if (loaded == null) {
+                    matching = legacyMatches;
+                } else {
+                    for (Class<?> target : hidden) {
+                        if (!matching.contains(target)) {
+                            matching.add(target);
+                        }
+                    }
+                }
+            }
+            if (!hidden.isEmpty()) {
+                if (instrumentation != null) {
+                    installInstrumentationTransformer(instrumentation);
+                }
+                retransformCompatibilityOwners(instrumentation, jvmti, hidden, transformed);
+            }
+        }
+        clearCompletedOwners(matching, transformed);
+    }
+
+    private void retransformCompatibilityOwners(IInstrumentations instrumentation, IJVNTIPointer jvmti,
+                                                List<Class<?>> matchingClasses, Set<Class<?>> transformed) {
+        Map<Class<?>, KlassAndAccessFlags> hiddenFlags = new IdentityHashMap<>();
         try {
             List<Class<?>> prepared = prepareTargets(matchingClasses, hiddenFlags);
             if (prepared.isEmpty()) {
@@ -857,7 +906,6 @@ public final class LifeCycleInvocationInspector
                     retransformBisected(jvmti, jvmtiTargets, transformed);
                 }
             }
-            clearCompletedOwners(matchingClasses, transformed);
         } catch (Throwable t) {
             LogUtil.errorf("failed to retransform discovered lifecycle methods, %s", t.getMessage());
             LogUtil.printStackTrace(t);
@@ -878,10 +926,13 @@ public final class LifeCycleInvocationInspector
     }
 
     private boolean installJvmtiTransformer(IJVNTIPointer jvmti) {
-        if (jvmtiTransformerInstalled) {
+        if (jvmtiTransformerInstalled && jvmti.isTransformerHookInstalled()) {
             return true;
         }
-        jvmti.addTransformer(SporeDiscoveredLifeCycleMethodTransformer.newSelfTransformer());
+        if (jvmtiTransformer == null) {
+            jvmtiTransformer = SporeDiscoveredLifeCycleMethodTransformer.newSelfTransformer();
+        }
+        jvmti.addTransformer(SporeDiscoveredLifeCycleMethodTransformer.class, jvmtiTransformer);
         jvmtiTransformerInstalled = jvmti.isTransformerHookInstalled();
         return jvmtiTransformerInstalled;
     }
@@ -900,20 +951,19 @@ public final class LifeCycleInvocationInspector
     }
 
     private Class<?>[] safeLoadedClasses(IJVNTIPointer jvmti) {
-        if (jvmti == null) {
-            return new Class<?>[0];
-        }
         try {
-            Class<?>[] classes = jvmti.getAllLoadedClasses();
-            return classes == null ? new Class<?>[0] : classes;
-        } catch (Throwable t) {
-            LogUtil.errorf("failed to enumerate loaded classes via JVMTI, %s", t.getMessage());
-            return new Class<?>[0];
+            return jvmti == null ? null : jvmti.getAllLoadedClasses();
+        } catch (Throwable failure) {
+            LogUtil.errorf("Failed to enumerate loaded classes via JVMTI: %s", failure.getMessage());
+            return null;
         }
     }
 
     private List<Class<?>> matchingLoadedClasses(Class<?>[] loadedClasses) {
         List<Class<?>> result = new ArrayList<>();
+        if (loadedClasses == null) {
+            return result;
+        }
         Set<Class<?>> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Class<?> loadedClass : loadedClasses) {
             if (loadedClass == null || loadedClass.isArray() || loadedClass.isPrimitive()) {

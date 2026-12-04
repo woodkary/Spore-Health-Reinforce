@@ -48,36 +48,19 @@ public final class SporeLivingEntityEffectApplicationTransformer extends SporeCl
     private static final String HAS_EFFECT_DESC = "(L" + MOB_EFFECT_INTERNAL + ";)Z";
     private static final String GET_EFFECT_DESC = "(L" + MOB_EFFECT_INTERNAL + ";)L" + MOB_EFFECT_INSTANCE_INTERNAL + ";";
     private static final String CAN_BE_AFFECTED_DESC = "(L" + MOB_EFFECT_INSTANCE_INTERNAL + ";)Z";
-    private static final Class<? extends ClassFileTransformer> TRANSFORM_CLASS =
-            (Class<? extends ClassFileTransformer>) BytecodeUtil.resolveHiddenClassOrSelf(
+    private static final Class<?> TRANSFORM_CLASS =
+            BytecodeUtil.resolveHiddenClassOrSelf(
                     SporeLivingEntityEffectApplicationTransformer.class
             );
     private static MethodHandle constructor;
 
-    static {
+    public static SelfTransformer newSelfTransformer() {
         constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
-                constructor,
-                TRANSFORM_CLASS,
-                SporeLivingEntityEffectApplicationTransformer.class
-        );
-    }
-    public static SelfTransformer newSelfTransformer(){
-        ClassFileTransformer res=newInstance();
-        if(res instanceof SelfTransformer selfTransformer){
-            return selfTransformer;
-        }
-        return new SporeLivingEntityEffectApplicationTransformer();
-    }
-
-    public static ClassFileTransformer newInstance() {
-        constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
-                constructor,
-                TRANSFORM_CLASS,
-                SporeLivingEntityEffectApplicationTransformer.class
+                constructor, TRANSFORM_CLASS, SporeLivingEntityEffectApplicationTransformer.class
         );
         if (constructor != null) {
             try {
-                return (ClassFileTransformer) constructor.invoke();
+                return (SelfTransformer) constructor.invoke();
             } catch (Throwable t) {
                 LogUtil.errorf("failed to init hidden SporeLivingEntityEffectApplicationTransformer, %s", t.getMessage());
                 LogUtil.printStackTrace(t);
@@ -86,11 +69,15 @@ public final class SporeLivingEntityEffectApplicationTransformer extends SporeCl
         return new SporeLivingEntityEffectApplicationTransformer();
     }
 
+    public static ClassFileTransformer newInstance() {
+        return (ClassFileTransformer) newSelfTransformer();
+    }
+
     public SporeLivingEntityEffectApplicationTransformer() {
     }
 
     @Override
-    protected byte[] transformInternal(ClassLoader loader, String className, byte[] classfileBuffer) {
+    public byte[] transformClassByte(ClassLoader loader, String className, byte[] classfileBuffer) {
         if (classfileBuffer == null || classfileBuffer.length == 0) {
             return null;
         }
@@ -102,7 +89,7 @@ public final class SporeLivingEntityEffectApplicationTransformer extends SporeCl
                 return null;
             }
             String effectiveClassName = className == null ? classNode.name : className;
-            cacheSuperName(classNode.name, classNode.superName);
+            SporeClassFileTransformer0.cacheSuperName(classNode.name, classNode.superName);
             if (!StackTraceUtil.isBadModName(classNode.name) || !isLivingEntityOrSubclass(classNode, loader)) {
                 return null;
             }
@@ -131,7 +118,7 @@ public final class SporeLivingEntityEffectApplicationTransformer extends SporeCl
             if (targetInternalName.equals(superName)) {
                 return true;
             }
-            String cached = superNameCache.get(superName);
+            String cached = SporeClassFileTransformer0.superNameCache.get(superName);
             if (cached != null) {
                 superName = cached;
                 continue;
@@ -141,7 +128,7 @@ public final class SporeLivingEntityEffectApplicationTransformer extends SporeCl
                 return false;
             }
             if (parent.superName != null) {
-                cacheSuperName(parent.name, parent.superName);
+                SporeClassFileTransformer0.cacheSuperName(parent.name, parent.superName);
             }
             superName = parent.superName;
         }
@@ -388,8 +375,8 @@ public final class SporeLivingEntityEffectApplicationTransformer extends SporeCl
     }
 
     @Override
-    public byte[] transformClassByte(ClassLoader loader, String className, byte[] classfileBuffer) {
-        return transformInternal(loader,className,classfileBuffer);
+    protected byte[] transformInternal(ClassLoader loader, String className, byte[] classfileBuffer) {
+        return transformClassByte(loader, className, classfileBuffer);
     }
 
     private enum EffectMethodKind {

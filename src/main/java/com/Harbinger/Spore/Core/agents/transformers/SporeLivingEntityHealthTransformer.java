@@ -29,36 +29,19 @@ public final class SporeLivingEntityHealthTransformer extends SporeClassFileTran
     private static final String HOOK_OWNER = "com/Harbinger/Spore/Core/asmHooks/SporeEntityHeeaafastthManager";
     private static final String HOOK_INTERFACE = "com/Harbinger/Spore/Core/asmHooks/ISporeEntityHealth";
     private static final String INIT_METHOD = "initSporeEntity";
-    private static final Class<? extends ClassFileTransformer> TRANSFORM_CLASS =
-            (Class<? extends ClassFileTransformer>) BytecodeUtil.resolveHiddenClassOrSelf(
+    private static final Class<?> TRANSFORM_CLASS =
+            BytecodeUtil.resolveHiddenClassOrSelf(
                     SporeLivingEntityHealthTransformer.class
             );
     private static MethodHandle constructor;
 
-    static {
+    public static SelfTransformer newSelfTransformer() {
         constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
-                constructor,
-                TRANSFORM_CLASS,
-                SporeLivingEntityHealthTransformer.class
-        );
-    }
-    public static SelfTransformer newSelfTransformer(){
-        ClassFileTransformer res=newInstance();
-        if(res instanceof SelfTransformer selfTransformer){
-            return selfTransformer;
-        }
-        return new SporeLivingEntityHealthTransformer();
-    }
-
-    public static ClassFileTransformer newInstance() {
-        constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
-                constructor,
-                TRANSFORM_CLASS,
-                SporeLivingEntityHealthTransformer.class
+                constructor, TRANSFORM_CLASS, SporeLivingEntityHealthTransformer.class
         );
         if (constructor != null) {
             try {
-                return (ClassFileTransformer) constructor.invoke();
+                return (SelfTransformer) constructor.invoke();
             } catch (Throwable t) {
                 LogUtil.errorf("failed to init hidden SporeLivingEntityHealthTransformer, %s", t.getMessage());
                 LogUtil.printStackTrace(t);
@@ -67,11 +50,15 @@ public final class SporeLivingEntityHealthTransformer extends SporeClassFileTran
         return new SporeLivingEntityHealthTransformer();
     }
 
+    public static ClassFileTransformer newInstance() {
+        return (ClassFileTransformer) newSelfTransformer();
+    }
+
     public SporeLivingEntityHealthTransformer() {
     }
 
     @Override
-    protected byte[] transformInternal(ClassLoader loader, String className, byte[] classfileBuffer) {
+    public byte[] transformClassByte(ClassLoader loader, String className, byte[] classfileBuffer) {
         if (classfileBuffer == null || classfileBuffer.length == 0) {
             return null;
         }
@@ -83,7 +70,7 @@ public final class SporeLivingEntityHealthTransformer extends SporeClassFileTran
                 return null;
             }
             String effectiveClassName = className == null ? classNode.name : className;
-            cacheSuperName(classNode.name, classNode.superName);
+            SporeClassFileTransformer0.cacheSuperName(classNode.name, classNode.superName);
             if (!isLivingEntityOrSubclass(classNode, loader)) {
                 return null;
             }
@@ -112,7 +99,7 @@ public final class SporeLivingEntityHealthTransformer extends SporeClassFileTran
             if (targetInternalName.equals(superName)) {
                 return true;
             }
-            String cached = superNameCache.get(superName);
+            String cached = SporeClassFileTransformer0.superNameCache.get(superName);
             if (cached != null) {
                 superName = cached;
                 continue;
@@ -122,7 +109,7 @@ public final class SporeLivingEntityHealthTransformer extends SporeClassFileTran
                 return false;
             }
             if (parent.superName != null) {
-                cacheSuperName(parent.name, parent.superName);
+                SporeClassFileTransformer0.cacheSuperName(parent.name, parent.superName);
             }
             superName = parent.superName;
         }
@@ -424,8 +411,8 @@ public final class SporeLivingEntityHealthTransformer extends SporeClassFileTran
     }
 
     @Override
-    public byte[] transformClassByte(ClassLoader loader, String className, byte[] classfileBuffer) {
-        return transformInternal(loader, className, classfileBuffer);
+    protected byte[] transformInternal(ClassLoader loader, String className, byte[] classfileBuffer) {
+        return transformClassByte(loader, className, classfileBuffer);
     }
 
     private enum HookKind {
