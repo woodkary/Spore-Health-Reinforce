@@ -28,6 +28,11 @@ public final class InstrumentationImplTransformUtil implements IInstrumentationI
     private static final String TARGET_METHOD_NAME = "transform";
     private static final String TARGET_METHOD_DESC = "(Ljava/lang/Module;Ljava/lang/ClassLoader;Ljava/lang/String;Ljava/lang/Class;Ljava/security/ProtectionDomain;[BZ)[B";
     private static final String SPORE_PACKAGE_PREFIX = "com/Harbinger/Spore/";
+    // Slash-separated prefixes are baked into the target method. Rebuild/restart after editing.
+    // An empty array disables filtering; null and empty-string entries are configuration errors.
+    private static final String[] PACKAGE_PREFIXES = {
+            SPORE_PACKAGE_PREFIX
+    };
     // These constants identify the exact wrapper emitted by older versions; no helper is called.
     private static final String LEGACY_HELPER_OWNER = "SporeAgent";
     private static final String LEGACY_HELPER_DESC = "(Ljava/lang/instrument/Instrumentation;Ljava/lang/String;[B)[B";
@@ -105,6 +110,13 @@ public final class InstrumentationImplTransformUtil implements IInstrumentationI
             if (!INSTRUMENTATION_IMPL_INTERNAL.equals(classNode.name)) {
                 return null;
             }
+            String[] prefixes = PACKAGE_PREFIXES.clone();
+            for (int index = 0; index < prefixes.length; index++) {
+                if (prefixes[index] == null || prefixes[index].isEmpty()) {
+                    LogUtil.errorf("PACKAGE_PREFIXES[%s] must be a non-empty string; skip this transformation.", index);
+                    return null;
+                }
+            }
             boolean modified = false;
             boolean complete = false;
             for (MethodNode method : classNode.methods) {
@@ -125,14 +137,33 @@ public final class InstrumentationImplTransformUtil implements IInstrumentationI
                 }
                 int resultLocal = method.maxLocals;
                 for (AbstractInsnNode returnInstruction : returns) {
-                    if (hasReturnFilter(method, returnInstruction)) {
+                    List<AbstractInsnNode[]> wrappers = new ArrayList<>();
+                    AbstractInsnNode end = returnInstruction;
+                    while (true) {
+                        AbstractInsnNode[] wrapper = findReturnFilter(method, end);
+                        if (wrapper == null) {
+                            wrapper = findLegacyWrapper(method, end);
+                        }
+                        if (wrapper == null) {
+                            break;
+                        }
+                        wrappers.add(wrapper);
+                        end = wrapper[0];
+                    }
+                    if (wrappers.size() == 1 && matchesPrefixes(wrappers.get(0), prefixes)) {
                         continue;
                     }
-                    while (removeLegacyWrapper(method, returnInstruction)) {
-                        // Recognize each exact old wrapper if earlier retransforms nested them.
+                    // Replace recognized filters instead of retaining prefixes removed from the configuration.
+                    for (AbstractInsnNode[] wrapper : wrappers) {
+                        for (AbstractInsnNode instruction : wrapper) {
+                            method.instructions.remove(instruction);
+                        }
+                        modified = true;
                     }
-                    insertReturnFilter(method, returnInstruction, resultLocal);
-                    modified = true;
+                    if (prefixes.length > 0) {
+                        insertReturnFilter(method, returnInstruction, resultLocal, prefixes);
+                        modified = true;
+                    }
                 }
                 // An unrecognized helper use cannot safely be deleted or counted as a complete migration.
                 for (AbstractInsnNode instruction : method.instructions) {
@@ -142,7 +173,7 @@ public final class InstrumentationImplTransformUtil implements IInstrumentationI
                     }
                 }
                 for (AbstractInsnNode returnInstruction : returns) {
-                    if (!hasReturnFilter(method, returnInstruction)) {
+                    if (!matchesPrefixes(findReturnFilter(method, returnInstruction), prefixes)) {
                         return null;
                     }
                 }
@@ -166,17 +197,23 @@ public final class InstrumentationImplTransformUtil implements IInstrumentationI
         }
     }
 
-    private void insertReturnFilter(MethodNode method, AbstractInsnNode returnInstruction, int resultLocal) {
+    private void insertReturnFilter(MethodNode method, AbstractInsnNode returnInstruction, int resultLocal,
+                                    String[] prefixes) {
         LabelNode keepResult = new LabelNode();
+        LabelNode discardResult = new LabelNode();
         InsnList filter = new InsnList();
         filter.add(new VarInsnNode(Opcodes.ASTORE, resultLocal));
         filter.add(new VarInsnNode(Opcodes.ALOAD, 3));
         filter.add(new JumpInsnNode(Opcodes.IFNULL, keepResult));
-        filter.add(new VarInsnNode(Opcodes.ALOAD, 3));
-        filter.add(new LdcInsnNode(SPORE_PACKAGE_PREFIX));
-        filter.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/lang/String", "startsWith",
-                "(Ljava/lang/String;)Z", false));
-        filter.add(new JumpInsnNode(Opcodes.IFEQ, keepResult));
+        for (int index = 0; index < prefixes.length; index++) {
+            filter.add(new VarInsnNode(Opcodes.ALOAD, 3));
+            filter.add(new LdcInsnNode(prefixes[index]));
+            filter.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/lang/String", "startsWith",
+                    "(Ljava/lang/String;)Z", false));
+            boolean last = index == prefixes.length - 1;
+            filter.add(new JumpInsnNode(last ? Opcodes.IFEQ : Opcodes.IFNE, last ? keepResult : discardResult));
+        }
+        filter.add(discardResult);
         filter.add(new InsnNode(Opcodes.ACONST_NULL));
         filter.add(new VarInsnNode(Opcodes.ASTORE, resultLocal));
         filter.add(keepResult);
@@ -185,29 +222,67 @@ public final class InstrumentationImplTransformUtil implements IInstrumentationI
         method.maxLocals = Math.max(method.maxLocals, resultLocal + 1);
     }
 
-    private boolean hasReturnFilter(MethodNode method, AbstractInsnNode returnInstruction) {
-        AbstractInsnNode[] pattern = precedingInstructions(returnInstruction, 10);
-        if (pattern == null || !(pattern[0] instanceof VarInsnNode store)
-                || store.getOpcode() != Opcodes.ASTORE || store.var < 8
-                || !isVariable(pattern[1], Opcodes.ALOAD, 3)
-                || !(pattern[2] instanceof JumpInsnNode nullName) || nullName.getOpcode() != Opcodes.IFNULL
-                || !isVariable(pattern[3], Opcodes.ALOAD, 3)
-                || !(pattern[4] instanceof LdcInsnNode prefix) || !SPORE_PACKAGE_PREFIX.equals(prefix.cst)
-                || !(pattern[5] instanceof MethodInsnNode startsWith)
-                || startsWith.getOpcode() != Opcodes.INVOKEVIRTUAL || startsWith.itf
-                || !"java/lang/String".equals(startsWith.owner) || !"startsWith".equals(startsWith.name)
-                || !"(Ljava/lang/String;)Z".equals(startsWith.desc)
-                || !(pattern[6] instanceof JumpInsnNode otherPackage) || otherPackage.getOpcode() != Opcodes.IFEQ
-                || pattern[7].getOpcode() != Opcodes.ACONST_NULL
-                || !isVariable(pattern[8], Opcodes.ASTORE, store.var)
-                || !isVariable(pattern[9], Opcodes.ALOAD, store.var)
-                || nextInstruction(nullName.label) != pattern[9] || nextInstruction(otherPackage.label) != pattern[9]) {
+    private boolean matchesPrefixes(AbstractInsnNode[] pattern, String[] prefixes) {
+        if (prefixes.length == 0) {
+            return pattern == null;
+        }
+        if (pattern == null || pattern.length != 4 * prefixes.length + 6) {
             return false;
         }
-        return !hasForeignEntry(method, pattern[0], returnInstruction, nullName, otherPackage);
+        for (int index = 0; index < prefixes.length; index++) {
+            if (!prefixes[index].equals(((LdcInsnNode) pattern[4 + 4 * index]).cst)) {
+                return false;
+            }
+        }
+        return true;
     }
 
-    private boolean removeLegacyWrapper(MethodNode method, AbstractInsnNode returnInstruction) {
+    private AbstractInsnNode[] findReturnFilter(MethodNode method, AbstractInsnNode end) {
+        AbstractInsnNode[] tail = precedingInstructions(end, 3);
+        if (tail == null || tail[0].getOpcode() != Opcodes.ACONST_NULL
+                || !(tail[1] instanceof VarInsnNode store) || store.getOpcode() != Opcodes.ASTORE || store.var < 8
+                || !isVariable(tail[2], Opcodes.ALOAD, store.var)) {
+            return null;
+        }
+        List<JumpInsnNode> allowedJumps = new ArrayList<>();
+        AbstractInsnNode cursor = tail[0];
+        int prefixCount = 0;
+        while (true) {
+            AbstractInsnNode[] check = precedingInstructions(cursor, 4);
+            if (check == null || !isVariable(check[0], Opcodes.ALOAD, 3)
+                    || !(check[1] instanceof LdcInsnNode prefix) || !(prefix.cst instanceof String)
+                    || !(check[2] instanceof MethodInsnNode startsWith)
+                    || startsWith.getOpcode() != Opcodes.INVOKEVIRTUAL || startsWith.itf
+                    || !"java/lang/String".equals(startsWith.owner) || !"startsWith".equals(startsWith.name)
+                    || !"(Ljava/lang/String;)Z".equals(startsWith.desc)
+                    || !(check[3] instanceof JumpInsnNode branch)
+                    || branch.getOpcode() != (prefixCount == 0 ? Opcodes.IFEQ : Opcodes.IFNE)
+                    || nextInstruction(branch.label) != (prefixCount == 0 ? tail[2] : tail[0])) {
+                return null;
+            }
+            allowedJumps.add(branch);
+            prefixCount++;
+            cursor = check[0];
+            AbstractInsnNode[] head = precedingInstructions(cursor, 3);
+            if (head == null) {
+                return null;
+            }
+            if (head[2] instanceof JumpInsnNode nullName && nullName.getOpcode() == Opcodes.IFNULL) {
+                if (!isVariable(head[0], Opcodes.ASTORE, store.var) || !isVariable(head[1], Opcodes.ALOAD, 3)
+                        || nextInstruction(nullName.label) != tail[2]) {
+                    return null;
+                }
+                allowedJumps.add(nullName);
+                if (hasForeignEntry(method, head[0], end, allowedJumps)) {
+                    return null;
+                }
+                // One prefix also recognizes the exact inline filter emitted before PACKAGE_PREFIXES.
+                return precedingInstructions(end, 4 * prefixCount + 6);
+            }
+        }
+    }
+
+    private AbstractInsnNode[] findLegacyWrapper(MethodNode method, AbstractInsnNode returnInstruction) {
         AbstractInsnNode[] pattern = precedingInstructions(returnInstruction, 5);
         if (pattern == null || !(pattern[0] instanceof VarInsnNode store)
                 || store.getOpcode() != Opcodes.ASTORE || store.var < 8
@@ -215,13 +290,10 @@ public final class InstrumentationImplTransformUtil implements IInstrumentationI
                 || !isVariable(pattern[2], Opcodes.ALOAD, 3)
                 || !isVariable(pattern[3], Opcodes.ALOAD, store.var)
                 || !isLegacyHelper(pattern[4])
-                || hasForeignEntry(method, pattern[0], returnInstruction, null, null)) {
-            return false;
+                || hasForeignEntry(method, pattern[0], returnInstruction, List.of())) {
+            return null;
         }
-        for (AbstractInsnNode instruction : pattern) {
-            method.instructions.remove(instruction);
-        }
-        return true;
+        return pattern;
     }
 
     private boolean isLegacyHelper(AbstractInsnNode instruction) {
@@ -259,7 +331,7 @@ public final class InstrumentationImplTransformUtil implements IInstrumentationI
     }
 
     private boolean hasForeignEntry(MethodNode method, AbstractInsnNode start, AbstractInsnNode end,
-                                    JumpInsnNode allowedFirst, JumpInsnNode allowedSecond) {
+                                    List<JumpInsnNode> allowedJumps) {
         List<LabelNode> interiorLabels = new ArrayList<>();
         for (AbstractInsnNode cursor = start.getNext(); cursor != end; cursor = cursor.getNext()) {
             if (cursor instanceof LabelNode label) {
@@ -267,7 +339,7 @@ public final class InstrumentationImplTransformUtil implements IInstrumentationI
             }
         }
         for (AbstractInsnNode instruction : method.instructions) {
-            if (instruction instanceof JumpInsnNode jump && jump != allowedFirst && jump != allowedSecond
+            if (instruction instanceof JumpInsnNode jump && !allowedJumps.contains(jump)
                     && interiorLabels.contains(jump.label)) {
                 return true;
             }
@@ -281,7 +353,8 @@ public final class InstrumentationImplTransformUtil implements IInstrumentationI
             }
         }
         for (var block : method.tryCatchBlocks) {
-            if (interiorLabels.contains(block.handler)) {
+            if (interiorLabels.contains(block.handler) || interiorLabels.contains(block.start)
+                    || interiorLabels.contains(block.end)) {
                 return true;
             }
         }
