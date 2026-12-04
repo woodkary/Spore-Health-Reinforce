@@ -73,7 +73,7 @@ public final class SporeEntityRendererTransformer implements SelfTransformer {
                 return null;
             }
             String effectiveClassName = className == null ? classNode.name : className;
-            SporeClassFileTransformer0.cacheSuperName(classNode.name, classNode.superName);
+            SuperClassCache.cacheSuperName(classNode.name, classNode.superName);
             if (SporeClassFilter.isOwnInternalName(classNode.name)
                     || !isSubClass(classNode, loader, ENTITY_RENDERER_INTERNAL)) {
                 return null;
@@ -100,7 +100,7 @@ public final class SporeEntityRendererTransformer implements SelfTransformer {
             if (targetInternalName.equals(superName)) {
                 return true;
             }
-            String cached = SporeClassFileTransformer0.superNameCache.get(superName);
+            String cached = SuperClassCache.superNameCache.get(superName);
             if (cached != null) {
                 superName = cached;
                 continue;
@@ -110,7 +110,7 @@ public final class SporeEntityRendererTransformer implements SelfTransformer {
                 return false;
             }
             if (parent.superName != null) {
-                SporeClassFileTransformer0.cacheSuperName(parent.name, parent.superName);
+                SuperClassCache.cacheSuperName(parent.name, parent.superName);
             }
             superName = parent.superName;
         }

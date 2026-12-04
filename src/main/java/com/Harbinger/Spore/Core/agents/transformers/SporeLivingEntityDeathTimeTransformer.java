@@ -66,7 +66,7 @@ public final class SporeLivingEntityDeathTimeTransformer implements SelfTransfor
                 return null;
             }
             String effectiveClassName = className == null ? classNode.name : className;
-            SporeClassFileTransformer0.cacheSuperName(classNode.name, classNode.superName);
+            SuperClassCache.cacheSuperName(classNode.name, classNode.superName);
             if (!isSubClass(classNode, loader, LIVING_ENTITY_INTERNAL)) {
                 return null;
             }
@@ -174,7 +174,7 @@ public final class SporeLivingEntityDeathTimeTransformer implements SelfTransfor
             if (targetInternalName.equals(superName)) {
                 return true;
             }
-            String cached = SporeClassFileTransformer0.superNameCache.get(superName);
+            String cached = SuperClassCache.superNameCache.get(superName);
             if (cached != null) {
                 superName = cached;
                 continue;
@@ -184,7 +184,7 @@ public final class SporeLivingEntityDeathTimeTransformer implements SelfTransfor
                 return false;
             }
             if (parent.superName != null) {
-                SporeClassFileTransformer0.cacheSuperName(parent.name, parent.superName);
+                SuperClassCache.cacheSuperName(parent.name, parent.superName);
             }
             superName = parent.superName;
         }

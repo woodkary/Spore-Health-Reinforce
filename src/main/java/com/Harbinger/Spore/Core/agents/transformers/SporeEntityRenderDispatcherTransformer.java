@@ -75,7 +75,7 @@ public final class SporeEntityRenderDispatcherTransformer implements SelfTransfo
             if (node.name == null || node.superName == null) {
                 return null;
             }
-            SporeClassFileTransformer0.cacheSuperName(node.name, node.superName);
+            SuperClassCache.cacheSuperName(node.name, node.superName);
             // Project-owned dispatcher subclasses must be covered too.
             if (!isDispatcher(node, loader)) {
                 return null;
@@ -123,14 +123,14 @@ public final class SporeEntityRenderDispatcherTransformer implements SelfTransfo
             if (DISPATCHER.equals(name)) {
                 return true;
             }
-            parent = SporeClassFileTransformer0.superNameCache.get(name);
+            parent = SuperClassCache.superNameCache.get(name);
             if (parent == null) {
                 ClassNode ancestor = readParent(loader, name);
                 if (ancestor == null) {
                     return false;
                 }
                 parent = ancestor.superName;
-                SporeClassFileTransformer0.cacheSuperName(ancestor.name, parent);
+                SuperClassCache.cacheSuperName(ancestor.name, parent);
             }
         }
         return false;
