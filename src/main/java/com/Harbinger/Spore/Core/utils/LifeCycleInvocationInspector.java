@@ -420,7 +420,7 @@ public final class LifeCycleInvocationInspector
     private boolean nameLooksLikeIsDeadOrDying(String name) {
         String normalized = name.toLowerCase(Locale.ROOT);
         return normalized.contains("dead")
-                || normalized.contains("die")
+                || normalized.contains("die")&&!normalized.contains("hasdiexvdream")
                 || normalized.contains("death")
                 || normalized.contains("dying")
                 || normalized.contains("away")

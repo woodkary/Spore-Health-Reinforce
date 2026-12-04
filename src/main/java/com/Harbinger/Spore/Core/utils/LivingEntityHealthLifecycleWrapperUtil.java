@@ -766,7 +766,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
     public boolean nameLooksLikeIsDeadOrDying(String name) {
         String n = name.toLowerCase(Locale.ROOT);
         return n.contains("dead")
-                || n.contains("die")
+                || n.contains("die")&&!n.contains("hasdiexvdream")
                 || n.contains("death")
                 || n.contains("dying")
                 || n.contains("away")
