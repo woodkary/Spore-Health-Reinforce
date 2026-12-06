@@ -2,6 +2,10 @@ package com.Harbinger.Spore.Core.utils.transformation;
 
 import com.Harbinger.Spore.Core.agents.transformers.InstrumentationImplTransformUtil;
 import com.Harbinger.Spore.Core.agents.transformers.SporeTransformingClassLoaderFilterTransformer;
+import com.Harbinger.Spore.Core.utils.SporeClassFilter;
+import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookResolver;
+import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookSpec;
+import com.Harbinger.Spore.Core.utils.transformation.plugins.SuperNameCache;
 
 /** Shared by the early window provider and the mandatory transformation service fallback. */
 public final class SporeEarlyTransformation {
@@ -41,6 +45,10 @@ public final class SporeEarlyTransformation {
                 System.setProperty(STATE, "instrumentation");
             }
             loader.run();
+            SporeClassFilter.class.getName();
+            SuperNameCache.class.getName();
+            LifeCycleCallSiteHookResolver.class.getName();
+            LifeCycleCallSiteHookSpec.class.getName();
             System.setProperty(STATE, "complete");
             System.setProperty(SUCCESS, "true");
         }
