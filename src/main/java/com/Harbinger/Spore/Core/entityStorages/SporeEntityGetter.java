@@ -80,12 +80,22 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
 
     @Override
     public LevelEntityGetter<T> sporeOwner() {
-        return owner;
+        try {
+            return owner;
+        }catch (Throwable t) {
+            LogUtil.errorf("failed to spore owner, %s", t.getMessage());
+        }
+        return this;
     }
 
     @Override
     public EntityLookup<T> sporeLookup() {
-        return currentLookup;
+        try {
+            return currentLookup;
+        }catch (Throwable t){
+            LogUtil.errorf("failed to spore lookup, %s", t.getMessage());
+        }
+        return this.visibleEntities;
     }
 
     @Override
