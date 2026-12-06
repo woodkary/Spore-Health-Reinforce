@@ -20,6 +20,7 @@ public final class SporeWindowProvider implements ISporeWP {
         LifeCycleCallSiteHookSpec.class.getName();
         SporeClassFilter.class.getName();
         InstrumentationImplTransformUtil.INSTANCE.inspectInstrumentationImpl();
+        System.setProperty("spore:earlyTransformed", String.valueOf(true));
     }
     @Override
     public String name() {

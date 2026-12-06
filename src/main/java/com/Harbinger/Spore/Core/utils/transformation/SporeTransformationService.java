@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Core.utils.transformation;
 
+import com.Harbinger.Spore.Core.agents.transformers.InstrumentationImplTransformUtil;
 import com.Harbinger.Spore.Core.utils.*;
 import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookResolver;
 import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookSpec;
@@ -93,6 +94,14 @@ public final class SporeTransformationService implements ISporeTransformationSer
         return List.of();
     }
     private static void init(){
+        if(!Boolean.getBoolean("spore:earlyTransformed")) {
+            SporeClassFilter.class.getName();
+            SuperNameCache.class.getName();
+            LifeCycleCallSiteHookResolver.class.getName();
+            LifeCycleCallSiteHookSpec.class.getName();
+            SporeClassFilter.class.getName();
+            InstrumentationImplTransformUtil.INSTANCE.inspectInstrumentationImpl();
+        }
         Launcher launcher = Launcher.INSTANCE;
         if (launcher == null) {
             return;
