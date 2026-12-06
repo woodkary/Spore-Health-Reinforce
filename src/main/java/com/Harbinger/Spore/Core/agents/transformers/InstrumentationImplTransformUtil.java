@@ -58,6 +58,11 @@ public final class InstrumentationImplTransformUtil implements IInstrumentationI
     }
 
     @Override
+    public boolean isInstrumentationImplInstalled() {
+        return jvmtiRetransformed;
+    }
+
+    @Override
     public synchronized void inspectInstrumentationImpl() {
         if (jvmtiRetransformed || instImplClass == null) {
             return;

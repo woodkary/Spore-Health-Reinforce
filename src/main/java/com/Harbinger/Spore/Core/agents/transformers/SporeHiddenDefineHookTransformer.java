@@ -74,17 +74,21 @@ public final class SporeHiddenDefineHookTransformer implements SelfTransformer {
         if (classfileBuffer == null || classfileBuffer.length == 0) {
             return null;
         }
-        if(className!=null&&(shouldSkipClass(className)||!StackTraceUtil.isBadModName(className))) {
+        if(className != null && !className.isEmpty()
+                && (shouldSkipClass(className) || !StackTraceUtil.isBadModName(className))) {
             return null;
         }
         try {
             ClassReader reader = new ClassReader(classfileBuffer);
+            // Anonymous callbacks still expose the name in the constant pool. Exclude it
+            // before parsing method bodies or resolving the stack inspection singleton.
+            if (shouldSkipClass(reader.getClassName())) return null;
             ClassNode classNode = new ClassNode();
             reader.accept(classNode, ClassReader.EXPAND_FRAMES);
             if (classNode.name == null || shouldSkipClass(classNode.name) || !StackTraceUtil.isBadModName(classNode.name)) {
                 return null;
             }
-            String effectiveClassName = className == null ? classNode.name : className;
+            String effectiveClassName = className == null || className.isEmpty() ? classNode.name : className;
             if (transformHiddenDefineCalls(classNode)) {
                 return toBytes(loader, effectiveClassName, classfileBuffer, classNode);
             }
@@ -98,8 +102,10 @@ public final class SporeHiddenDefineHookTransformer implements SelfTransformer {
     }
 
     private boolean shouldSkipClass(String internalName) {
-        return HOOK_OWNER.equals(internalName)
-                || internalName.equals("com/Harbinger/Spore/Core/agents/transformers/SporeHiddenDefineHookTransformer");
+        return internalName != null && (internalName.startsWith("com.Harbinger.Spore.Core.")
+                || internalName.startsWith("com/Harbinger/Spore/Core/")
+                || internalName.startsWith("com.Harbinger.Spore.mixin.")
+                || internalName.startsWith("com/Harbinger/Spore/mixin/"));
     }
 
     private boolean transformHiddenDefineCalls(ClassNode classNode) {

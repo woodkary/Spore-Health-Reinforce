@@ -10,25 +10,22 @@ public final class SporeTransformingClassLoader extends TransformingClassLoader 
 
     @Override
     protected byte[] maybeTransformClassBytes(byte[] bytes, String name, String context) {
+        if (name != null && (name.startsWith("com.Harbinger.Spore.Core.")
+                || name.startsWith("com/Harbinger/Spore/Core/")
+                || name.startsWith("com.Harbinger.Spore.mixin.")
+                || name.startsWith("com/Harbinger/Spore/mixin/"))) {
+            return bytes;
+        }
         Launcher launcher = Launcher.INSTANCE;
         if (launcher == null) {
-            return this.classBytes(bytes, name, context);
+            return super.maybeTransformClassBytes(bytes, name, context);
         }
         Object value = ClassUtil.getFieldValue(Launcher.class, launcher, "launchPlugins");
         if (!(value instanceof LaunchPluginHandler handler)) {
-            return this.classBytes(bytes, name, context);
+            return super.maybeTransformClassBytes(bytes, name, context);
         }
         ITransformationBootStrap bootstrap = SporeTransformationBootStrap.INSTANCE;
         bootstrap.wrapLaunchPluginHandler(handler);
-        return this.classBytes(bytes, name, context);
-    }
-    private byte[] classBytes(byte[] bytes, final String name,final String context) {
-        if(name.startsWith("com.Harbinger.Spore.Core.")||
-            name.startsWith("com/Harbinger/Spore/Core/")||
-            name.startsWith("com.Harbinger.Spore.mixin.")||
-            name.startsWith("com/Harbinger/Spore/mixin/")) {
-            return bytes;
-        }
         return super.maybeTransformClassBytes(bytes, name, context);
     }
 

@@ -1,10 +1,6 @@
 package com.Harbinger.Spore.Core.utils.transformation;
 
-import com.Harbinger.Spore.Core.agents.transformers.InstrumentationImplTransformUtil;
 import com.Harbinger.Spore.Core.utils.*;
-import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookResolver;
-import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookSpec;
-import com.Harbinger.Spore.Core.utils.transformation.plugins.SuperNameCache;
 import com.Harbinger.Spore.Core.utils.transformation.transBootStrap.ITransformationBootStrap;
 import com.Harbinger.Spore.Core.utils.transformation.transBootStrap.SporeTransformationBootStrap;
 import cpw.mods.modlauncher.*;
@@ -19,6 +15,7 @@ import java.util.Set;
 
 public final class SporeTransformationService implements ISporeTransformationService {
     public SporeTransformationService() {
+        SporeEarlyTransformation.ensureInstalled();
         Launcher launcher = Launcher.INSTANCE;
         if (launcher == null) {
             return;
@@ -34,6 +31,7 @@ public final class SporeTransformationService implements ISporeTransformationSer
 
     @Override
     public @NotNull String name() {
+        SporeEarlyTransformation.ensureInstalled();
         Launcher launcher = Launcher.INSTANCE;
         if (launcher == null) {
             return "SporeTransformationService";
@@ -50,6 +48,7 @@ public final class SporeTransformationService implements ISporeTransformationSer
 
     @Override
     public void initialize(IEnvironment environment) {
+        SporeEarlyTransformation.ensureInstalled();
         Launcher launcher = Launcher.INSTANCE;
         if (launcher == null) {
             return;
@@ -65,6 +64,7 @@ public final class SporeTransformationService implements ISporeTransformationSer
 
     @Override
     public void onLoad(IEnvironment env, Set<String> otherServices) {
+        SporeEarlyTransformation.ensureInstalled();
         Launcher launcher = Launcher.INSTANCE;
         if (launcher == null) {
             return;
@@ -80,6 +80,7 @@ public final class SporeTransformationService implements ISporeTransformationSer
 
     @Override
     public @NotNull List<ITransformer> transformers() {
+        SporeEarlyTransformation.ensureInstalled();
         Launcher launcher = Launcher.INSTANCE;
         if (launcher == null) {
             return List.of();
@@ -94,14 +95,7 @@ public final class SporeTransformationService implements ISporeTransformationSer
         return List.of();
     }
     private static void init(){
-        if(!Boolean.getBoolean("spore:earlyTransformed")) {
-            SporeClassFilter.class.getName();
-            SuperNameCache.class.getName();
-            LifeCycleCallSiteHookResolver.class.getName();
-            LifeCycleCallSiteHookSpec.class.getName();
-            SporeClassFilter.class.getName();
-            InstrumentationImplTransformUtil.INSTANCE.inspectInstrumentationImpl();
-        }
+        SporeEarlyTransformation.ensureInstalled();
         Launcher launcher = Launcher.INSTANCE;
         if (launcher == null) {
             return;
@@ -117,8 +111,8 @@ public final class SporeTransformationService implements ISporeTransformationSer
         bootstrap.wrapLaunchPluginHandler(handler);
     }
     static{
-        LogUtil.log("Initializing SporeTransformationService");
         init();
+        LogUtil.log("SporeTransformationService early protections confirmed");
     }
 
 }

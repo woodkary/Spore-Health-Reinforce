@@ -1,10 +1,6 @@
 package com.Harbinger.Spore.Core.utils.transformation;
 
-import com.Harbinger.Spore.Core.agents.transformers.InstrumentationImplTransformUtil;
-import com.Harbinger.Spore.Core.utils.SporeClassFilter;
-import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookResolver;
-import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookSpec;
-import com.Harbinger.Spore.Core.utils.transformation.plugins.SuperNameCache;
+import com.Harbinger.Spore.Core.utils.LogUtil;
 
 import java.util.Optional;
 import java.util.function.*;
@@ -14,13 +10,12 @@ public final class SporeWindowProvider implements ISporeWP {
         init();
     }
     private static void init(){
-        SporeClassFilter.class.getName();
-        SuperNameCache.class.getName();
-        LifeCycleCallSiteHookResolver.class.getName();
-        LifeCycleCallSiteHookSpec.class.getName();
-        SporeClassFilter.class.getName();
-        InstrumentationImplTransformUtil.INSTANCE.inspectInstrumentationImpl();
-        System.setProperty("spore:earlyTransformed", String.valueOf(true));
+        try {
+            SporeEarlyTransformation.ensureInstalled();
+        } catch (Throwable failure) {
+            // Optional provider: the transformation service must retry before publishing plugins.
+            LogUtil.errorf("Early Spore protection is incomplete; service will retry: %s", failure);
+        }
     }
     @Override
     public String name() {
