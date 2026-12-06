@@ -27,6 +27,7 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
                     EntitySectionStorage.class
             );
     private static MethodHandle constructor;
+
     static {
         try {
             constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
@@ -43,7 +44,7 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
         }
     }
 
-    public static <T extends EntityAccess> LevelEntityGetter<T> newInstance(LevelEntityGetter<T> owner,EntityLookup<T> lookup,EntitySectionStorage<T> sectionStorage) {
+    public static <T extends EntityAccess> LevelEntityGetter<T> newInstance(LevelEntityGetter<T> owner, EntityLookup<T> lookup, EntitySectionStorage<T> sectionStorage) {
         if (owner instanceof ISporeEntityGetter<?> existing) {
             ((ISporeEntityGetter<T>) existing).sporeRebind(lookup, sectionStorage);
             return owner;
@@ -58,75 +59,123 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
         );
         if (constructor != null) {
             try {
-                return (LevelEntityGetter<T>) constructor.invoke(owner,lookup,sectionStorage);
+                return (LevelEntityGetter<T>) constructor.invoke(owner, lookup, sectionStorage);
             } catch (Throwable t) {
                 LogUtil.errorf("failed to create hidden SporeEntityGetter, %s", t.getMessage());
             }
         }
-        return new SporeEntityGetter<>(owner,lookup,sectionStorage);
+        return new SporeEntityGetter<>(owner, lookup, sectionStorage);
     }
 
     private final LevelEntityGetter<T> owner;
     private EntityLookup<T> currentLookup;
     private EntitySectionStorage<T> currentSections;
-    public SporeEntityGetter(LevelEntityGetter<T> owner,EntityLookup<T> lookup,EntitySectionStorage<T> sectionStorage) {
-        super(lookup,sectionStorage);
+
+    public SporeEntityGetter(LevelEntityGetter<T> owner, EntityLookup<T> lookup, EntitySectionStorage<T> sectionStorage) {
+        super(lookup, sectionStorage);
         this.owner = owner;
         this.currentLookup = lookup;
         this.currentSections = sectionStorage;
     }
 
-    @Override public LevelEntityGetter<T> sporeOwner() { return owner; }
-    @Override public EntityLookup<T> sporeLookup() { return currentLookup; }
-    @Override public EntitySectionStorage<T> sporeSections() { return currentSections; }
+    @Override
+    public LevelEntityGetter<T> sporeOwner() {
+        return owner;
+    }
 
-    @Override public void sporeRebind(EntityLookup<T> lookup, EntitySectionStorage<T> sections) {
+    @Override
+    public EntityLookup<T> sporeLookup() {
+        return currentLookup;
+    }
+
+    @Override
+    public EntitySectionStorage<T> sporeSections() {
+        return currentSections;
+    }
+
+    @Override
+    public void sporeRebind(EntityLookup<T> lookup, EntitySectionStorage<T> sections) {
         EntityStorageFields fields = new EntityStorageFields();
         fields.write(LevelEntityGetterAdapter.class, this, lookup, "visibleEntities", "f_156940_");
         fields.write(LevelEntityGetterAdapter.class, this, sections, "sectionStorage", "f_156941_");
-        if (owner instanceof ISporeEntityGetter<?> wrapper) {
-            ((ISporeEntityGetter<T>) wrapper).sporeRebind(lookup, sections);
-        } else if (owner instanceof LevelEntityGetterAdapter<?>) {
-            fields.write(LevelEntityGetterAdapter.class, owner, lookup, "visibleEntities", "f_156940_");
-            fields.write(LevelEntityGetterAdapter.class, owner, sections, "sectionStorage", "f_156941_");
+        try {
+            if (owner instanceof ISporeEntityGetter<?> wrapper) {
+                ((ISporeEntityGetter<T>) wrapper).sporeRebind(lookup, sections);
+            } else if (owner instanceof LevelEntityGetterAdapter<?>) {
+                fields.write(LevelEntityGetterAdapter.class, owner, lookup, "visibleEntities", "f_156940_");
+                fields.write(LevelEntityGetterAdapter.class, owner, sections, "sectionStorage", "f_156941_");
+            }
+        }catch (Throwable t){
+            LogUtil.errorf("failed to rebind SporeEntityGetter, %s", t.getMessage());
         }
         currentLookup = lookup;
         currentSections = sections;
     }
+
     @Override
     public @Nullable T get(int id) {
-        if(SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(id)){
+        if (SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(id)) {
             return null;
         }
-        return (T) EntityStorageHooks.INSTANCE.filterEntityResult(owner.get(id));
+        try {
+            return (T) EntityStorageHooks.INSTANCE.filterEntityResult(owner.get(id));
+        }catch (Throwable t){
+            LogUtil.errorf("failed to get id SporeEntityGetter, %s", t.getMessage());
+        }
+        return super.get(id);
     }
 
     @Override
     public @Nullable T get(UUID uuid) {
-        if(SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(uuid)){
+        if (SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(uuid)) {
             return null;
         }
-        return (T) EntityStorageHooks.INSTANCE.filterEntityResult(owner.get(uuid));
+        try {
+            return (T) EntityStorageHooks.INSTANCE.filterEntityResult(owner.get(uuid));
+        }catch (Throwable t){
+            LogUtil.errorf("failed to get uuid in SporeEntityGetter, %s", t.getMessage());
+        }
+        return super.get(uuid);
     }
 
     @Override
     public Iterable<T> getAll() {
-        return EntityStorageHooks.INSTANCE.filterIterable(owner.getAll());
+        try {
+            return EntityStorageHooks.INSTANCE.filterIterable(owner.getAll());
+        }catch (Throwable t){
+            LogUtil.errorf("failed to get all SporeEntityGetter, %s", t.getMessage());
+        }
+        return super.getAll();
     }
 
     @Override
     public <U extends T> void get(EntityTypeTest<T, U> entityTypeTest, AbortableIterationConsumer<U> abortableIterationConsumer) {
-        owner.get(entityTypeTest, EntityStorageHooks.INSTANCE.filterAbortableConsumer(abortableIterationConsumer));
+        try {
+            owner.get(entityTypeTest, EntityStorageHooks.INSTANCE.filterAbortableConsumer(abortableIterationConsumer));
+        }catch (Throwable t){
+            LogUtil.errorf("failed to get AbortableIterationConsumer in SporeEntityGetter, %s", t.getMessage());
+        }
+        super.get(entityTypeTest, abortableIterationConsumer);
     }
 
     @Override
     public void get(AABB aabb, Consumer<T> consumer) {
-        owner.get(aabb, EntityStorageHooks.INSTANCE.filterConsumer(consumer));
+        try {
+            owner.get(aabb, EntityStorageHooks.INSTANCE.filterConsumer(consumer));
+        }catch (Throwable t){
+            LogUtil.errorf("failed to get AABB in SporeEntityGetter, %s", t.getMessage());
+        }
+        super.get(aabb, consumer);
     }
 
     @Override
     public <U extends T> void get(EntityTypeTest<T, U> entityTypeTest, AABB aabb, AbortableIterationConsumer<U> abortableIterationConsumer) {
-        owner.get(entityTypeTest, aabb, EntityStorageHooks.INSTANCE.filterAbortableConsumer(abortableIterationConsumer));
+        try {
+            owner.get(entityTypeTest, aabb, EntityStorageHooks.INSTANCE.filterAbortableConsumer(abortableIterationConsumer));
+        }catch (Throwable t){
+            LogUtil.errorf("failed to get AABB in SporeEntityGetter, %s", t.getMessage());
+        }
+        super.get(entityTypeTest, abortableIterationConsumer);
     }
 
     private static final class FilteredIterable<E extends EntityAccess> implements Iterable<E> {
@@ -136,6 +185,7 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
                         Iterable.class
                 );
         private static MethodHandle constructor;
+
         static {
             try {
                 constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
@@ -169,8 +219,9 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
 
         private final boolean isEmpty;
         private final Iterable<E> source;
+
         private FilteredIterable(Iterable<E> source) {
-            this.isEmpty=source==null;
+            this.isEmpty = source == null;
             this.source = source;
         }
 
@@ -187,6 +238,7 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
                         Iterator.class
                 );
         private static MethodHandle constructor;
+
         static {
             try {
                 constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
@@ -262,6 +314,7 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
                         EmptyIterator.class
                 );
         private static MethodHandle constructor;
+
         static {
             try {
                 constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
