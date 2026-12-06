@@ -311,7 +311,7 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
     @Override
     public void wrapLaunchPluginHandler(LaunchPluginHandler handler){
         Class<?> handlerClass=handler.getClass();
-        if(!handlerClass.getName().contains("SporeHandlerWrapper")&&!handlerClass.equals(SporeLaunchPluginHandler.class)){
+        if(!handlerClass.getName().contains("SporeHandlerWrapper")&&handlerClass!=SporeLaunchPluginHandler.class){
             ClassLoader classLoader = SporeTransformationBootStrap.class.getClassLoader();
             ClassNode cn=new ClassNode();
             defineHandlerSubClass(cn, handlerClass);
