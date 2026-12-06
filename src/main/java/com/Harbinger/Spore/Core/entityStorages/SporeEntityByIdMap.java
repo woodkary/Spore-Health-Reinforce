@@ -40,7 +40,9 @@ public final class SporeEntityByIdMap<V extends EntityAccess> extends ProtectedE
     );
     private transient ProtectedEntrySet<V> protectedEntries;
     private transient ObjectCollection<V> protectedValues;
+    private transient it.unimi.dsi.fastutil.ints.IntSortedSet protectedKeys;
     public static <V extends EntityAccess> Int2ObjectMap<V> newInstance(Int2ObjectMap<V> m){
+        if (m instanceof ISporeEntityStorage) return m;
         i2oMapArg= MethodHandleUtil.INSTANCE.ensureConstructor(
                 i2oMapArg,
                 mapClass,
@@ -74,6 +76,7 @@ public final class SporeEntityByIdMap<V extends EntityAccess> extends ProtectedE
         return new SporeEntityByIdMap<>();
     }
     public static <V extends EntityAccess> Int2ObjectMap<V> newInstance(Map<? extends Integer, ? extends V> m){
+        if (m instanceof ISporeEntityStorage && m instanceof Int2ObjectMap<?>) return (Int2ObjectMap<V>) m;
         mapArg= MethodHandleUtil.INSTANCE.ensureConstructor(
                 mapArg,
                 mapClass,
@@ -147,22 +150,33 @@ public final class SporeEntityByIdMap<V extends EntityAccess> extends ProtectedE
     }
     @Override
     public V get(int k) {
-        return SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(k)?
-                null:
-                super.get(k);
+        if (SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(k)) return null;
+        V value = super.get(k);
+        return shouldExposeValue(value) ? value : null;
     }
 
     @Override
     public boolean containsKey(int k) {
-        return !SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(k)&&
-                super.containsKey(k);
+        return !SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(k) && super.containsKey(k)
+                && shouldExposeValue(super.get(k));
     }
 
     @Override
     public V getOrDefault(int k, V defaultValue) {
-        return SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(k)?
-                defaultValue:
-                super.getOrDefault(k, defaultValue);
+        if (SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(k)) return defaultValue;
+        V value = super.getOrDefault(k, defaultValue);
+        return shouldExposeValue(value) ? value : defaultValue;
+    }
+
+    @Override public int size() { return int2ObjectEntrySet().size(); }
+    @Override public boolean isEmpty() { return !int2ObjectEntrySet().iterator().hasNext(); }
+    @Override public void forEach(java.util.function.BiConsumer<? super Integer, ? super V> consumer) {
+        java.util.Objects.requireNonNull(consumer);
+        ObjectBidirectionalIterator<Entry<V>> iterator = int2ObjectEntrySet().iterator();
+        while (iterator.hasNext()) {
+            Entry<V> entry = iterator.next();
+            consumer.accept(entry.getIntKey(), entry.getValue());
+        }
     }
 
     @Override
@@ -176,6 +190,51 @@ public final class SporeEntityByIdMap<V extends EntityAccess> extends ProtectedE
             protectedEntries = new ProtectedEntrySet<>(this);
         }
         return protectedEntries;
+    }
+
+    @Override public it.unimi.dsi.fastutil.ints.IntSortedSet keySet() {
+        if (protectedKeys == null) protectedKeys = new ProtectedKeySet<>(this);
+        return protectedKeys;
+    }
+
+    public static final class ProtectedKeySet<V> extends it.unimi.dsi.fastutil.ints.AbstractIntSortedSet {
+        private final ProtectedEntityMapBase<V> owner;
+        public ProtectedKeySet(ProtectedEntityMapBase<V> owner) { this.owner = owner; }
+        @Override public it.unimi.dsi.fastutil.ints.IntBidirectionalIterator iterator() {
+            return new ProtectedKeyIterator<>(owner.int2ObjectEntrySet().iterator());
+        }
+        @Override public it.unimi.dsi.fastutil.ints.IntBidirectionalIterator iterator(int from) {
+            throw new UnsupportedOperationException();
+        }
+        @Override public int size() { return owner.size(); }
+        @Override public boolean contains(int key) { return owner.containsKey(key); }
+        @Override public boolean remove(int key) {
+            boolean present = owner.rawContains(key);
+            owner.rawRemove(key);
+            return present;
+        }
+        @Override public void clear() { owner.clear(); }
+        @Override public int firstInt() { return iterator().nextInt(); }
+        @Override public int lastInt() {
+            it.unimi.dsi.fastutil.ints.IntBidirectionalIterator iterator = iterator();
+            int value = iterator.nextInt();
+            while (iterator.hasNext()) value = iterator.nextInt();
+            return value;
+        }
+        @Override public it.unimi.dsi.fastutil.ints.IntComparator comparator() { return null; }
+        @Override public it.unimi.dsi.fastutil.ints.IntSortedSet subSet(int from, int to) { throw new UnsupportedOperationException(); }
+        @Override public it.unimi.dsi.fastutil.ints.IntSortedSet headSet(int to) { throw new UnsupportedOperationException(); }
+        @Override public it.unimi.dsi.fastutil.ints.IntSortedSet tailSet(int from) { throw new UnsupportedOperationException(); }
+    }
+
+    public static final class ProtectedKeyIterator<V> implements it.unimi.dsi.fastutil.ints.IntBidirectionalIterator {
+        private final ObjectBidirectionalIterator<Entry<V>> entries;
+        public ProtectedKeyIterator(ObjectBidirectionalIterator<Entry<V>> entries) { this.entries = entries; }
+        @Override public boolean hasNext() { return entries.hasNext(); }
+        @Override public int nextInt() { return entries.next().getIntKey(); }
+        @Override public boolean hasPrevious() { return entries.hasPrevious(); }
+        @Override public int previousInt() { return entries.previous().getIntKey(); }
+        @Override public void remove() { entries.remove(); }
     }
 
     // ============================================================
@@ -207,7 +266,7 @@ public final class SporeEntityByIdMap<V extends EntityAccess> extends ProtectedE
             ObjectBidirectionalIterator<Entry<V>> it = owner.superEntryIterator();
             while (it.hasNext()) {
                 Entry<V> e = it.next();
-                if (owner.shouldExposeValue(e.getValue())) {
+                if (!SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(e.getIntKey()) && owner.shouldExposeValue(e.getValue())) {
                     count++;
                 }
             }
@@ -238,20 +297,15 @@ public final class SporeEntityByIdMap<V extends EntityAccess> extends ProtectedE
 
         @Override
         public Entry<V> first() {
-            if (owner.isEmpty()) {
-                throw new NoSuchElementException();
-            }
-            int first = owner.firstIntKey();
-            return new BasicEntry<>(first, owner.get(first));
+            return iterator().next();
         }
 
         @Override
         public Entry<V> last() {
-            if (owner.isEmpty()) {
-                throw new NoSuchElementException();
-            }
-            int last = owner.lastIntKey();
-            return new BasicEntry<>(last, owner.get(last));
+            ObjectBidirectionalIterator<Entry<V>> iterator = iterator();
+            Entry<V> result = iterator.next();
+            while (iterator.hasNext()) result = iterator.next();
+            return result;
         }
 
         @Override
@@ -337,82 +391,73 @@ public final class SporeEntityByIdMap<V extends EntityAccess> extends ProtectedE
         }
 
         private final ProtectedEntityMapBase<V> owner;
-
-        private final ObjectBidirectionalIterator<Entry<V>> delegate;
-
-        private Entry<V> lastReturned;
-        private Entry<V> nextCandidate;
-        private Entry<V> previousCandidate;
-        private boolean nextReady;
-        private boolean previousReady;
+        private final java.util.List<Integer> keys = new java.util.ArrayList<>();
+        private int cursor;
+        private int lastIndex = -1;
 
         ProtectedIterator(ProtectedEntityMapBase<V> owner, ObjectBidirectionalIterator<Entry<V>> delegate) {
             this.owner = owner;
-            this.delegate = delegate;
+            while (delegate.hasNext()) keys.add(delegate.next().getIntKey());
         }
 
-        @Override
-        public boolean hasNext() {
-            if (nextReady) {
-                return true;
-            }
-            while (delegate.hasNext()) {
-                Entry<V> e = delegate.next();
-                if (owner.shouldExposeValue(e.getValue())) {
-                    nextCandidate = e;
-                    nextReady = true;
-                    previousReady = false;
-                    return true;
-                }
-            }
+        private boolean visible(int index) {
+            int key = keys.get(index);
+            return owner.rawContains(key) && !SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(key)
+                    && owner.shouldExposeValue(owner.rawValue(key));
+        }
+
+        @Override public boolean hasNext() {
+            for (int i = cursor; i < keys.size(); ++i) if (visible(i)) return true;
             return false;
         }
 
-        @Override
-        public Entry<V> next() {
-            if (!hasNext()) {
-                throw new NoSuchElementException();
-            }
-            lastReturned = nextCandidate;
-            nextCandidate = null;
-            nextReady = false;
-            return lastReturned;
-        }
-
-        @Override
-        public boolean hasPrevious() {
-            if (previousReady) {
-                return true;
-            }
-            while (delegate.hasPrevious()) {
-                Entry<V> e = delegate.previous();
-                if (owner.shouldExposeValue(e.getValue())) {
-                    previousCandidate = e;
-                    previousReady = true;
-                    nextReady = false;
-                    return true;
+        @Override public Entry<V> next() {
+            while (cursor < keys.size()) {
+                int index = cursor++;
+                if (visible(index)) {
+                    lastIndex = index;
+                    return new StorageEntry<>(owner, keys.get(index));
                 }
             }
+            throw new NoSuchElementException();
+        }
+
+        @Override public boolean hasPrevious() {
+            for (int i = cursor - 1; i >= 0; --i) if (visible(i)) return true;
             return false;
         }
 
-        @Override
-        public Entry<V> previous() {
-            if (!hasPrevious()) {
-                throw new NoSuchElementException();
+        @Override public Entry<V> previous() {
+            while (cursor > 0) {
+                int index = --cursor;
+                if (visible(index)) {
+                    lastIndex = index;
+                    return new StorageEntry<>(owner, keys.get(index));
+                }
             }
-            lastReturned = previousCandidate;
-            previousCandidate = null;
-            previousReady = false;
-            return lastReturned;
+            throw new NoSuchElementException();
         }
 
-        @Override
-        public void remove() {
-            if (lastReturned == null) throw new IllegalStateException();
-            delegate.remove();
-            lastReturned = null;
+        @Override public void remove() {
+            if (lastIndex < 0) throw new IllegalStateException();
+            owner.rawRemove(keys.remove(lastIndex).intValue());
+            if (lastIndex < cursor) --cursor;
+            lastIndex = -1;
         }
+    }
+
+    public static final class StorageEntry<V> implements Entry<V> {
+        private final ProtectedEntityMapBase<V> owner;
+        private final int key;
+        StorageEntry(ProtectedEntityMapBase<V> owner, int key) { this.owner = owner; this.key = key; }
+        @Override public int getIntKey() { return key; }
+        @Override public V getValue() { return owner.get(key); }
+        @Override public V setValue(V value) { return owner.put(key, value); }
+        @Override public boolean equals(Object other) {
+            return other instanceof Map.Entry<?, ?> entry && java.util.Objects.equals(entry.getKey(), key)
+                    && java.util.Objects.equals(entry.getValue(), getValue());
+        }
+        @Override public int hashCode() { return Integer.hashCode(key) ^ java.util.Objects.hashCode(getValue()); }
     }
     private static final class ProtectedValuesView<V> extends AbstractObjectCollection<V> {
         private final ProtectedEntityMapBase<V> owner;

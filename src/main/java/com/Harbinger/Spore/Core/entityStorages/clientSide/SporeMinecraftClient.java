@@ -14,7 +14,11 @@ public final class SporeMinecraftClient extends Minecraft {
         super(p_91084_);
     }
     public void tick() {
-        GameTickerUtil.INSTANCE.tickClient(this);
-        super.tick();
+        com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks.INSTANCE.enterClientTick(this);
+        try {
+            super.tick();
+        } finally {
+            com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks.INSTANCE.exitClientTick(this);
+        }
     }
 }

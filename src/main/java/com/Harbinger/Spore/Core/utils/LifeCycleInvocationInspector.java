@@ -4,6 +4,7 @@ import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.agents.transformers.EntitySource;
 import com.Harbinger.Spore.Core.agents.transformers.ICommonBootStrap;
+import com.Harbinger.Spore.Core.agents.transformers.HiddenRetransformCoordinator;
 import com.Harbinger.Spore.Core.agents.transformers.LifeCycleMethodCategory;
 import com.Harbinger.Spore.Core.agents.transformers.LifeCycleMethodTarget;
 import com.Harbinger.Spore.Core.agents.transformers.SelfTransformer;
@@ -23,7 +24,6 @@ import org.objectweb.asm.tree.analysis.AnalyzerException;
 import org.objectweb.asm.tree.analysis.BasicInterpreter;
 import org.objectweb.asm.tree.analysis.BasicValue;
 import org.objectweb.asm.tree.analysis.Frame;
-import sun.misc.Unsafe;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -32,10 +32,6 @@ import java.util.function.Function;
 
 public final class LifeCycleInvocationInspector
         implements ILifeCycleInvocationInspect, Function<Object, Set<LifeCycleMethod>> {
-    private static final long CLASS_KLASS_OFFSET = 16L;
-    private static final long KLASS_ACCESS_FLAGS_OFFSET = 164L;
-    private static final int JVM_ACC_IS_HIDDEN_CLASS = 0x04000000;
-    private static final int JVM_ACC_IS_BEING_REDEFINED = 0x00100000;
     private static final String HEALTH_WRAPPER_SUFFIX = "SporeHealthLifecycleWrapper";
     private static final String DEATH_WRAPPER_SUFFIX = "SporeDeathLifecycleWrapper";
     private static final LifeCycleMethod EXACT_ALIVE_METHOD = new LifeCycleMethod("m_6084_", "()Z");
@@ -816,7 +812,7 @@ public final class LifeCycleInvocationInspector
         try {
             originalContextLoader = Thread.currentThread().getContextClassLoader();
             jvmti = JVMTIPointerUtil.newInstance();
-            if (jvmti == null || !installJvmtiTransformer(jvmti)
+            if (jvmti == null || !jvmti.hasExactClassReferences() || !installJvmtiTransformer(jvmti)
                     || !jvmti.isRetransformClassesSupported()
                     || !jvmti.isTransformerHookInstalled()) {
                 return;
@@ -836,33 +832,21 @@ public final class LifeCycleInvocationInspector
         List<Class<?>> matching = matchingLoadedClasses(loaded);
         Set<Class<?>> transformed = Collections.newSetFromMap(new IdentityHashMap<>());
         List<Class<?>> targets = new ArrayList<>();
-        Map<Class<?>, KlassAndAccessFlags> hiddenFlags = new LinkedHashMap<>();
-        try {
-            for (Class<?> target : matching) {
-                if (ICommonBootStrap.usesHiddenCompatibility(target)) {
-                    prepareCompatibilityOwner(jvmti, target, targets, hiddenFlags);
-                } else {
-                    prepareOrdinaryOwner(jvmti, target, targets);
-                }
-            }
-            retransformBisected(jvmti, List.copyOf(targets), transformed, originalContextLoader);
-        } finally {
-            for (var entry : hiddenFlags.entrySet()) {
-                try {
-                    resetToHidden(entry.getKey(), entry.getValue());
-                } catch (Throwable failure) {
-                    logRetransformError(failure, "Cannot restore hidden flag for discovered lifecycle class %s: %s",
-                            entry.getKey().getName(), failure.getMessage());
-                }
+        for (Class<?> target : matching) {
+            if (ICommonBootStrap.usesHiddenCompatibility(target)) {
+                prepareCompatibilityOwner(jvmti, target, targets);
+            } else {
+                prepareOrdinaryOwner(jvmti, target, targets);
             }
         }
+        retransformBisected(jvmti, List.copyOf(targets), transformed, originalContextLoader);
         // Include preparation failures and every loader copy when completing an owner.
         clearCompletedOwners(matching, transformed);
     }
 
     // The caller has already checked the backend and deduplicated loaded Class identities.
     private void prepareCompatibilityOwner(IJVNTIPointer jvmti, Class<?> target,
-                                            List<Class<?>> targets, Map<Class<?>, KlassAndAccessFlags> hiddenFlags) {
+                                            List<Class<?>> targets) {
         try {
             if (isHiddenLikeClass(target) && DISABLE_UNSAFE_HIDDEN_RETRANSFORM) {
                 LogUtil.logf("Skip hidden-like discovered lifecycle class %s during post-definition retransform.",
@@ -870,16 +854,8 @@ public final class LifeCycleInvocationInspector
                 return;
             }
             prepareRetransformDependencies(target);
-            if (target.isHidden()) {
-                KlassAndAccessFlags flags = modifyClassAccessFlags(target);
-                if (flags == null) {
-                    return;
-                }
-                hiddenFlags.put(target, flags);
-            }
-            if (jvmti.isModifiableClass(target)) {
-                targets.add(target);
-            }
+            // Modifiability is checked in the shared single-class compatibility window.
+            targets.add(target);
         } catch (Throwable failure) {
             logRetransformError(failure, "Cannot prepare discovered lifecycle class %s for JVMTI retransform: %s",
                     target.getName(), failure.getMessage());
@@ -994,38 +970,20 @@ public final class LifeCycleInvocationInspector
 
     private boolean retransformWithContextLoader(IJVNTIPointer jvmti, List<Class<?>> targets,
                                                   ClassLoader originalContextLoader) {
-        Thread thread = Thread.currentThread();
-        try {
-            try {
-                ClassLoader targetLoader = targets.get(0).getClassLoader();
-                for (Class<?> target : targets) {
-                    if (target.getClassLoader() != targetLoader) {
-                        targetLoader = originalContextLoader;
-                        break;
-                    }
-                }
-                // A common null defining loader is valid; mixed batches use the caller's loader.
-                if (thread.getContextClassLoader() != targetLoader) {
-                    thread.setContextClassLoader(targetLoader);
-                }
-            } catch (Throwable failure) {
-                logRetransformError(failure, "Cannot prepare context loader for discovered lifecycle batch: %s",
-                        failure.getMessage());
-                return false;
-            }
-            jvmti.retransformClasses(targets.toArray(new Class<?>[0]));
-            return true;
-        } finally {
-            // Restore the round's caller context before recursing into a failed batch.
-            try {
-                if (thread.getContextClassLoader() != originalContextLoader) {
-                    thread.setContextClassLoader(originalContextLoader);
-                }
-            } catch (Throwable failure) {
-                logRetransformError(failure, "Cannot restore context loader after discovered lifecycle batch: %s",
-                        failure.getMessage());
-            }
+        HiddenRetransformCoordinator.Result result = HiddenRetransformCoordinator.INSTANCE
+                .retransform(jvmti, targets.toArray(new Class<?>[0]));
+        if (result.status() == HiddenRetransformCoordinator.Status.RESTORE_FAILED) {
+            logRetransformError(result.failure(), "Cannot restore state after discovered lifecycle batch: %s",
+                    result.failure());
+            return false;
         }
+        if (!result.successful()) {
+            if (result.failure() instanceof RuntimeException runtimeFailure) throw runtimeFailure;
+            if (result.failure() instanceof Error error) throw error;
+            throw new IllegalStateException("Coordinated lifecycle retransformation did not complete: "
+                    + result.status(), result.failure());
+        }
+        return true;
     }
 
     private void clearCompletedOwners(List<Class<?>> matchingClasses, Set<Class<?>> transformed) {
@@ -1041,43 +999,6 @@ public final class LifeCycleInvocationInspector
                 pendingOwners.remove(entry.getKey());
             }
         }
-    }
-
-    private KlassAndAccessFlags modifyClassAccessFlags(Class<?> clazz) {
-        Unsafe unsafe = ClassUtil.getUnsafe();
-        if (unsafe == null) {
-            LogUtil.error("Unsafe is unavailable, skip hidden discovered lifecycle class retransform.");
-            return null;
-        }
-        long klass = unsafe.getLong(clazz, CLASS_KLASS_OFFSET);
-        if (klass == 0L) {
-            return null;
-        }
-        int accessFlags = unsafe.getInt(klass + KLASS_ACCESS_FLAGS_OFFSET);
-        if ((accessFlags & JVM_ACC_IS_HIDDEN_CLASS) == 0) {
-            LogUtil.errorf("Hidden discovered lifecycle class %s does not expose expected hidden access flag.",
-                    clazz.getName());
-            return null;
-        }
-        KlassAndAccessFlags original = new KlassAndAccessFlags(klass, accessFlags);
-        unsafe.putInt(
-                klass + KLASS_ACCESS_FLAGS_OFFSET,
-                accessFlags & ~JVM_ACC_IS_HIDDEN_CLASS & ~JVM_ACC_IS_BEING_REDEFINED
-        );
-        return original;
-    }
-
-    private void resetToHidden(Class<?> clazz, KlassAndAccessFlags flags) {
-        if (flags == null) {
-            return;
-        }
-        Unsafe unsafe = ClassUtil.getUnsafe();
-        if (unsafe == null) {
-            LogUtil.errorf("Unsafe is unavailable, cannot restore hidden flag for %s.",
-                    clazz == null ? "null" : clazz.getName());
-            return;
-        }
-        unsafe.putInt(flags.klass() + KLASS_ACCESS_FLAGS_OFFSET, flags.accessFlags());
     }
 
     private void prepareRetransformDependencies(Class<?> target) {

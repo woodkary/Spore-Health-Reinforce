@@ -54,12 +54,7 @@ public final class SporeEntitySection<T extends EntityAccess> extends EntitySect
             if (SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(entity)) continue;
             if (!filter.test(entity)) continue;
 
-            AbortableIterationConsumer.Continuation res=AbortableIterationConsumer.Continuation.ABORT;
-            try{
-                res=consumer.accept(entity);
-            }catch (Throwable t){
-                LogUtil.errorf("error in calling consumer for entity %s, error: %s",entity,t.getMessage());
-            }
+            AbortableIterationConsumer.Continuation res = consumer.accept(entity);
             if (res.shouldAbort()) {
                 return AbortableIterationConsumer.Continuation.ABORT;
             }
@@ -84,12 +79,7 @@ public final class SporeEntitySection<T extends EntityAccess> extends EntitySect
         for (T entity : this.storage) {
             if (SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(entity)) continue;
             if (!filter.test(entity)) continue;
-            AbortableIterationConsumer.Continuation res=AbortableIterationConsumer.Continuation.ABORT;
-            try{
-                res=consumer.accept(entity);
-            }catch (Throwable t){
-                LogUtil.errorf("error in calling consumer for entity %s, error: %s",entity,t.getMessage());
-            }
+            AbortableIterationConsumer.Continuation res = consumer.accept(entity);
             if (res.shouldAbort()) {
                 return AbortableIterationConsumer.Continuation.ABORT;
             }

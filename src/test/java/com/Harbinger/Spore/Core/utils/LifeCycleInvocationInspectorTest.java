@@ -1650,6 +1650,7 @@ class LifeCycleInvocationInspectorTest {
             return loaded;
         }
         @Override public boolean isModifiableClass(Class<?> clazz) { return true; }
+        @Override public boolean hasExactClassReferences() { return true; }
         @Override public boolean isRetransformClassesSupported() { return true; }
         @Override public boolean isTransformerHookInstalled() { return true; }
         @Override public IJVNTIPointer addTransformer(SelfTransformer transformer) { return this; }

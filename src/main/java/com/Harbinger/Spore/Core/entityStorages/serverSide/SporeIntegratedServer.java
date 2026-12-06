@@ -36,7 +36,11 @@ public final class SporeIntegratedServer extends IntegratedServer {
     }
 
     public void tickServer(BooleanSupplier p_129871_){
-        GameTickerUtil.INSTANCE.tickServer(this);
-        super.tickServer(p_129871_);
+        com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks.INSTANCE.enterServerTick(this);
+        try {
+            super.tickServer(p_129871_);
+        } finally {
+            com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks.INSTANCE.exitServerTick(this);
+        }
     }
 }

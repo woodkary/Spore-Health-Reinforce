@@ -1,6 +1,7 @@
 package com.Harbinger.Spore.Core.entityStorages;
 
 import com.Harbinger.Spore.Core.utils.simpleRemoval.SimpleRemoveUtil;
+import com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Iterators;
 import net.minecraft.util.ClassInstanceMultiMap;
@@ -17,8 +18,13 @@ public final class ProtectedClassInstanceMultiMap<T extends EntityAccess> extend
     public ProtectedClassInstanceMultiMap(Class<T> clazz) {
         super(clazz);
     }
+    public ProtectedClassInstanceMultiMap(ClassInstanceMultiMap<T> source) {
+        super(source.baseClass);
+        this.byClass = source.byClass;
+        this.allInstances = source.allInstances;
+    }
     public boolean add(T p_13536_) {
-        if(SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(p_13536_)) {
+        if(EntityStorageHooks.INSTANCE.shouldRejectEntityAccess(p_13536_)) {
             return false;
         }
         boolean $$1 = false;
@@ -46,6 +52,7 @@ public final class ProtectedClassInstanceMultiMap<T extends EntityAccess> extend
     }
 
     public boolean contains(Object p_13540_) {
+        if (EntityStorageHooks.INSTANCE.shouldFilterConsumed(p_13540_)) return false;
         return this.find(p_13540_.getClass()).contains(p_13540_);
     }
 
@@ -58,19 +65,19 @@ public final class ProtectedClassInstanceMultiMap<T extends EntityAccess> extend
                 Objects.requireNonNull(p_13538_);
                 return (List)var10000.filter(p_13538_::isInstance).collect(Collectors.toList());
             });
-            return Collections.unmodifiableCollection($$1);
+            return Collections.unmodifiableCollection(EntityStorageHooks.INSTANCE.filterCollection((Collection<T>) $$1));
         }
     }
 
     public Iterator<T> iterator() {
-        return (this.allInstances.isEmpty() ? Collections.emptyIterator() : Iterators.unmodifiableIterator(this.allInstances.iterator()));
+        return EntityStorageHooks.INSTANCE.filterIterator(this.allInstances.iterator());
     }
 
     public List<T> getAllInstances() {
-        return ImmutableList.copyOf(this.allInstances);
+        return ImmutableList.copyOf(EntityStorageHooks.INSTANCE.filterIterable(this.allInstances));
     }
 
     public int size() {
-        return this.allInstances.size();
+        return EntityStorageHooks.INSTANCE.visibleIterableCount(this.allInstances);
     }
 }

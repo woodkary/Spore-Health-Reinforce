@@ -44,6 +44,7 @@ public final class SporeEntityByUuidMap<T extends EntityAccess> extends Protecte
         return new SporeEntityByUuidMap<>();
     }
     public static <V extends EntityAccess> Map<UUID,V> newInstance(Map<? extends UUID, ? extends V> m){
+        if (m instanceof ISporeEntityStorage) return (Map<UUID, V>) m;
         mapArg= MethodHandleUtil.INSTANCE.ensureConstructor(
                 mapArg,
                 mapClass,
@@ -82,22 +83,29 @@ public final class SporeEntityByUuidMap<T extends EntityAccess> extends Protecte
     }
     @Override
     public T getOrDefault(Object k, @Nullable T defaultValue) {
-        return SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(k)?
-                defaultValue:
-                super.getOrDefault(k, defaultValue);
+        if (SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(k)) return defaultValue;
+        T value = super.getOrDefault(k, defaultValue);
+        return shouldExposeValue(value) ? value : defaultValue;
     }
 
     @Override
     public T get(Object k) {
-        return SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(k)?
-                null:
-                super.get(k);
+        if (SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(k)) return null;
+        T value = super.get(k);
+        return shouldExposeValue(value) ? value : null;
     }
 
     @Override
     public boolean containsKey(Object k) {
-        return !SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(k)&&
-                super.containsKey(k);
+        return !SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(k) && super.containsKey(k)
+                && shouldExposeValue(super.get(k));
+    }
+
+    @Override public int size() { return entrySet().size(); }
+    @Override public boolean isEmpty() { return !entrySet().iterator().hasNext(); }
+    @Override public void forEach(java.util.function.BiConsumer<? super UUID, ? super T> consumer) {
+        Objects.requireNonNull(consumer);
+        for (Entry<UUID, T> entry : entrySet()) consumer.accept(entry.getKey(), entry.getValue());
     }
 
     @Override
@@ -136,7 +144,7 @@ public final class SporeEntityByUuidMap<T extends EntityAccess> extends Protecte
     }
     @Override
     public T put(UUID key, T value) {
-        if(SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(key)){
+        if(SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(key) || !shouldExposeValue(value)){
             return value;
         }
         return super.put(key, value);
@@ -243,53 +251,53 @@ public final class SporeEntityByUuidMap<T extends EntityAccess> extends Protecte
         }
 
         private final ProtectedUUIDHashMapBase<T> owner;
-        private final Iterator<Entry<UUID, T>> delegate;
-        private Entry<UUID, T> last;
-        private Entry<UUID, T> nextCandidate;
-        private boolean nextReady;
+        private final List<UUID> keys = new ArrayList<>();
+        private int cursor;
+        private UUID last;
 
         ProtectedEntryIterator(ProtectedUUIDHashMapBase<T> owner, Iterator<Entry<UUID, T>> delegate) {
             this.owner = owner;
-            this.delegate = delegate;
+            while (delegate.hasNext()) keys.add(delegate.next().getKey());
         }
 
-        @Override
-        public boolean hasNext() {
-            if (nextReady) {
-                return true;
-            }
-            while (delegate.hasNext()) {
-                Entry<UUID, T> e = delegate.next();
-                if (owner.shouldExposeValue(e.getValue())) {
-                    nextCandidate = e;
-                    nextReady = true;
-                    return true;
-                }
-            }
+        private boolean visible(UUID key) {
+            return owner.rawContains(key) && !SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(key)
+                    && owner.shouldExposeValue(owner.rawValue(key));
+        }
+        @Override public boolean hasNext() {
+            for (int i = cursor; i < keys.size(); ++i) if (visible(keys.get(i))) return true;
             return false;
         }
-
-        @Override
-        public Entry<UUID, T> next() {
-            if (!hasNext()) {
-                throw new NoSuchElementException();
+        @Override public Entry<UUID, T> next() {
+            while (cursor < keys.size()) {
+                UUID key = keys.get(cursor++);
+                if (visible(key)) {
+                    last = key;
+                    return new StorageEntry<>(owner, key);
+                }
             }
-            last = nextCandidate;
-            nextCandidate = null;
-            nextReady = false;
-            return last;
+            throw new NoSuchElementException();
         }
-
-        @Override
-        public void remove() {
-            if (last == null) {
-                throw new IllegalStateException();
-            }
-            delegate.remove();
+        @Override public void remove() {
+            if (last == null) throw new IllegalStateException();
+            owner.rawRemove(last);
             last = null;
         }
     }
 
+    public static final class StorageEntry<T extends EntityAccess> implements Entry<UUID, T> {
+        private final ProtectedUUIDHashMapBase<T> owner;
+        private final UUID key;
+        StorageEntry(ProtectedUUIDHashMapBase<T> owner, UUID key) { this.owner = owner; this.key = key; }
+        @Override public UUID getKey() { return key; }
+        @Override public T getValue() { return owner.get(key); }
+        @Override public T setValue(T value) { return owner.put(key, value); }
+        @Override public boolean equals(Object other) {
+            return other instanceof Map.Entry<?, ?> entry && Objects.equals(entry.getKey(), key)
+                    && Objects.equals(entry.getValue(), getValue());
+        }
+        @Override public int hashCode() { return key.hashCode() ^ Objects.hashCode(getValue()); }
+    }
     @Override
     public Set<UUID> keySet() {
         if (protectedKeys == null) {

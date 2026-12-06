@@ -13,11 +13,17 @@ abstract class ProtectedTrackedEntityMapBase extends Int2ObjectOpenHashMap<Chunk
     }
 
     public ProtectedTrackedEntityMapBase(Map<? extends Integer, ? extends ChunkMap.TrackedEntity> m) {
-        super(m);
+        super();
+        for (Map.Entry<? extends Integer, ? extends ChunkMap.TrackedEntity> entry : m.entrySet()) {
+            super.put(entry.getKey().intValue(), entry.getValue());
+        }
     }
 
     public ProtectedTrackedEntityMapBase(Int2ObjectMap<ChunkMap.TrackedEntity> m) {
-        super(m);
+        super();
+        for (Int2ObjectMap.Entry<ChunkMap.TrackedEntity> entry : m.int2ObjectEntrySet()) {
+            super.put(entry.getIntKey(), entry.getValue());
+        }
     }
 
     protected boolean shouldExposeValue(ChunkMap.TrackedEntity value) {
@@ -27,4 +33,8 @@ abstract class ProtectedTrackedEntityMapBase extends Int2ObjectOpenHashMap<Chunk
     protected ObjectIterator<Entry<ChunkMap.TrackedEntity>> superEntryIterator() {
         return super.int2ObjectEntrySet().iterator();
     }
+
+    protected ChunkMap.TrackedEntity rawValue(int key) { return super.get(key); }
+    protected boolean rawContains(int key) { return super.containsKey(key); }
+    protected ChunkMap.TrackedEntity rawRemove(int key) { return super.remove(key); }
 }

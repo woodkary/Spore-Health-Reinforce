@@ -47,6 +47,7 @@ public final class SporeKnownUuidsHashSet extends HashSet<UUID> implements ISpor
     }
 
     public static HashSet<UUID> newInstance(Collection<? extends UUID> collection) {
+        if (collection instanceof ISporeEntityStorage && collection instanceof HashSet<?>) return (HashSet<UUID>) collection;
         collectionArg = MethodHandleUtil.INSTANCE.ensureConstructor(
                 collectionArg,
                 setClass,
@@ -94,7 +95,7 @@ public final class SporeKnownUuidsHashSet extends HashSet<UUID> implements ISpor
 
     @Override
     public Iterator<UUID> iterator() {
-        return ProtectedUuidIterator.newInstance(super.iterator());
+        return new ProtectedUuidIterator(this, super.iterator());
     }
 
     @Override
@@ -127,79 +128,32 @@ public final class SporeKnownUuidsHashSet extends HashSet<UUID> implements ISpor
         return changed;
     }
 
-    private static final class ProtectedUuidIterator implements Iterator<UUID> {
-        private static final Class<? extends Iterator<?>> iteratorClass =
-                (Class<? extends Iterator<?>>) BytecodeUtil.resolveHiddenClassOrSelf(
-                        ProtectedUuidIterator.class,
-                        Iterator.class
-                );
-        private static MethodHandle constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
-                null,
-                iteratorClass,
-                ProtectedUuidIterator.class,
-                Iterator.class
-        );
-
-        public static Iterator<UUID> newInstance(Iterator<UUID> delegate) {
-            constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
-                    constructor,
-                    iteratorClass,
-                    ProtectedUuidIterator.class,
-                    Iterator.class
-            );
-            if (constructor != null) {
-                try {
-                    return (Iterator<UUID>) constructor.invoke(delegate);
-                } catch (Throwable t) {
-                    LogUtil.errorf("failed to create hidden ProtectedUuidIterator, %s", t.getMessage());
-                }
-            }
-            return new ProtectedUuidIterator(delegate);
+    public static final class ProtectedUuidIterator implements Iterator<UUID> {
+        private final HashSet<UUID> owner;
+        private final java.util.List<UUID> keys = new java.util.ArrayList<>();
+        private int cursor;
+        private UUID last;
+        public ProtectedUuidIterator(HashSet<UUID> owner, Iterator<UUID> delegate) {
+            this.owner = owner;
+            delegate.forEachRemaining(keys::add);
         }
-
-        private final Iterator<UUID> delegate;
-        private UUID lastReturned;
-        private UUID nextCandidate;
-        private boolean nextReady;
-
-        private ProtectedUuidIterator(Iterator<UUID> delegate) {
-            this.delegate = delegate;
-        }
-
-        @Override
-        public boolean hasNext() {
-            if (nextReady) {
-                return true;
-            }
-            while (delegate.hasNext()) {
-                UUID uuid = delegate.next();
-                if (!SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(uuid)) {
-                    nextCandidate = uuid;
-                    nextReady = true;
-                    return true;
-                }
+        @Override public boolean hasNext() {
+            for (int i = cursor; i < keys.size(); ++i) {
+                if (!SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(keys.get(i))) return true;
             }
             return false;
         }
-
-        @Override
-        public UUID next() {
-            if (!hasNext()) {
-                throw new NoSuchElementException();
+        @Override public UUID next() {
+            while (cursor < keys.size()) {
+                UUID key = keys.get(cursor++);
+                if (!SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(key)) { last = key; return key; }
             }
-            lastReturned = nextCandidate;
-            nextCandidate = null;
-            nextReady = false;
-            return lastReturned;
+            throw new NoSuchElementException();
         }
-
-        @Override
-        public void remove() {
-            if (lastReturned == null) {
-                throw new IllegalStateException();
-            }
-            delegate.remove();
-            lastReturned = null;
+        @Override public void remove() {
+            if (last == null) throw new IllegalStateException();
+            owner.remove(last);
+            last = null;
         }
     }
 }

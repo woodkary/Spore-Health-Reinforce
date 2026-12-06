@@ -3,23 +3,17 @@ package com.Harbinger.Spore.Core.agents.transformers;
 import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
-import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.SporeClassFilter;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.loading.FMLEnvironment;
-import sun.misc.Unsafe;
 
 import java.util.*;
 
 public final class SporeLivingEntityHealthTransformerBootstrap implements ICommonBootStrap  {
     private static final String ENTITY_RENDERER_CLASS_NAME = "net.minecraft.client.renderer.entity.EntityRenderer";
     private static final String ENTITY_DISPATCHER_CLASS_NAME = "net.minecraft.client.renderer.entity.EntityRenderDispatcher";
-    private static final long CLASS_KLASS_OFFSET = 16L;
-    private static final long KLASS_ACCESS_FLAGS_OFFSET = 164L;
-    private static final int JVM_ACC_IS_HIDDEN_CLASS = 0x04000000;
-    private static final int JVM_ACC_IS_BEING_REDEFINED=0x00100000;
     private static final boolean DISABLE_UNSAFE_HIDDEN_RETRANSFORM =
             Boolean.getBoolean("spore.transformer.disableUnsafeHiddenRetransform");
     private static final String[] RETRANSFORM_HOOK_DEPENDENCIES = {
@@ -65,39 +59,20 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
             LogUtil.errorf("Cannot prepare JVMTI for LivingEntity retransformation: %s", failure.getMessage());
             return;
         }
-        Map<Class<?>, KlassAndAccessFlags> hiddenFlags = new LinkedHashMap<>();
         List<Class<?>> targets = new ArrayList<>();
-        try {
-            for (Class<?> target : pending) {
-                try {
-                    if (target.isHidden()) {
-                        KlassAndAccessFlags flags = modifyClassesAccessFlags(target);
-                        if (flags == null) {
-                            continue;
-                        }
-                        hiddenFlags.put(target, flags);
-                    }
-                    if (jvmti.isModifiableClass(target)) {
-                        prepareRetransformDependencies(target);
-                        targets.add(target);
-                    }
-                } catch (Throwable failure) {
-                    logRetransformError(failure, "Cannot prepare %s for JVMTI retransform: %s",
-                            target.getName(), failure.getMessage());
+        for (Class<?> target : pending) {
+            try {
+                // Resolve dependencies before entering the shared, single-class hidden window.
+                prepareRetransformDependencies(target);
+                if (ICommonBootStrap.usesHiddenCompatibility(target) || jvmti.isModifiableClass(target)) {
+                    targets.add(target);
                 }
-            }
-            retransformBisected(jvmti, List.copyOf(targets), runtimeRetransformedClasses, originalContextLoader);
-        } finally {
-            // Keep every prepared hidden class compatible throughout the entire recursion.
-            for (var entry : hiddenFlags.entrySet()) {
-                try {
-                    resetToHidden(entry.getKey(), entry.getValue());
-                } catch (Throwable restoreFailure) {
-                    logRetransformError(restoreFailure, "Failed to restore hidden class flags for %s: %s",
-                            entry.getKey().getName(), restoreFailure.getMessage());
-                }
+            } catch (Throwable failure) {
+                logRetransformError(failure, "Cannot prepare %s for JVMTI retransform: %s",
+                        target.getName(), failure.getMessage());
             }
         }
+        retransformBisected(jvmti, List.copyOf(targets), runtimeRetransformedClasses, originalContextLoader);
     }
 
     // The bootstrap monitor protects the weak success cache through preparation and submission.
@@ -124,29 +99,6 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
         return targets;
     }
 
-    private KlassAndAccessFlags modifyClassesAccessFlags(Class<?> clazz){
-        if(clazz == null || !clazz.isHidden()){
-            return null;
-        }
-        Unsafe uns= ClassUtil.getUnsafe();
-        if (uns == null) {
-            LogUtil.error("Unsafe is unavailable, skip hidden class retransform.");
-            return null;
-        }
-        long klass=uns.getLong(clazz, CLASS_KLASS_OFFSET);
-        if (klass == 0L) {
-            return null;
-        }
-        int accessFlags=uns.getInt(klass + KLASS_ACCESS_FLAGS_OFFSET);
-        if ((accessFlags & JVM_ACC_IS_HIDDEN_CLASS) == 0) {
-            LogUtil.errorf("Hidden class %s does not expose expected hidden access flag, skip unsafe retransform.", clazz.getName());
-            return null;
-        }
-        KlassAndAccessFlags original = new KlassAndAccessFlags(klass, accessFlags);
-        uns.putInt(klass + KLASS_ACCESS_FLAGS_OFFSET, accessFlags & ~JVM_ACC_IS_HIDDEN_CLASS & ~JVM_ACC_IS_BEING_REDEFINED);
-        return original;
-    }
-
     private void prepareRetransformDependencies(Class<?> clazz) {
         if (clazz == null) {
             return;
@@ -166,18 +118,6 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
             } catch (Throwable ignoredAgain) {
             }
         }
-    }
-
-    private void resetToHidden(Class<?> clazz, KlassAndAccessFlags klassAndAccessFlags){
-        if(klassAndAccessFlags==null){
-            return;
-        }
-        Unsafe uns= ClassUtil.getUnsafe();
-        if (uns == null) {
-            LogUtil.errorf("Unsafe is unavailable, cannot restore hidden class flag for %s.", clazz == null ? "null" : clazz.getName());
-            return;
-        }
-        uns.putInt(klassAndAccessFlags.klass() + KLASS_ACCESS_FLAGS_OFFSET, klassAndAccessFlags.accessFlags());
     }
 
     @Override
@@ -226,7 +166,7 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
             return false;
         }
         try {
-            return jvmtiUtil.isRetransformClassesSupported()
+            return jvmtiUtil.hasExactClassReferences() && jvmtiUtil.isRetransformClassesSupported()
                     && installTransformers(jvmtiUtil)
                     && jvmtiUtil.isTransformerHookInstalled();
         } catch (Throwable t) {
@@ -240,7 +180,7 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
             return false;
         }
         try {
-            return jvmtiUtil.isRetransformClassesSupported()
+            return jvmtiUtil.hasExactClassReferences() && jvmtiUtil.isRetransformClassesSupported()
                     && installEntityTransformers(jvmtiUtil)
                     && jvmtiUtil.isTransformerHookInstalled();
         } catch (Throwable t) {
@@ -335,37 +275,19 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
 
     private boolean retransformWithContextLoader(IJVNTIPointer jvmti, List<Class<?>> targets,
                                                   ClassLoader originalContextLoader) {
-        Thread thread = Thread.currentThread();
-        try {
-            try {
-                ClassLoader targetLoader = targets.get(0).getClassLoader();
-                for (Class<?> target : targets) {
-                    if (target.getClassLoader() != targetLoader) {
-                        targetLoader = originalContextLoader;
-                        break;
-                    }
-                }
-                // A common null defining loader is valid; mixed batches use the caller's loader.
-                if (thread.getContextClassLoader() != targetLoader) {
-                    thread.setContextClassLoader(targetLoader);
-                }
-            } catch (Throwable failure) {
-                logRetransformError(failure, "Cannot prepare context loader for JVMTI batch: %s", failure.getMessage());
-                return false;
-            }
-            jvmti.retransformClasses(targets.toArray(new Class<?>[0]));
-            return true;
-        } finally {
-            // This finishes before a failed batch recurses, even if a previous restore failed.
-            try {
-                if (thread.getContextClassLoader() != originalContextLoader) {
-                    thread.setContextClassLoader(originalContextLoader);
-                }
-            } catch (Throwable restoreFailure) {
-                logRetransformError(restoreFailure, "Failed to restore ContextClassLoader after JVMTI retransform: %s",
-                        restoreFailure.getMessage());
-            }
+        HiddenRetransformCoordinator.Result result = HiddenRetransformCoordinator.INSTANCE
+                .retransform(jvmti, targets.toArray(new Class<?>[0]));
+        if (result.status() == HiddenRetransformCoordinator.Status.RESTORE_FAILED) {
+            logRetransformError(result.failure(), "Cannot restore state after JVMTI batch: %s", result.failure());
+            return false;
         }
+        if (!result.successful()) {
+            if (result.failure() instanceof RuntimeException runtimeFailure) throw runtimeFailure;
+            if (result.failure() instanceof Error error) throw error;
+            throw new IllegalStateException("Coordinated retransformation did not complete: " + result.status(),
+                    result.failure());
+        }
+        return true;
     }
 
     private void logRetransformError(Throwable failure, String format, Object... arguments) {

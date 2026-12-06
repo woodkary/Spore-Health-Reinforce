@@ -9,7 +9,7 @@ import java.util.UUID;
 
 abstract class ProtectedUUIDHashMapBase<V extends EntityAccess> extends HashMap<UUID, V> {
     protected boolean shouldExposeValue(V value) {
-        return !SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(value);
+        return !com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks.INSTANCE.shouldFilterConsumed(value);
     }
 
     public ProtectedUUIDHashMapBase() {
@@ -18,4 +18,8 @@ abstract class ProtectedUUIDHashMapBase<V extends EntityAccess> extends HashMap<
     public ProtectedUUIDHashMapBase(Map<? extends UUID, ? extends V> m) {
         super(m);
     }
+
+    protected V rawValue(UUID key) { return super.get(key); }
+    protected boolean rawContains(UUID key) { return super.containsKey(key); }
+    protected V rawRemove(UUID key) { return super.remove(key); }
 }

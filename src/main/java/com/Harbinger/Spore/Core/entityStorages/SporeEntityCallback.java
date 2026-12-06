@@ -43,7 +43,7 @@ public final class SporeEntityCallback<T> implements SporeLevelCallback<T> {
 
     @Override
     public void onCreated(T t) {
-        if(SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(t)){
+        if(com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks.INSTANCE.shouldRejectEntityAccess(t)){
             return;
         }
         owner.onCreated(t);
@@ -56,7 +56,7 @@ public final class SporeEntityCallback<T> implements SporeLevelCallback<T> {
 
     @Override
     public void onTickingStart(T t) {
-        if(SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(t)){
+        if(com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks.INSTANCE.shouldRejectEntityAccess(t)){
             return;
         }
         owner.onTickingStart(t);
@@ -69,7 +69,7 @@ public final class SporeEntityCallback<T> implements SporeLevelCallback<T> {
 
     @Override
     public void onTrackingStart(T t) {
-        if(SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(t)){
+        if(com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks.INSTANCE.shouldRejectEntityAccess(t)){
             return;
         }
         owner.onTrackingStart(t);

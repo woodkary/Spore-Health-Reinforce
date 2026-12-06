@@ -21,9 +21,7 @@ public final class SporeTransientEntitySectionManager<T extends EntityAccess> ex
     }
     @Override
     public LevelEntityGetter<T> getEntityGetter() {
-        if(this.entityGetter.getClass()!= SporeEntityGetter.entityGetterClass){
-            this.entityGetter= SporeEntityGetter.newInstance(this.entityGetter,this.entityStorage,this.sectionStorage);
-        }
+        com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks.INSTANCE.normalizeTransientManager(this);
         return this.entityGetter;
     }
 

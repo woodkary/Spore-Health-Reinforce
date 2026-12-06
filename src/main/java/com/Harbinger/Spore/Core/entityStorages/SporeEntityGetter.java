@@ -4,6 +4,8 @@ import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.MethodHandleUtil;
 import com.Harbinger.Spore.Core.utils.simpleRemoval.SimpleRemoveUtil;
+import com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageFields;
+import com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks;
 import net.minecraft.util.AbortableIterationConsumer;
 import net.minecraft.world.level.entity.*;
 import net.minecraft.world.phys.AABB;
@@ -16,7 +18,7 @@ import java.util.NoSuchElementException;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntityGetterAdapter<T> {
+public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntityGetterAdapter<T> implements ISporeEntityGetter<T> {
     public static final Class<? extends LevelEntityGetter<?>> entityGetterClass =
             (Class<? extends LevelEntityGetter<?>>) BytecodeUtil.resolveHiddenClassOrSelf(
                     SporeEntityGetter.class,
@@ -42,6 +44,10 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
     }
 
     public static <T extends EntityAccess> LevelEntityGetter<T> newInstance(LevelEntityGetter<T> owner,EntityLookup<T> lookup,EntitySectionStorage<T> sectionStorage) {
+        if (owner instanceof ISporeEntityGetter<?> existing) {
+            ((ISporeEntityGetter<T>) existing).sporeRebind(lookup, sectionStorage);
+            return owner;
+        }
         constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
                 constructor,
                 entityGetterClass,
@@ -61,25 +67,38 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
     }
 
     private final LevelEntityGetter<T> owner;
+    private EntityLookup<T> currentLookup;
+    private EntitySectionStorage<T> currentSections;
     public SporeEntityGetter(LevelEntityGetter<T> owner,EntityLookup<T> lookup,EntitySectionStorage<T> sectionStorage) {
         super(lookup,sectionStorage);
         this.owner = owner;
+        this.currentLookup = lookup;
+        this.currentSections = sectionStorage;
+    }
+
+    @Override public LevelEntityGetter<T> sporeOwner() { return owner; }
+    @Override public EntityLookup<T> sporeLookup() { return currentLookup; }
+    @Override public EntitySectionStorage<T> sporeSections() { return currentSections; }
+
+    @Override public void sporeRebind(EntityLookup<T> lookup, EntitySectionStorage<T> sections) {
+        EntityStorageFields fields = new EntityStorageFields();
+        fields.write(LevelEntityGetterAdapter.class, this, lookup, "visibleEntities", "f_156940_");
+        fields.write(LevelEntityGetterAdapter.class, this, sections, "sectionStorage", "f_156941_");
+        if (owner instanceof ISporeEntityGetter<?> wrapper) {
+            ((ISporeEntityGetter<T>) wrapper).sporeRebind(lookup, sections);
+        } else if (owner instanceof LevelEntityGetterAdapter<?>) {
+            fields.write(LevelEntityGetterAdapter.class, owner, lookup, "visibleEntities", "f_156940_");
+            fields.write(LevelEntityGetterAdapter.class, owner, sections, "sectionStorage", "f_156941_");
+        }
+        currentLookup = lookup;
+        currentSections = sections;
     }
     @Override
     public @Nullable T get(int id) {
         if(SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(id)){
             return null;
         }
-        T entity;
-        try {
-            entity=owner.get(id);
-        }catch (Throwable ignored){
-            entity=super.get(id);
-        }
-        if (SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(entity)) {
-            return null;
-        }
-        return entity;
+        return (T) EntityStorageHooks.INSTANCE.filterEntityResult(owner.get(id));
     }
 
     @Override
@@ -87,51 +106,27 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
         if(SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(uuid)){
             return null;
         }
-        T entity;
-        try {
-            entity=owner.get(uuid);
-        }catch (Throwable ignored){
-            entity=super.get(uuid);
-        }
-        if (SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(entity)) {
-            return null;
-        }
-        return entity;
+        return (T) EntityStorageHooks.INSTANCE.filterEntityResult(owner.get(uuid));
     }
 
     @Override
     public Iterable<T> getAll() {
-        try {
-            return FilteredIterable.newInstance(owner.getAll());
-        }catch (Throwable ignored){}
-        return FilteredIterable.newInstance(super.getAll());
+        return EntityStorageHooks.INSTANCE.filterIterable(owner.getAll());
     }
 
     @Override
     public <U extends T> void get(EntityTypeTest<T, U> entityTypeTest, AbortableIterationConsumer<U> abortableIterationConsumer) {
-        try {
-            owner.get(entityTypeTest, abortableIterationConsumer);
-            return;
-        }catch (Throwable ignored){}
-        super.get(entityTypeTest, abortableIterationConsumer);
+        owner.get(entityTypeTest, EntityStorageHooks.INSTANCE.filterAbortableConsumer(abortableIterationConsumer));
     }
 
     @Override
     public void get(AABB aabb, Consumer<T> consumer) {
-        try {
-            owner.get(aabb, consumer);
-            return;
-        }catch (Throwable ignored){}
-        super.get(aabb, consumer);
+        owner.get(aabb, EntityStorageHooks.INSTANCE.filterConsumer(consumer));
     }
 
     @Override
     public <U extends T> void get(EntityTypeTest<T, U> entityTypeTest, AABB aabb, AbortableIterationConsumer<U> abortableIterationConsumer) {
-        try {
-            owner.get(entityTypeTest, aabb, abortableIterationConsumer);
-            return;
-        }catch (Throwable ignored){}
-        super.get(entityTypeTest, aabb, abortableIterationConsumer);
+        owner.get(entityTypeTest, aabb, EntityStorageHooks.INSTANCE.filterAbortableConsumer(abortableIterationConsumer));
     }
 
     private static final class FilteredIterable<E extends EntityAccess> implements Iterable<E> {

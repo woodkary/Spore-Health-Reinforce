@@ -63,9 +63,7 @@ public final class SporeClientLevel extends ClientLevel {
         this.addEntity(id, entity);
     }
     public @NotNull LevelEntityGetter<Entity> getEntities() {
-        if(this.entityStorage.entityGetter.getClass()!=SporeEntityGetter.entityGetterClass){
-            this.entityStorage.entityGetter= SporeEntityGetter.newInstance(this.entityStorage.entityGetter,this.entityStorage.entityStorage,this.entityStorage.sectionStorage);
-        }
+        com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks.INSTANCE.normalizeTransientManager(this.entityStorage);
         return this.entityStorage.getEntityGetter();
     }
     @Override
@@ -77,7 +75,8 @@ public final class SporeClientLevel extends ClientLevel {
     }
     @Override
     public void removeEntity(int p_171643_, Entity.RemovalReason p_171644_) {
-        Entity entity = this.getEntities().get(p_171643_);
+        Entity entity = (Entity) com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks.INSTANCE
+                .entityForRemoval(this.entityStorage.entityStorage, p_171643_);
         if (entity != null) {
             if(entity instanceof IDieWithDiscardEntity){
                 SimpleRemoveUtil.INSTANCE.setRemoved(entity, p_171644_);

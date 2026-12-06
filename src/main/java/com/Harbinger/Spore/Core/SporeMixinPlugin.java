@@ -6,6 +6,7 @@ import com.Harbinger.Spore.Core.asmHooks.HiddenDefineHook;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
+import com.Harbinger.Spore.Core.utils.transformation.SporeEarlyTransformation;
 import com.Harbinger.Spore.Core.utils.transformation.transBootStrap.ITransformationBootStrap;
 import com.Harbinger.Spore.Core.utils.transformation.transBootStrap.SporeTransformationBootStrap;
 import cpw.mods.modlauncher.LaunchPluginHandler;
@@ -103,6 +104,9 @@ public final class SporeMixinPlugin implements IMixinConfigPlugin {
         if (!(value instanceof LaunchPluginHandler handler)) {
             return;
         }
+        // Dev and dedicated launches may not put our transformation service in the boot layer.
+        // Install the loader guard before publishing plugins that resolve our own helper classes.
+        SporeEarlyTransformation.ensureInstalled();
         ITransformationBootStrap bootstrap = SporeTransformationBootStrap.INSTANCE;
         bootstrap.initPluginsMap(handler);
         bootstrap.wrapLaunchPluginHandler(handler);

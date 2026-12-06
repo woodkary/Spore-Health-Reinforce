@@ -16,16 +16,42 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-final class SporeFrameClassWriter extends MixinClassWriter {
+public final class SporeFrameClassWriter extends MixinClassWriter {
     private static final String OBJECT = "java/lang/Object";
     private final ClassLoader loader;
+    private boolean resourceOnly;
     private final Map<String, ClassInfo> classInfoCache = new ConcurrentHashMap<>();
     private final Set<String> missingClasses = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
-    SporeFrameClassWriter(ClassLoader loader, ClassNode currentClass, int flags) {
+    public SporeFrameClassWriter(ClassLoader loader, ClassNode currentClass, int flags) {
         super(flags);
         this.loader = loader;
         remember(currentClass);
+    }
+
+    /** Metadata is read before a hidden-class compatibility window is opened. */
+    public SporeFrameClassWriter(ClassLoader loader, ClassNode currentClass, int flags, Class<?> actualClass) {
+        this(loader, currentClass, flags);
+        this.resourceOnly = true;
+        rememberRuntimeHierarchy(actualClass, Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
+        // The bytes being transformed are authoritative for the current class.
+        remember(currentClass);
+    }
+
+    private void rememberRuntimeHierarchy(Class<?> type, Set<Class<?>> visited) {
+        if (type == null || !visited.add(type)) return;
+        List<String> interfaces = new ArrayList<>();
+        for (Class<?> contract : type.getInterfaces()) {
+            interfaces.add(normalizeInternalName(contract.getName()));
+            rememberRuntimeHierarchy(contract, visited);
+        }
+        Class<?> parent = type.getSuperclass();
+        ClassInfo info = new ClassInfo(parent == null ? null : normalizeInternalName(parent.getName()),
+                interfaces, type.isInterface());
+        String name = normalizeInternalName(type.getName());
+        classInfoCache.put(name, info);
+        classInfoCache.put(alternateHiddenSuffix(name), info);
+        rememberRuntimeHierarchy(parent, visited);
     }
 
     @Override
@@ -63,6 +89,19 @@ final class SporeFrameClassWriter extends MixinClassWriter {
     }
 
     private String getArrayCommonSuperClass(String type1, String type2) {
+        if (resourceOnly) {
+            if (!isArray(type1) || !isArray(type2)) {
+                String nonArray = isArray(type1) ? type2 : type1;
+                return "java/lang/Cloneable".equals(nonArray) || "java/io/Serializable".equals(nonArray)
+                        ? nonArray : OBJECT;
+            }
+            String component1 = type1.substring(1), component2 = type2.substring(1);
+            if (component1.length() == 1 || component2.length() == 1) return OBJECT;
+            String componentName1 = component1.startsWith("L") ? component1.substring(1, component1.length() - 1) : component1;
+            String componentName2 = component2.startsWith("L") ? component2.substring(1, component2.length() - 1) : component2;
+            String common = getCommonSuperClass(componentName1, componentName2);
+            return "[" + (isArray(common) ? common : "L" + common + ";");
+        }
         try {
             return super.getCommonSuperClass(type1, type2);
         } catch (Throwable ignored) {
@@ -71,6 +110,9 @@ final class SporeFrameClassWriter extends MixinClassWriter {
     }
 
     private String fallbackCommonSuperClass(String type1, String type2) {
+        if (resourceOnly) {
+            throw new IllegalStateException("Cannot resolve frame hierarchy without loading target classes: " + type1 + ", " + type2);
+        }
         try {
             return super.getCommonSuperClass(type1, type2);
         } catch (Throwable ignored) {
@@ -146,7 +188,7 @@ final class SporeFrameClassWriter extends MixinClassWriter {
             return loaded;
         }
         String stable = stripHiddenSuffix(normalized);
-        if (!stable.equals(normalized)) {
+        if (!resourceOnly && !stable.equals(normalized)) {
             loaded = readClassInfo(stable);
             if (loaded != null) {
                 classInfoCache.put(normalized, loaded);
@@ -166,6 +208,10 @@ final class SporeFrameClassWriter extends MixinClassWriter {
         try {
             if (loader != null) {
                 input = loader.getResourceAsStream(resource);
+            }
+            if (resourceOnly && input == null) {
+                if (loader == null) input = ClassLoader.getSystemResourceAsStream(resource);
+                if (input == null) return null;
             }
             if (input == null) {
                 input = Thread.currentThread().getContextClassLoader() == null

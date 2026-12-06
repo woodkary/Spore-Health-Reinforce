@@ -107,6 +107,7 @@ public class Spore {
     public void commonSetup(FMLCommonSetupEvent event) {
         SporePacketHandler.registerPackets();
         SporeLivingEntityHealthTransformerBootstrap.INSTANCE.installAndRetransform();
+        com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageRetransformUtil.INSTANCE.installAndStart();
         event.enqueueWork(Sfluids::postInit);
     }
     public void loadComplete(FMLLoadCompleteEvent event) {

@@ -109,6 +109,32 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
     }
 
     @Override
+    public boolean hasExactClassReferences() {
+        return nativeBackend;
+    }
+
+    @Override
+    public Class<?> currentRetransformClass(ClassLoader loader, String internalName) {
+        RetransformRequest request = activeRequest.get();
+        return request == null ? null : request.findTarget(loader, internalName);
+    }
+
+    @Override
+    public boolean canRepairHiddenClassSelfReferences() {
+        if (!nativeBackend) return false;
+        try { return hiddenClassRepairVersion0() == 1; }
+        catch (LinkageError unavailable) { return false; }
+    }
+
+    @Override
+    public IJVNTIPointer retransformHiddenClass(Class<?> target, long klass, long[] layout) {
+        if (target == null || layout == null || layout.length != 14) {
+            throw new IllegalArgumentException("A verified single hidden-class repair plan is required");
+        }
+        return submitClasses(new Class<?>[]{target}, klass, layout.clone());
+    }
+
+    @Override
     public boolean isModifiableClass(Class<?> clazz) {
         return nativeBackend && clazz != null && isModifiableClassNative(clazz);
     }
@@ -129,6 +155,10 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
 
     @Override
     public IJVNTIPointer retransformClasses(Class<?>[] classes) {
+        return submitClasses(classes, 0L, null);
+    }
+
+    private IJVNTIPointer submitClasses(Class<?>[] classes, long hiddenKlass, long[] hiddenLayout) {
         if (classes == null || classes.length == 0) {
             throw new IllegalArgumentException("RetransformClasses requires a target class");
         }
@@ -148,8 +178,11 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
         RetransformRequest request = new RetransformRequest(targets);
         activeRequest.set(request);
         try {
-            int error = retransformClassesNative(targets);
+            int error = hiddenLayout == null ? retransformClassesNative(targets)
+                    : retransformHiddenClass0(targets[0], hiddenKlass, hiddenLayout);
             if (error != 0) {
+                if (error == -2) throw new UnsupportedOperationException("Hidden constant-pool layout verification failed before submission");
+                if (error == -3) throw new IllegalStateException("Hidden self-reference repair failed after JVMTI submission");
                 throw new IllegalStateException("JVMTI RetransformClasses failed, error=" + error + getNativeErrorSuffix(error));
             }
             if (request.failure != null) {
@@ -164,6 +197,9 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
             }
         }
     }
+
+    private static native int hiddenClassRepairVersion0();
+    private static native int retransformHiddenClass0(Class<?> target, long klass, long[] layout);
 
     @Override
     public IJVNTIPointer allocate(){
@@ -377,13 +413,27 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
         }
 
         private void recordFailure(ClassLoader loader, String className, Throwable cause) {
+            if (findTarget(loader, className) != null) failure = cause;
+        }
+
+        private Class<?> findTarget(ClassLoader loader, String className) {
+            if (className != null) className = className.replace("+0x", "/0x");
+            Class<?> compatible = null;
             for (Class<?> target : targets) {
-                if (target.getClassLoader() == loader
-                        && (className == null || target.getName().replace('.', '/').equals(className))) {
-                    failure = cause;
-                    return;
+                if (target.getClassLoader() != loader) continue;
+                String actualName = target.getName().replace('.', '/');
+                if (actualName.equals(className)) return target;
+                // HotSpot may provide either the live hidden signature or the original
+                // classfile name. Hidden submissions are single-class windows.
+                int suffix = actualName.indexOf("/0x");
+                boolean matches = className == null || (suffix >= 0
+                        && actualName.substring(0, suffix).equals(className));
+                if (matches) {
+                    if (compatible != null) return null; // Never guess between class identities.
+                    compatible = target;
                 }
             }
+            return compatible;
         }
     }
 

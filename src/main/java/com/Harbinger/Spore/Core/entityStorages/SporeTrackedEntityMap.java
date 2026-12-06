@@ -64,6 +64,7 @@ public final class SporeTrackedEntityMap extends ProtectedTrackedEntityMapBase i
     }
 
     public static Int2ObjectMap<ChunkMap.TrackedEntity> newInstance(Map<? extends Integer, ? extends ChunkMap.TrackedEntity> m) {
+        if (m instanceof ISporeEntityStorage && m instanceof Int2ObjectMap<?>) return (Int2ObjectMap<ChunkMap.TrackedEntity>) m;
         mapArg = MethodHandleUtil.INSTANCE.ensureConstructor(
                 mapArg,
                 mapClass,
@@ -81,6 +82,7 @@ public final class SporeTrackedEntityMap extends ProtectedTrackedEntityMapBase i
     }
 
     public static Int2ObjectMap<ChunkMap.TrackedEntity> newInstance(Int2ObjectMap<ChunkMap.TrackedEntity> m) {
+        if (m instanceof ISporeEntityStorage) return m;
         i2oMapArg = MethodHandleUtil.INSTANCE.ensureConstructor(
                 i2oMapArg,
                 mapClass,
@@ -171,6 +173,17 @@ public final class SporeTrackedEntityMap extends ProtectedTrackedEntityMapBase i
         return value instanceof ChunkMap.TrackedEntity trackedEntity
                 && shouldExposeValue(trackedEntity)
                 && super.containsValue(value);
+    }
+
+    @Override public int size() { return int2ObjectEntrySet().size(); }
+    @Override public boolean isEmpty() { return !int2ObjectEntrySet().iterator().hasNext(); }
+    @Override public void forEach(java.util.function.BiConsumer<? super Integer, ? super ChunkMap.TrackedEntity> consumer) {
+        java.util.Objects.requireNonNull(consumer);
+        ObjectIterator<Entry<ChunkMap.TrackedEntity>> iterator = int2ObjectEntrySet().iterator();
+        while (iterator.hasNext()) {
+            Entry<ChunkMap.TrackedEntity> entry = iterator.next();
+            consumer.accept(entry.getIntKey(), entry.getValue());
+        }
     }
 
     @Override
@@ -299,54 +312,49 @@ public final class SporeTrackedEntityMap extends ProtectedTrackedEntityMapBase i
         }
 
         private final ProtectedTrackedEntityMapBase owner;
-        private final ObjectIterator<Entry<ChunkMap.TrackedEntity>> delegate;
-        private Entry<ChunkMap.TrackedEntity> lastReturned;
-        private Entry<ChunkMap.TrackedEntity> nextCandidate;
-        private boolean nextReady;
+        private final java.util.List<Integer> keys = new java.util.ArrayList<>();
+        private int cursor;
+        private Integer last;
 
         private ProtectedEntryIterator(ProtectedTrackedEntityMapBase owner, ObjectIterator<Entry<ChunkMap.TrackedEntity>> delegate) {
             this.owner = owner;
-            this.delegate = delegate;
+            while (delegate.hasNext()) keys.add(delegate.next().getIntKey());
         }
-
-        @Override
-        public boolean hasNext() {
-            if (nextReady) {
-                return true;
-            }
-            while (delegate.hasNext()) {
-                Entry<ChunkMap.TrackedEntity> entry = delegate.next();
-                if (!SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(entry.getIntKey())
-                        && owner.shouldExposeValue(entry.getValue())) {
-                    nextCandidate = entry;
-                    nextReady = true;
-                    return true;
-                }
-            }
+        private boolean visible(int key) {
+            return owner.rawContains(key) && !SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(key)
+                    && owner.shouldExposeValue(owner.rawValue(key));
+        }
+        @Override public boolean hasNext() {
+            for (int i = cursor; i < keys.size(); ++i) if (visible(keys.get(i))) return true;
             return false;
         }
-
-        @Override
-        public Entry<ChunkMap.TrackedEntity> next() {
-            if (!hasNext()) {
-                throw new NoSuchElementException();
+        @Override public Entry<ChunkMap.TrackedEntity> next() {
+            while (cursor < keys.size()) {
+                int key = keys.get(cursor++);
+                if (visible(key)) { last = key; return new StorageEntry(owner, key); }
             }
-            lastReturned = nextCandidate;
-            nextCandidate = null;
-            nextReady = false;
-            return lastReturned;
+            throw new NoSuchElementException();
         }
-
-        @Override
-        public void remove() {
-            if (lastReturned == null) {
-                throw new IllegalStateException();
-            }
-            delegate.remove();
-            lastReturned = null;
+        @Override public void remove() {
+            if (last == null) throw new IllegalStateException();
+            owner.rawRemove(last.intValue());
+            last = null;
         }
     }
 
+    public static final class StorageEntry implements Entry<ChunkMap.TrackedEntity> {
+        private final ProtectedTrackedEntityMapBase owner;
+        private final int key;
+        StorageEntry(ProtectedTrackedEntityMapBase owner, int key) { this.owner = owner; this.key = key; }
+        @Override public int getIntKey() { return key; }
+        @Override public ChunkMap.TrackedEntity getValue() { return owner.get(key); }
+        @Override public ChunkMap.TrackedEntity setValue(ChunkMap.TrackedEntity value) { return owner.put(key, value); }
+        @Override public boolean equals(Object other) {
+            return other instanceof Map.Entry<?, ?> entry && java.util.Objects.equals(entry.getKey(), key)
+                    && java.util.Objects.equals(entry.getValue(), getValue());
+        }
+        @Override public int hashCode() { return Integer.hashCode(key) ^ java.util.Objects.hashCode(getValue()); }
+    }
     private static final class ProtectedValuesView extends AbstractObjectCollection<ChunkMap.TrackedEntity> {
         private final ProtectedTrackedEntityMapBase owner;
 

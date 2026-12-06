@@ -1,7 +1,18 @@
 #include "com_Harbinger_Spore_Core_agents_transformers_SporeClassFileTransformer0.h"
+#include "com_Harbinger_Spore_Core_agents_JVMTIPointerUtil.h"
 #include <jvmti.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
+
+#if defined(_MSC_VER)
+#include <intrin.h>
+#define SPORE_RELEASE_PTR(address, value) _InterlockedExchange64((volatile __int64 *)(address), (__int64)(value))
+#define SPORE_RELEASE_BYTE(address, value) _InterlockedExchange8((volatile char *)(address), (char)(value))
+#else
+#define SPORE_RELEASE_PTR(address, value) __atomic_store_n((uintptr_t *)(address), (uintptr_t)(value), __ATOMIC_RELEASE)
+#define SPORE_RELEASE_BYTE(address, value) __atomic_store_n((unsigned char *)(address), (unsigned char)(value), __ATOMIC_RELEASE)
+#endif
 
 static jvmtiEnv *g_jvmti = 0;
 static jobject g_transformer_owner = 0;
@@ -510,6 +521,113 @@ JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_ret
     }
     free(targets);
     return error;
+}
+
+/*
+ * HotSpot's redefine constant-pool merge deliberately turns every resolved
+ * Class entry into an unresolved entry. A hidden class's own name cannot be
+ * looked up through SystemDictionary. Repeat ConstantPool::klass_at_put for
+ * that exact Symbol/Klass identity before returning to Java.
+ *
+ * Offsets and sizeof(ConstantPool) come from this VM's exported VMStructs and
+ * VMTypes tables, prepared outside the coordinator's flag window. No pointer
+ * to a Java heap object is retained here; target is a live JNI local reference.
+ *
+ * This is not a VM safepoint. Other Java threads can resume between JVMTI's
+ * safepoint and this repair. Keeping the repair in this native frame avoids
+ * class loading, allocations and Java callbacks in that interval, but cannot
+ * remove that concurrency limitation.
+ */
+static uintptr_t spore_pointer_at(uintptr_t base, jlong offset)
+{
+    return *(volatile uintptr_t *)(base + (uintptr_t)offset);
+}
+
+static int spore_valid_pointer(uintptr_t value)
+{
+    return value >= 65536 && (value & 7) == 0;
+}
+
+static int spore_hidden_self_entries(uintptr_t klass, const jlong *layout, int repair)
+{
+    uintptr_t cp = spore_pointer_at(klass, layout[3]);
+    uintptr_t name = spore_pointer_at(klass, layout[2]);
+    uintptr_t tags, resolved, base;
+    int length, resolved_length, count = 0, i;
+    if (!spore_valid_pointer(cp) || !spore_valid_pointer(name)) return 0;
+    if (spore_pointer_at(cp, layout[7]) != klass) return 0;
+    length = *(int *)(cp + (uintptr_t)layout[6]);
+    tags = spore_pointer_at(cp, layout[4]);
+    resolved = spore_pointer_at(cp, layout[5]);
+    if (length < 2 || length > 65535 || !spore_valid_pointer(tags) || !spore_valid_pointer(resolved)) return 0;
+    if (*(int *)(tags + (uintptr_t)layout[10]) != length) return 0;
+    resolved_length = *(int *)(resolved + (uintptr_t)layout[10]);
+    if (resolved_length < 1 || resolved_length > length) return 0;
+    if (*(unsigned short *)(name + (uintptr_t)layout[12]) == 0) return 0;
+    base = cp + (uintptr_t)layout[8];
+    for (i = 1; i < length; ++i)
+    {
+        unsigned char *tag_address = (unsigned char *)(tags + (uintptr_t)layout[9] + (uintptr_t)i);
+        unsigned char tag = *(volatile unsigned char *)tag_address;
+        unsigned int slot, name_index, resolved_index;
+        uintptr_t symbol, *resolved_address, current;
+        if (tag != 7 && tag != 100 && tag != 103) continue;
+        slot = *(unsigned int *)(base + (uintptr_t)i * sizeof(uintptr_t));
+        name_index = slot >> 16;
+        resolved_index = slot & 0xffff;
+        if (name_index < 1 || name_index >= (unsigned int)length || resolved_index >= (unsigned int)resolved_length) return 0;
+        if (*(unsigned char *)(tags + (uintptr_t)layout[9] + name_index) != 1) return 0;
+        symbol = *(uintptr_t *)(base + name_index * sizeof(uintptr_t));
+        if (symbol != name) continue;
+        resolved_address = (uintptr_t *)(resolved + (uintptr_t)layout[11] + resolved_index * sizeof(uintptr_t));
+        current = *(volatile uintptr_t *)resolved_address;
+        if (current != 0 && current != klass) return 0;
+        if (!repair && (tag != 7 || current != klass)) return 0;
+        if (repair)
+        {
+            /* Match HotSpot's required ordering: publish Klass before Class tag. */
+            SPORE_RELEASE_PTR(resolved_address, klass);
+            SPORE_RELEASE_BYTE(tag_address, 7);
+            if (*(volatile uintptr_t *)resolved_address != klass || *(volatile unsigned char *)tag_address != 7) return 0;
+        }
+        ++count;
+    }
+    return count;
+}
+
+JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_hiddenClassRepairVersion0
+  (JNIEnv *env, jclass owner)
+{
+    (void)env;
+    (void)owner;
+    return sizeof(uintptr_t) == 8 ? 1 : 0;
+}
+
+JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_retransformHiddenClass0
+  (JNIEnv *env, jclass owner, jclass target, jlong klass_address, jlongArray metadata)
+{
+    jvmtiEnv *jvmti = get_jvmti(env);
+    jlong layout[14];
+    uintptr_t klass = (uintptr_t)klass_address;
+    jvmtiError error;
+    int i, before, after;
+    (void)owner;
+    if (env == 0 || jvmti == 0 || target == 0 || metadata == 0 || sizeof(uintptr_t) != 8) return -2;
+    if ((*env)->GetArrayLength(env, metadata) != 14 || !spore_valid_pointer(klass)) return -2;
+    (*env)->GetLongArrayRegion(env, metadata, 0, 14, layout);
+    if ((*env)->ExceptionCheck(env)) return -2;
+    for (i = 0; i < 14; ++i) if (layout[i] < 0 || layout[i] > 8192) return -2;
+    if (layout[0] != 16 || layout[1] != 164 || layout[8] < 48 || (layout[8] & 7) != 0
+            || layout[9] != 4 || layout[10] != 0 || layout[11] != 8) return -2;
+    if ((*(unsigned int *)(klass + (uintptr_t)layout[1]) & 0x04100000) != 0) return -2;
+    before = spore_hidden_self_entries(klass, layout, 0);
+    if (before < 1) return -2;
+    error = (*jvmti)->RetransformClasses(jvmti, 1, &target);
+    if (error != JVMTI_ERROR_NONE) return error;
+    /* No JNI call or Java transition between successful submission and repair. */
+    after = spore_hidden_self_entries(klass, layout, 1);
+    if (after < before || spore_hidden_self_entries(klass, layout, 0) != after) return -3;
+    return JVMTI_ERROR_NONE;
 }
 
 JNIEXPORT jstring JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_getJvmtiErrorName0

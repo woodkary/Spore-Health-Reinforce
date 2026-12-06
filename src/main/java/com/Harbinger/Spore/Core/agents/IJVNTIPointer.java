@@ -12,6 +12,18 @@ public interface IJVNTIPointer {
 
     /** Returns a complete snapshot of live class identities, or throws if enumeration failed. */
     Class<?>[] getAllLoadedClasses();
+    /** JNA cannot safely retain the JNI class references used by these operations. */
+    default boolean hasExactClassReferences() { return false; }
+
+    /** Identity metadata for a synchronous submission, without loading the target in a callback. */
+    default Class<?> currentRetransformClass(ClassLoader loader, String internalName) { return null; }
+    /** Native post-submission repair of HotSpot's hidden self constant-pool entry. */
+    default boolean canRepairHiddenClassSelfReferences() { return false; }
+
+    /** Called only inside the shared coordinator's verified, single-class window. */
+    default IJVNTIPointer retransformHiddenClass(Class<?> target, long klass, long[] layout) {
+        throw new UnsupportedOperationException("Native hidden self-reference repair is unavailable");
+    }
     boolean isModifiableClass(Class<?> clazz);
     boolean isRetransformClassesSupported();
     boolean isTransformerHookInstalled();

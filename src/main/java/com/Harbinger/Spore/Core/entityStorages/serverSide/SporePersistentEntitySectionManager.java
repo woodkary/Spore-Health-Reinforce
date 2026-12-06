@@ -97,9 +97,7 @@ public final class SporePersistentEntitySectionManager<T extends EntityAccess> e
         return super.addEntityWithoutEvent(entity, p_157540_);
     }
     public LevelEntityGetter<T> getEntityGetter() {
-        if(this.entityGetter.getClass()!=SporeEntityGetter.entityGetterClass){
-            this.entityGetter=SporeEntityGetter.newInstance(this.entityGetter,this.visibleEntityStorage,this.sectionStorage);
-        }
+        com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks.INSTANCE.normalizePersistentManager(this);
         return this.entityGetter;
     }
 }

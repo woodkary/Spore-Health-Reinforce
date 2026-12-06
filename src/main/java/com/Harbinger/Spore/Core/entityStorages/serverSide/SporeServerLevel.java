@@ -84,9 +84,7 @@ public final class SporeServerLevel extends ServerLevel {
         super.getEntities(p_261842_, judge.and(ServerLevelEntityJudge.INSTANCE), p_261703_, p_261907_);
     }
     public @NotNull LevelEntityGetter<Entity> getEntities() {
-        if(this.entityManager.entityGetter.getClass()!= SporeEntityGetter.entityGetterClass){
-            this.entityManager.entityGetter= SporeEntityGetter.newInstance(this.entityManager.entityGetter,this.entityManager.visibleEntityStorage,this.entityManager.sectionStorage);
-        }
+        com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks.INSTANCE.normalizePersistentManager(this.entityManager);
         return this.entityManager.getEntityGetter();
     }
     @Override
