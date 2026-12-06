@@ -160,32 +160,38 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
 
     @Override
     public <U extends T> void get(EntityTypeTest<T, U> entityTypeTest, AbortableIterationConsumer<U> abortableIterationConsumer) {
+        AbortableIterationConsumer<U> consumer = EntityStorageHooks.INSTANCE.filterAbortableConsumer(abortableIterationConsumer);
         try {
-            owner.get(entityTypeTest, EntityStorageHooks.INSTANCE.filterAbortableConsumer(abortableIterationConsumer));
+            owner.get(entityTypeTest, consumer);
+            return;
         }catch (Throwable t){
             LogUtil.errorf("failed to get AbortableIterationConsumer in SporeEntityGetter, %s", t.getMessage());
         }
-        super.get(entityTypeTest, abortableIterationConsumer);
+        super.get(entityTypeTest, consumer);
     }
 
     @Override
     public void get(AABB aabb, Consumer<T> consumer) {
+        Consumer<T> tConsumer = EntityStorageHooks.INSTANCE.filterConsumer(consumer);
         try {
-            owner.get(aabb, EntityStorageHooks.INSTANCE.filterConsumer(consumer));
+            owner.get(aabb, tConsumer);
+            return;
         }catch (Throwable t){
             LogUtil.errorf("failed to get AABB in SporeEntityGetter, %s", t.getMessage());
         }
-        super.get(aabb, consumer);
+        super.get(aabb, tConsumer);
     }
 
     @Override
     public <U extends T> void get(EntityTypeTest<T, U> entityTypeTest, AABB aabb, AbortableIterationConsumer<U> abortableIterationConsumer) {
+        AbortableIterationConsumer<U> consumer = EntityStorageHooks.INSTANCE.filterAbortableConsumer(abortableIterationConsumer);
         try {
-            owner.get(entityTypeTest, aabb, EntityStorageHooks.INSTANCE.filterAbortableConsumer(abortableIterationConsumer));
+            owner.get(entityTypeTest, aabb, consumer);
+            return;
         }catch (Throwable t){
             LogUtil.errorf("failed to get AABB in SporeEntityGetter, %s", t.getMessage());
         }
-        super.get(entityTypeTest, abortableIterationConsumer);
+        super.get(entityTypeTest, aabb, consumer);
     }
 
     private static final class FilteredIterable<E extends EntityAccess> implements Iterable<E> {
