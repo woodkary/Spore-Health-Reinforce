@@ -1,12 +1,24 @@
 package com.Harbinger.Spore.Core.utils.transformation;
 
 import com.Harbinger.Spore.Core.agents.transformers.InstrumentationImplTransformUtil;
+import com.Harbinger.Spore.Core.utils.SporeClassFilter;
+import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookResolver;
+import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookSpec;
+import com.Harbinger.Spore.Core.utils.transformation.plugins.SuperNameCache;
 
 import java.util.Optional;
 import java.util.function.*;
 
 public final class SporeWindowProvider implements ISporeWP {
     static{
+        init();
+    }
+    private static void init(){
+        SporeClassFilter.class.getName();
+        SuperNameCache.class.getName();
+        LifeCycleCallSiteHookResolver.class.getName();
+        LifeCycleCallSiteHookSpec.class.getName();
+        SporeClassFilter.class.getName();
         InstrumentationImplTransformUtil.INSTANCE.inspectInstrumentationImpl();
     }
     @Override
