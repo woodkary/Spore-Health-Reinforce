@@ -95,21 +95,21 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
 
     @Override
     public void sporeRebind(EntityLookup<T> lookup, EntitySectionStorage<T> sections) {
-        EntityStorageFields fields = new EntityStorageFields();
-        fields.write(LevelEntityGetterAdapter.class, this, lookup, "visibleEntities", "f_156940_");
-        fields.write(LevelEntityGetterAdapter.class, this, sections, "sectionStorage", "f_156941_");
         try {
+            EntityStorageFields fields = new EntityStorageFields();
+            fields.write(LevelEntityGetterAdapter.class, this, lookup, "visibleEntities", "f_156940_");
+            fields.write(LevelEntityGetterAdapter.class, this, sections, "sectionStorage", "f_156941_");
             if (owner instanceof ISporeEntityGetter<?> wrapper) {
                 ((ISporeEntityGetter<T>) wrapper).sporeRebind(lookup, sections);
             } else if (owner instanceof LevelEntityGetterAdapter<?>) {
                 fields.write(LevelEntityGetterAdapter.class, owner, lookup, "visibleEntities", "f_156940_");
                 fields.write(LevelEntityGetterAdapter.class, owner, sections, "sectionStorage", "f_156941_");
             }
+            currentLookup = lookup;
+            currentSections = sections;
         }catch (Throwable t){
             LogUtil.errorf("failed to rebind SporeEntityGetter, %s", t.getMessage());
         }
-        currentLookup = lookup;
-        currentSections = sections;
     }
 
     @Override
