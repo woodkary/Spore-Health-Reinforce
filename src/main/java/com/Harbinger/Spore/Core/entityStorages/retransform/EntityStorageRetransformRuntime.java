@@ -11,7 +11,6 @@ import com.Harbinger.Spore.Core.utils.threads.SporeThread;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
-import java.lang.ref.WeakReference;
 import java.util.*;
 
 /** Hidden aggregate transformer and explicit, restartable service. No static runtime state. */
@@ -23,7 +22,6 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
     private final StorageCaptureSlot serverCapture = new StorageCaptureSlot();
     private final StorageCaptureSlot clientCapture = new StorageCaptureSlot();
     private final Map<Class<?>, StorageClassStatus> states = new WeakHashMap<>();
-    private final Map<Class<?>, Boolean> observed = new WeakHashMap<>();
     private final Map<ClassLoader, Map<String, String>> unresolvedFailures = new WeakHashMap<>();
     private final ThreadLocal<StorageTransformAttempt> activeAttempt = new ThreadLocal<>();
     private final Object wakeup = new Object();
@@ -33,9 +31,7 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
     private volatile boolean clientWorldActive;
     private volatile Thread worker;
     private int workerStarts;
-    private WeakReference<Class<?>> externalSweepCursor = new WeakReference<>(null);
-    private int externalScanRemaining;
-    private long nextLoadedSweep, lastErrorLog;
+    private long lastErrorLog;
 
     public EntityStorageRetransformRuntime() { this(new EntityStorageRuntimeEnvironment()); }
     public EntityStorageRetransformRuntime(IEntityStorageRuntimeEnvironment environment) {
@@ -147,37 +143,20 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
             if (group >= 0) groups.get(group).add(type);
         }
         for (List<Class<?>> group : groups) submitByLoader(group);
-        sweepExternalPage(snapshot);
+        sweepInitialExternalPage(snapshot);
     }
 
-    private void sweepExternalPage(Class<?>[] snapshot) {
-        if (snapshot.length == 0) {
-            externalScanRemaining = 0;
-            externalSweepCursor.clear();
-            nextLoadedSweep = System.nanoTime() + 5_000_000_000L;
-            return;
-        }
-        if (externalScanRemaining <= 0) externalScanRemaining = snapshot.length;
-        Class<?> cursor = externalSweepCursor.get();
-        int start = 0;
-        if (cursor != null) for (int index = 0; index < snapshot.length; index++) if (snapshot[index] == cursor) {
-            start = (index + 1) % snapshot.length;
-            break;
-        }
+    private void sweepInitialExternalPage(Class<?>[] snapshot) {
+        // Preserve the installation's single page; there is no runtime continuation.
         List<Class<?>> callers = new ArrayList<>(32);
         Set<Class<?>> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        int inspected = 0;
-        int remaining = Math.min(externalScanRemaining, snapshot.length);
-        while (inspected < remaining && callers.size() < 32) {
-            Class<?> type = snapshot[(start + inspected++) % snapshot.length];
-            externalSweepCursor = new WeakReference<>(type);
+        for (Class<?> type : snapshot) {
+            if (callers.size() >= 32) break;
             if (targets.eligible(type) && seen.add(type) && due(type) && targets.group(type) < 0) callers.add(type);
         }
-        externalScanRemaining -= inspected;
         // A class resource may predate ModLauncher/agent edits, or not exist for a generated
         // ordinary class. Only a completed callback plus native submission can establish no-match.
         submitByLoader(callers);
-        nextLoadedSweep = System.nanoTime() + (externalScanRemaining > 0 ? 200_000_000L : 5_000_000_000L);
     }
 
     private void recordResidentFailure(ClassLoader loader, String name, Class<?> actual, Throwable failure) {
@@ -238,7 +217,8 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
         Map<ClassLoader, List<Class<?>>> loaders = new IdentityHashMap<>();
         Set<Class<?>> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Class<?> type : candidates) {
-            if (!targets.eligible(type) || !seen.add(type) || !due(type)) continue;
+            // Initial callers are filtered by eligible(); runtime callers by the instance chain.
+            if (type == null || !seen.add(type) || !due(type)) continue;
             if (type.isHidden() || type.getName().contains("/0x")) submitBisected(List.of(type));
             else {
                 List<Class<?>> batch = loaders.get(type.getClassLoader());
@@ -296,9 +276,8 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
         return state == null || !state.complete() && System.nanoTime() >= state.retryAfterNanos();
     }
     @Override public void observe(Object storage) {
-        if (storage == null || !installed) return;
-        Class<?> type = storage instanceof Class<?> clazz ? clazz : storage.getClass();
-        synchronized (observed) { if (observed.size() < 4096) observed.put(type, Boolean.TRUE); }
+        // Hook observations (including Class objects) do not establish an instance path.
+        // Owner-thread captures independently rediscover every eligible runtime candidate.
     }
 
     @Override public void capture(Object root, boolean client, long generation) {
@@ -309,7 +288,7 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
             if (current != root) return;
             EntityStorageSnapshotCollector collector = client ? clientCollector : serverCollector;
             if (client) clientWorldActive = collector.hasClientWorld(root);
-            for (Class<?> type : collector.capture(root, client)) observe(type);
+            slot.publish(root, generation, collector.capture(root, client));
         } catch (Throwable failure) { logFailure("Game-thread entity-storage snapshot failed", failure); }
         finally { slot.complete(generation); }
     }
@@ -320,7 +299,6 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
         long generation = slot.request(root);
         if (root == null) {
             if (client) clientWorldActive = false;
-            (client ? clientCollector : serverCollector).clear();
             return false;
         }
         if (generation >= 0) {
@@ -331,16 +309,9 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
     }
 
     private void drainClasses() {
-        List<Class<?>> classes;
-        synchronized (observed) { classes = new ArrayList<>(observed.keySet()); observed.clear(); }
-        List<Class<?>> candidates = new ArrayList<>();
-        for (Class<?> type : classes) candidates.addAll(targets.externalHierarchy(type));
-        synchronized (states) {
-            for (Map.Entry<Class<?>, StorageClassStatus> entry : states.entrySet()) {
-                if (candidates.size() >= 4096) break;
-                if (!entry.getValue().complete() && System.nanoTime() >= entry.getValue().retryAfterNanos()) candidates.add(entry.getKey());
-            }
-        }
+        List<Class<?>> candidates = serverCapture.drain();
+        candidates.addAll(clientCapture.drain());
+        resolveResidentFailures(candidates.toArray(new Class<?>[0]));
         submitByLoader(candidates);
     }
 
@@ -354,7 +325,6 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
                     if (environment.physicalClient()) active |= requestCapture(true) && clientWorldActive;
                     // Never wait on the game thread while coordinating retransformation.
                     drainClasses();
-                    if (System.nanoTime() >= nextLoadedSweep) sweepLoadedClasses();
                     delay = active ? 200 : 1000;
                 } catch (Throwable failure) {
                     logFailure("Entity-storage worker round failed", failure);
@@ -375,9 +345,6 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
         running = false;
         serverCapture.clear();
         clientCapture.clear();
-        serverCollector.clear();
-        clientCollector.clear();
-        synchronized (observed) { observed.clear(); }
         synchronized (wakeup) { wakeup.notifyAll(); }
     }
     @Override public boolean isRunning() { return running; }
