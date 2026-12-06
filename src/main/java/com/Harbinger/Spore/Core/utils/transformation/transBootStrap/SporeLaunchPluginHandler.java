@@ -32,13 +32,14 @@ public final class SporeLaunchPluginHandler extends LaunchPluginHandler {
             return;
         }
         this.plugins1=new SporePluginHashMap(
-                protectedPluginsMap,
+                plugins,
                 SporeTransformationBootStrap.INSTANCE,
                 protectedPluginsMap);
         ClassUtil.setFieldValue(LaunchPluginHandler.class,"plugins",this,plugins1);
     }
     @Override
     public Optional<ILaunchPluginService> get(String name) {
+        ClassUtil.setFieldValue(LaunchPluginHandler.class,"plugins",this,plugins1);
         Set<String> keys=protectedPluginsMap.keySet();
         if(keys.contains(name)){
             return Optional.of(protectedPluginsMap.get(name));
@@ -47,6 +48,7 @@ public final class SporeLaunchPluginHandler extends LaunchPluginHandler {
     }
     @Override
     public EnumMap<ILaunchPluginService.Phase, List<ILaunchPluginService>> computeLaunchPluginTransformerSet(Type className, boolean isEmpty, String reason, TransformerAuditTrail auditTrail) {
+        ClassUtil.setFieldValue(LaunchPluginHandler.class,"plugins",this,plugins1);
         Set<ILaunchPluginService> uniqueValues = new HashSet<>();
         EnumMap<ILaunchPluginService.Phase, List<ILaunchPluginService>> phaseObjectEnumMap = new EnumMap<>(ILaunchPluginService.Phase.class);
         phaseObjectEnumMap.put(ILaunchPluginService.Phase.BEFORE,new ArrayList<>(protectedPluginsMap.values()));
