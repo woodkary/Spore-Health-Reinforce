@@ -28,7 +28,7 @@ public final class SporeLaunchPluginHandler extends LaunchPluginHandler {
         Object pluginsObj =
                 ClassUtil.getFieldValue(LaunchPluginHandler.class,delegate, "plugins");
         if(!(pluginsObj instanceof Map plugins)){
-            this.plugins1 = Map.of();
+            this.plugins1 = protectedPluginsMap;
             return;
         }
         this.plugins1=new SporePluginHashMap(
