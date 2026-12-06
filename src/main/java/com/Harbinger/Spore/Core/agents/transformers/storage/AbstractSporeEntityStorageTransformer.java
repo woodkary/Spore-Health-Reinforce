@@ -1,0 +1,843 @@
+package com.Harbinger.Spore.Core.agents.transformers.storage;
+
+import com.Harbinger.Spore.Core.agents.transformers.SporeFrameClassWriter;
+import com.Harbinger.Spore.Core.utils.SporeClassFilter;
+import org.objectweb.asm.*;
+import org.objectweb.asm.tree.*;
+import org.objectweb.asm.tree.analysis.*;
+
+import java.util.*;
+
+/**
+ * Method-body-only patches shared by the independently hidden role transformers.
+ * Nothing here installs a service, visits game objects, loads a target, or requests retransformation.
+ * A failed patch propagates to the aggregate's attempt record; it can never become a no-match success.
+ */
+public abstract class AbstractSporeEntityStorageTransformer implements ISporeEntityStorageTransformer, Opcodes {
+    private final StorageRole role;
+    private final String hooks = "com/Harbinger/Spore/Core/entityStorages/retransform/IEntityStorageHooks";
+    private final String entry = "com/Harbinger/Spore/Core/entityStorages/retransform/EntityStorageHooks";
+    private final String entity = "Lnet/minecraft/world/entity/Entity;";
+    private final String access = "Lnet/minecraft/world/level/entity/EntityAccess;";
+    private final String typeTest = "Lnet/minecraft/world/level/entity/EntityTypeTest;";
+    private final String aabb = "Lnet/minecraft/world/phys/AABB;";
+    private final String abortable = "Lnet/minecraft/util/AbortableIterationConsumer;";
+    private final String continuation = "Lnet/minecraft/util/AbortableIterationConsumer$Continuation;";
+    private final String getter = "Lnet/minecraft/world/level/entity/LevelEntityGetter;";
+    private final String section = "Lnet/minecraft/world/level/entity/EntitySection;";
+    private final String consumer = "Ljava/util/function/Consumer;";
+    private final String predicate = "Ljava/util/function/Predicate;";
+    private final String list = "Ljava/util/List;";
+    private final String stream = "Ljava/util/stream/Stream;";
+    private final String iterable = "Ljava/lang/Iterable;";
+
+    protected AbstractSporeEntityStorageTransformer(StorageRole role) { this.role = Objects.requireNonNull(role); }
+
+    @Override public final String targetInternalName() { return role.target(); }
+    @Override public final String responsibility() { return role.name(); }
+    @Override public final byte[] transformClassByte(ClassLoader loader, String className, byte[] bytes) {
+        return transform(loader, className, bytes, null).bytes();
+    }
+
+    @Override
+    public final StorageTransformResult transform(ClassLoader loader, String className, byte[] bytes, Class<?> actualClass) {
+        if (bytes == null || bytes.length == 0 || excluded(className)) return new StorageTransformResult(null, 0, 0);
+        ClassNode owner = new ClassNode();
+        ClassReader reader = new ClassReader(bytes);
+        reader.accept(owner, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        if (excluded(owner.name)) return new StorageTransformResult(null, 0, 0);
+        StorageHierarchy hierarchy = new StorageHierarchy(loader, owner, actualClass);
+        if (role != StorageRole.EXTERNAL_GETTER && !hierarchy.inherits(owner.name, role.target())) {
+            return new StorageTransformResult(null, 0, 0);
+        }
+        owner = new ClassNode();
+        reader.accept(owner, ClassReader.EXPAND_FRAMES);
+        StorageQueryPlan queryPlan = queryPlan(owner);
+        int patched = 0, confirmed = 0;
+        for (int index = 0; index < owner.methods.size(); index++) {
+            MethodNode original = owner.methods.get(index);
+            if ((original.access & (ACC_ABSTRACT | ACC_NATIVE)) != 0) continue;
+            String marker = "SPORE_ENTITY_STORAGE_" + role.name() + "_V2:" + original.name + original.desc;
+            if (role != StorageRole.EXTERNAL_GETTER && containsMarker(original, marker)) {
+                confirmed++;
+                continue;
+            }
+            MethodNode candidate = cloneMethod(original);
+            boolean changed;
+            try {
+                if (role == StorageRole.EXTERNAL_GETTER) {
+                    int[] counts = patchExternalCalls(candidate, hierarchy);
+                    changed = counts[0] > 0;
+                    confirmed += counts[1];
+                } else {
+                    changed = patch(owner, candidate, hierarchy, queryPlan);
+                }
+            } catch (Throwable failure) {
+                throw new IllegalStateException("Entity storage " + role + " patch failed: " + owner.name
+                        + "." + original.name + original.desc, failure);
+            }
+            if (!changed) continue;
+            if (role != StorageRole.EXTERNAL_GETTER) candidate.instructions.insert(marker(marker));
+            // Do not expose a partly edited MethodNode to subsequent roles or a retry.
+            owner.methods.set(index, candidate);
+            patched++;
+        }
+        if (patched == 0) return new StorageTransformResult(null, 0, confirmed);
+        ClassWriter writer = new SporeFrameClassWriter(loader, owner,
+                ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS, actualClass);
+        owner.accept(writer);
+        return new StorageTransformResult(writer.toByteArray(), patched, confirmed);
+    }
+
+    private boolean excluded(String name) {
+        if (name == null) return false;
+        String internal = name.replace('.', '/');
+        return SporeClassFilter.isOwnInternalName(internal) || internal.startsWith("[")
+                || internal.startsWith("java/") || internal.startsWith("javax/") || internal.startsWith("jdk/")
+                || internal.startsWith("sun/") || internal.startsWith("com/sun/");
+    }
+
+    private MethodNode cloneMethod(MethodNode method) {
+        MethodNode copy = new MethodNode(ASM9, method.access, method.name, method.desc, method.signature,
+                method.exceptions.toArray(String[]::new));
+        method.accept(copy);
+        int locals = (method.access & ACC_STATIC) == 0 ? 1 : 0;
+        for (Type argument : Type.getArgumentTypes(method.desc)) locals += argument.getSize();
+        copy.maxLocals = Math.max(copy.maxLocals, locals);
+        return copy;
+    }
+
+    private boolean patch(ClassNode owner, MethodNode method, StorageHierarchy hierarchy, StorageQueryPlan queryPlan) throws AnalyzerException {
+        boolean queryHost = queryPlan != null && queryPlan.isHost(method);
+        if ((method.access & ACC_STATIC) != 0 && !queryHost) return false;
+        return switch (role) {
+            case MULTI_MAP -> patchMultiMap(method);
+            case SECTION -> patchSection(method);
+            case SECTION_STORAGE -> patchSectionStorage(method, hierarchy);
+            case LOOKUP -> patchLookup(method, hierarchy);
+            case GETTER -> patchGetter(method, hierarchy);
+            case TICK_LIST -> patchTickList(method);
+            case PERSISTENT_MANAGER -> patchPersistent(method);
+            case TRANSIENT_MANAGER -> patchTransient(method);
+            case CHUNK_MAP -> patchChunkMap(method, hierarchy);
+            case TRACKED_ENTITY -> patchTracked(method);
+            case LEVEL -> patchLevel(owner, method, hierarchy, queryHost, queryPlan);
+            case SERVER_LEVEL -> patchServerLevel(owner, method, hierarchy, queryHost, queryPlan);
+            case CLIENT_LEVEL -> patchClientLevel(method, hierarchy);
+            case SELECTOR -> patchSelector(method);
+            case SERVER -> matches(method, "(Ljava/util/function/BooleanSupplier;)V", "tickServer", "m_5705_")
+                    && tickScope(method, false);
+            case CLIENT -> matches(method, "()V", "tick", "m_91398_") && tickScope(method, true);
+            case EXTERNAL_GETTER -> false;
+        };
+    }
+
+    private boolean patchMultiMap(MethodNode method) {
+        if (matches(method, "(Ljava/lang/Object;)Z", "add", "contains")) {
+            InsnList prefix = new InsnList();
+            prefix.add(new VarInsnNode(ALOAD, 0));
+            prefix.add(new VarInsnNode(ALOAD, argumentLocal(method, 0)));
+            prefix.add(hook(method, "shouldRejectMultiMapElement", "(Ljava/lang/Object;Ljava/lang/Object;)Z"));
+            guardResult(prefix, Type.BOOLEAN_TYPE);
+            method.instructions.insert(prefix);
+            return true;
+        }
+        if (matches(method, "(Ljava/lang/Class;)Ljava/util/Collection;", "find", "m_13533_"))
+            return receiverReturns(method, "filterMultiMapCollection", "Ljava/util/Collection;");
+        if (matches(method, "()Ljava/util/List;", "getAllInstances", "m_13532_"))
+            return receiverReturns(method, "filterMultiMapList", list);
+        if (matches(method, "()Ljava/util/Iterator;", "iterator"))
+            return receiverReturns(method, "filterMultiMapIterator", "Ljava/util/Iterator;");
+        if (matches(method, "()I", "size")) return countReturns(method, "multiMapVisibleSize");
+        return false;
+    }
+
+    private boolean patchSection(MethodNode method) {
+        if ("<init>".equals(method.name)) return constructorNormalize(method, "normalizeEntitySectionObject");
+        if (matches(method, "(" + access + ")V", "add", "m_188346_"))
+            return guarded(method, "normalizeEntitySectionObject", 0, "shouldRejectEntityAccess");
+        if (matches(method, "(" + aabb + abortable + ")" + continuation, "getEntities", "m_260830_"))
+            return consumerPrefix(method, "normalizeEntitySectionObject", 1, true);
+        if (matches(method, "(" + typeTest + aabb + abortable + ")" + continuation, "getEntities", "m_188348_"))
+            return consumerPrefix(method, "normalizeEntitySectionObject", 2, true);
+        if (matches(method, "()" + stream, "getEntities", "m_156845_"))
+            return filterReturns(method, "filterStream", "(" + stream + ")" + stream, null);
+        if (matches(method, "()I", "size", "m_156849_")) return countReturns(method, "sectionVisibleSize");
+        return false;
+    }
+
+    private boolean patchSectionStorage(MethodNode method, StorageHierarchy hierarchy) {
+        if ("<init>".equals(method.name)) return constructorNormalize(method, "normalizeSectionStorage");
+        if (matchesCovariant(method, hierarchy, "(J)", StorageRole.SECTION.target(),
+                "createSection", "m_156901_", "getSection", "m_156895_", "getOrCreateSection", "m_156893_")) {
+            Type resultType = Type.getReturnType(method.desc);
+            int result = allocate(method, resultType);
+            for (AbstractInsnNode instruction : method.instructions.toArray()) if (instruction.getOpcode() == ARETURN) {
+                InsnList suffix = new InsnList();
+                suffix.add(new VarInsnNode(ASTORE, result));
+                suffix.add(new VarInsnNode(ALOAD, 0));
+                suffix.add(new VarInsnNode(LLOAD, argumentLocal(method, 0)));
+                suffix.add(new VarInsnNode(ALOAD, result));
+                suffix.add(hook(method, "normalizeSectionResult", "(Ljava/lang/Object;J" + section + ")" + section));
+                suffix.add(new TypeInsnNode(CHECKCAST, resultType.getInternalName()));
+                method.instructions.insertBefore(instruction, suffix);
+            }
+            return true;
+        }
+        if (matches(method, "(J)" + stream, "getExistingSectionsInChunk", "m_156888_"))
+            return filterReturns(method, "protectSectionStream", "(" + stream + ")" + stream, null);
+        if (matches(method, "(" + aabb + abortable + ")V", "getEntities", "m_261111_"))
+            return consumerPrefix(method, "normalizeSectionStorage", 1, true);
+        if (matches(method, "(" + typeTest + aabb + abortable + ")V", "getEntities", "m_261191_"))
+            return consumerPrefix(method, "normalizeSectionStorage", 2, true);
+        if (matches(method, "(" + aabb + abortable + ")V", "forEachAccessibleNonEmptySection", "m_188362_"))
+            return normalizePrefix(method, "normalizeSectionStorage");
+        return false;
+    }
+
+    private boolean patchLookup(MethodNode method, StorageHierarchy hierarchy) {
+        if ("<init>".equals(method.name)) return constructorNormalize(method, "normalizeEntityLookup");
+        if (matches(method, "(" + access + ")V", "add", "m_156814_"))
+            return guarded(method, "normalizeEntityLookup", 0, "shouldRejectEntityAccess");
+        if (matchesCovariant(method, hierarchy, "(I)", Type.getType(access).getInternalName(), "getEntity", "m_156812_")
+                || matchesCovariant(method, hierarchy, "(Ljava/util/UUID;)", Type.getType(access).getInternalName(), "getEntity", "m_156819_")) {
+            guarded(method, "normalizeEntityLookup", 0, "shouldFilter");
+            filterReturns(method, "filterEntityResult", "(Ljava/lang/Object;)Ljava/lang/Object;", Type.getReturnType(method.desc).getInternalName());
+            return true;
+        }
+        if (matches(method, "()" + iterable, "getAllEntities", "m_156811_")) {
+            normalizePrefix(method, "normalizeEntityLookup");
+            return filterReturns(method, "filterIterable", "(" + iterable + ")" + iterable, null);
+        }
+        if (matches(method, "(" + typeTest + abortable + ")V", "getEntities", "m_260822_"))
+            return consumerPrefix(method, "normalizeEntityLookup", 1, true);
+        if (matches(method, "()I", "count", "m_156821_")) {
+            normalizePrefix(method, "normalizeEntityLookup");
+            return countReturns(method, "entityLookupVisibleCount");
+        }
+        return false; // Removal and unloading are deliberately left to the original body.
+    }
+
+    private boolean patchGetter(MethodNode method, StorageHierarchy hierarchy) {
+        if (isEntityLookup(method.name, method.desc, hierarchy)) {
+            guarded(method, null, 0, "shouldFilter");
+            filterReturns(method, "filterEntityResult", "(Ljava/lang/Object;)Ljava/lang/Object;", Type.getReturnType(method.desc).getInternalName());
+            return true;
+        }
+        if (matches(method, "()" + iterable, "getAll", "m_142273_"))
+            return filterReturns(method, "filterIterable", "(" + iterable + ")" + iterable, null);
+        if (matches(method, "()" + list, "getAll", "m_142273_"))
+            return filterReturns(method, "filterList", "(" + list + ")" + list, null);
+        if (matches(method, "()Ljava/util/Collection;", "getAll", "m_142273_"))
+            return filterReturns(method, "filterCollection", "(Ljava/util/Collection;)Ljava/util/Collection;", null);
+        if (matches(method, "(" + typeTest + abortable + ")V", "get", "m_142690_"))
+            return consumerPrefix(method, null, 1, true);
+        if (matches(method, "(" + aabb + consumer + ")V", "get", "m_142232_"))
+            return consumerPrefix(method, null, 1, false);
+        if (matches(method, "(" + typeTest + aabb + abortable + ")V", "get", "m_142137_"))
+            return consumerPrefix(method, null, 2, true);
+        return false;
+    }
+
+    private boolean patchTickList(MethodNode method) {
+        if ("<init>".equals(method.name)) return constructorNormalize(method, "normalizeTickList");
+        if (matches(method, "(" + entity + ")V", "add", "m_156908_")
+                || matches(method, "(" + entity + ")Z", "contains", "m_156914_"))
+            return guarded(method, "normalizeTickList", 0, "shouldRejectEntityAccess");
+        if (matches(method, "(" + consumer + ")V", "forEach", "m_156910_"))
+            return consumerPrefix(method, "normalizeTickList", 0, false);
+        return false;
+    }
+
+    private boolean patchPersistent(MethodNode method) {
+        String normalize = "normalizePersistentManager";
+        if ("<init>".equals(method.name)) return constructorNormalize(method, normalize);
+        if (matches(method, "(" + access + ")Z", "addEntityUuid", "m_157557_", "addNewEntity", "m_157533_", "addNewEntityWithoutEvent")
+                || matches(method, "(" + access + "Z)Z", "addEntity", "m_157538_", "addEntityWithoutEvent")
+                || matches(method, "(" + access + ")V", "startTicking", "m_157564_", "startTracking", "m_157575_"))
+            return guarded(method, normalize, 0, "shouldRejectEntityAccess");
+        if (matches(method, "(Ljava/util/UUID;)Z", "isLoaded", "m_157550_"))
+            return guarded(method, normalize, 0, "shouldFilter");
+        if (matches(method, "()" + getter, "getEntityGetter", "m_157567_"))
+            return getterReturns(method, normalize, "wrapPersistentGetter");
+        if (matches(method, "()V", "tick", "m_157506_", "processPendingLoads", "m_157582_"))
+            return normalizePrefix(method, normalize);
+        if (matches(method, "(" + stream + ")V", "addLegacyChunkEntities", "m_157552_", "addWorldGenChunkEntities", "m_157559_")) {
+            InsnList prefix = normalization(method, normalize);
+            wrapArgument(prefix, method, 0, "filterStream", "(" + stream + ")" + stream);
+            method.instructions.insert(prefix);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean patchTransient(MethodNode method) {
+        if ("<init>".equals(method.name)) return constructorNormalize(method, "normalizeTransientManager");
+        if (matches(method, "(" + access + ")V", "addEntity", "m_157653_"))
+            return guarded(method, "normalizeTransientManager", 0, "shouldRejectEntityAccess");
+        if (matches(method, "()" + getter, "getEntityGetter", "m_157645_"))
+            return getterReturns(method, "normalizeTransientManager", "wrapTransientGetter");
+        if (matches(method, "(Lnet/minecraft/world/level/ChunkPos;)V", "startTicking", "m_157651_"))
+            return normalizePrefix(method, "normalizeTransientManager");
+        return false;
+    }
+
+    private boolean patchChunkMap(MethodNode method, StorageHierarchy hierarchy) {
+        if ("<init>".equals(method.name)) return constructorNormalize(method, "normalizeChunkMap");
+        if (matches(method, "(" + entity + ")V", "addEntity", "m_140199_")
+                || matches(method, "(" + entity + "Lnet/minecraft/network/protocol/Packet;)V", "broadcast", "m_140201_", "broadcastAndSend", "m_140333_"))
+            return guarded(method, "normalizeChunkMap", 0, "shouldRejectEntityAccess");
+        if (matches(method, "(Lnet/minecraft/server/level/ServerPlayer;)V", "move", "m_140184_")
+                || matches(method, "()V", "tick", "m_140421_")
+                || matches(method, "(Lnet/minecraft/server/level/ServerPlayer;Lorg/apache/commons/lang3/mutable/MutableObject;Lnet/minecraft/world/level/chunk/LevelChunk;)V", "playerLoadedChunk", "m_183760_")) {
+            normalizePrefix(method, "normalizeChunkMap");
+            // Filter at the tracked-entity operation, not by pre-reading its source iterator.
+            // This retains Iterator.remove's last-returned-element contract and cleanup calls.
+            guardTrackedCalls(method, hierarchy);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean patchTracked(MethodNode method) {
+        if (matches(method, "(Lnet/minecraft/network/protocol/Packet;)V", "broadcast", "m_140489_", "broadcastAndSend", "m_140499_")
+                || matches(method, "(Lnet/minecraft/server/level/ServerPlayer;)V", "updatePlayer", "m_140497_")
+                || matches(method, "(" + list + ")V", "updatePlayers", "m_140487_")) {
+            InsnList prefix = new InsnList();
+            prefix.add(new VarInsnNode(ALOAD, 0));
+            prefix.add(hook(method, "shouldFilter", "(Ljava/lang/Object;)Z"));
+            guardResult(prefix, Type.VOID_TYPE);
+            method.instructions.insert(prefix);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean patchSelector(MethodNode method) {
+        if (matches(method, "(Lnet/minecraft/commands/CommandSourceStack;)" + list,
+                "findEntities", "m_121160_", "findEntitiesRaw", "m_245733_"))
+            return filterReturns(method, "filterList", "(" + list + ")" + list, null);
+        return false;
+    }
+
+    private boolean levelQuery(MethodNode method) {
+        return matches(method, "(" + entity + aabb + predicate + ")" + list, "getEntities", "m_6249_")
+                || matches(method, "(" + typeTest + aabb + predicate + ")" + list, "getEntities", "m_142425_")
+                || matches(method, "(" + typeTest + aabb + predicate + list + ")V", "getEntities", "m_261153_")
+                || matches(method, "(" + typeTest + aabb + predicate + list + "I)V", "getEntities", "m_260826_");
+    }
+
+    private boolean serverQuery(MethodNode method) {
+        return matches(method, "(" + typeTest + predicate + ")" + list, "getEntities", "m_143280_")
+                || matches(method, "(" + typeTest + predicate + list + ")V", "getEntities", "m_260813_")
+                || matches(method, "(" + typeTest + predicate + list + "I)V", "getEntities", "m_261178_");
+    }
+
+    private StorageQueryPlan queryPlan(ClassNode owner) {
+        if (role != StorageRole.LEVEL && role != StorageRole.SERVER_LEVEL) return null;
+        List<MethodNode> queries = new ArrayList<>();
+        for (MethodNode method : owner.methods) {
+            if ((method.access & (ACC_ABSTRACT | ACC_NATIVE)) == 0
+                    && (role == StorageRole.LEVEL ? levelQuery(method) : serverQuery(method))) queries.add(method);
+        }
+        return new StorageQueryPlan(owner, queries);
+    }
+
+    private boolean patchLevel(ClassNode owner, MethodNode method, StorageHierarchy hierarchy, boolean queryHost, StorageQueryPlan queryPlan) throws AnalyzerException {
+        if (!queryHost && !levelQuery(method)) return false;
+        boolean changed = replaceEntityListAdds(owner, method, hierarchy, queryPlan);
+        if (!queryHost) {
+            InsnList prefix = new InsnList();
+            wrapArgument(prefix, method, 2, "filterPredicate", "(" + predicate + ")" + predicate);
+            method.instructions.insert(prefix);
+            if (Type.getReturnType(method.desc).getDescriptor().equals(list))
+                filterReturns(method, "filterList", "(" + list + ")" + list, null);
+            changed = true;
+        }
+        return changed;
+    }
+
+    private boolean patchServerLevel(ClassNode owner, MethodNode method, StorageHierarchy hierarchy, boolean queryHost, StorageQueryPlan queryPlan) throws AnalyzerException {
+        String normalize = "normalizeServerLevel";
+        if (queryHost || serverQuery(method)) {
+            boolean changed = replaceEntityListAdds(owner, method, hierarchy, queryPlan);
+            if (!queryHost) {
+                InsnList prefix = normalization(method, normalize);
+                wrapArgument(prefix, method, 1, "filterPredicate", "(" + predicate + ")" + predicate);
+                method.instructions.insert(prefix);
+                if (Type.getReturnType(method.desc).getDescriptor().equals(list))
+                    filterReturns(method, "filterList", "(" + list + ")" + list, null);
+                changed = true;
+            }
+            return changed;
+        }
+        if (matches(method, "()" + iterable, "getAllEntities", "m_8583_")) {
+            normalizePrefix(method, normalize);
+            return filterReturns(method, "filterIterable", "(" + iterable + ")" + iterable, null);
+        }
+        if (matchesCovariant(method, hierarchy, "(I)", Type.getType(entity).getInternalName(), "getEntity", "m_6815_", "getEntityOrPart", "m_143317_")
+                || matchesCovariant(method, hierarchy, "(Ljava/util/UUID;)", Type.getType(entity).getInternalName(), "getEntity", "m_8791_")) {
+            guarded(method, normalize, 0, "shouldFilter");
+            filterReturns(method, "filterEntityResult", "(Ljava/lang/Object;)Ljava/lang/Object;", Type.getReturnType(method.desc).getInternalName());
+            return true;
+        }
+        if (matches(method, "()Ljava/util/Collection;", "getPartEntities"))
+            return filterReturns(method, "filterCollection", "(Ljava/util/Collection;)Ljava/util/Collection;", null);
+        if (matches(method, "()" + getter, "getEntities", "m_142646_"))
+            return getterReturns(method, normalize, "wrapServerLevelGetter");
+        if (matches(method, "(" + entity + ")Z", "addFreshEntity", "m_7967_", "addEntity", "m_8872_", "addWithUUID", "m_8847_", "tryAddFreshEntityWithPassengers", "m_8860_")
+                || matches(method, "(" + entity + ")V", "tickNonPassenger", "m_8647_", "addDuringTeleport", "m_143334_"))
+            return guarded(method, normalize, 0, "shouldRejectEntityAccess");
+        if (matches(method, "(" + entity + entity + ")V", "tickPassenger", "m_8662_")) {
+            InsnList prefix = normalization(method, normalize);
+            guardArgument(prefix, method, 0, "shouldRejectEntityAccess");
+            guardArgument(prefix, method, 1, "shouldRejectEntityAccess");
+            method.instructions.insert(prefix);
+            return true;
+        }
+        if (matches(method, "(Ljava/util/function/BooleanSupplier;)V", "tick", "m_8793_")) {
+            InsnList prefix = normalization(method, normalize);
+            prefix.add(hook(method, "tickEventBus", "()V"));
+            method.instructions.insert(prefix);
+            wrapTickConsumers(method, hierarchy);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean patchClientLevel(MethodNode method, StorageHierarchy hierarchy) {
+        String normalize = "normalizeClientLevel";
+        if (matches(method, "(ILnet/minecraft/world/entity/Entity$RemovalReason;)V", "removeEntity", "m_171642_"))
+            return clientRemovalLookup(method, hierarchy);
+        if (matchesCovariant(method, hierarchy, "(I)", Type.getType(entity).getInternalName(), "getEntity", "m_6815_")) {
+            guarded(method, normalize, 0, "shouldFilter");
+            filterReturns(method, "filterEntityResult", "(Ljava/lang/Object;)Ljava/lang/Object;", Type.getReturnType(method.desc).getInternalName());
+            return true;
+        }
+        if (matches(method, "()" + iterable, "entitiesForRendering", "m_104735_")) {
+            normalizePrefix(method, normalize);
+            return filterReturns(method, "filterIterable", "(" + iterable + ")" + iterable, null);
+        }
+        if (matches(method, "()Ljava/util/Collection;", "getPartEntities"))
+            return filterReturns(method, "filterCollection", "(Ljava/util/Collection;)Ljava/util/Collection;", null);
+        if (matches(method, "()" + getter, "getEntities", "m_142646_"))
+            return getterReturns(method, normalize, "wrapClientLevelGetter");
+        if (matches(method, "(" + entity + ")V", "tickNonPassenger", "m_104639_"))
+            return guarded(method, normalize, 0, "shouldRejectEntityAccess");
+        if (matches(method, "(" + entity + entity + ")V", "tickPassenger", "m_104641_")) {
+            InsnList prefix = normalization(method, normalize);
+            guardArgument(prefix, method, 0, "shouldRejectEntityAccess");
+            guardArgument(prefix, method, 1, "shouldRejectEntityAccess");
+            method.instructions.insert(prefix);
+            return true;
+        }
+        if (matches(method, "(I" + entity + ")V", "putNonPlayerEntity", "m_104627_", "addEntity", "m_104739_")) {
+            InsnList prefix = normalization(method, normalize);
+            guardArgument(prefix, method, 0, "shouldFilter");
+            guardArgument(prefix, method, 1, "shouldRejectEntityAccess");
+            method.instructions.insert(prefix);
+            return true;
+        }
+        if (matches(method, "()V", "tickEntities", "m_104804_")) {
+            normalizePrefix(method, normalize);
+            wrapTickConsumers(method, hierarchy);
+            return true;
+        }
+        if (matches(method, "(Ljava/util/function/BooleanSupplier;)V", "tick", "m_104726_")) {
+            InsnList prefix = normalization(method, normalize);
+            prefix.add(hook(method, "tickEventBus", "()V"));
+            method.instructions.insert(prefix);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean clientRemovalLookup(MethodNode method, StorageHierarchy hierarchy) {
+        boolean changed = false;
+        for (AbstractInsnNode instruction : method.instructions.toArray()) {
+            if (!(instruction instanceof MethodInsnNode call) || call.getOpcode() == INVOKESTATIC
+                    || !call.desc.startsWith("(I)") || !isEntityLookup(call.name, call.desc, hierarchy)
+                    || !hierarchy.inherits(call.owner, StorageRole.GETTER.target())) continue;
+            int id = allocate(method, Type.INT_TYPE);
+            InsnList replacement = new InsnList();
+            replacement.add(new VarInsnNode(ISTORE, id));
+            replacement.add(new MethodInsnNode(INVOKESTATIC, "java/util/Objects", "requireNonNull",
+                    "(Ljava/lang/Object;)Ljava/lang/Object;", false));
+            replacement.add(new InsnNode(POP)); // Preserve the original getter expression's side effects.
+            replacement.add(new VarInsnNode(ALOAD, 0));
+            replacement.add(new VarInsnNode(ILOAD, id));
+            replacement.add(hook(method, "entityForRemovalFromLevel", "(Ljava/lang/Object;I)Ljava/lang/Object;"));
+            replacement.add(new TypeInsnNode(CHECKCAST, Type.getReturnType(call.desc).getInternalName()));
+            method.instructions.insertBefore(call, replacement);
+            method.instructions.remove(call);
+            changed = true;
+        }
+        return changed;
+    }
+
+    private boolean replaceEntityListAdds(ClassNode owner, MethodNode method, StorageHierarchy hierarchy, StorageQueryPlan queryPlan) throws AnalyzerException {
+        // Only result-list identities and their lambda captures are protected. A diagnostic list
+        // stays untouched even when it happens to contain an Entity rather than a String.
+        Set<AbstractInsnNode> resultAdds = queryPlan.resultAdds(owner.name, method);
+        AbstractInsnNode[] instructions = method.instructions.toArray();
+        boolean changed = false;
+        for (int index = 0; index < instructions.length; index++) {
+            if (!(instructions[index] instanceof MethodInsnNode call)
+                    || !resultAdds.contains(call)
+                    || !"add".equals(call.name) || !"(Ljava/lang/Object;)Z".equals(call.desc)
+                    || !("java/util/List".equals(call.owner) || "java/util/Collection".equals(call.owner)
+                    || hierarchy.inherits(call.owner, "java/util/List"))) continue;
+            method.instructions.insertBefore(call, hook(method, "addVisible", "(Ljava/util/Collection;Ljava/lang/Object;)Z"));
+            method.instructions.remove(call);
+            changed = true;
+        }
+        return changed;
+    }
+
+    private void wrapTickConsumers(MethodNode method, StorageHierarchy hierarchy) {
+        for (AbstractInsnNode instruction : method.instructions.toArray()) {
+            if (instruction instanceof MethodInsnNode call && call.desc.equals("(" + consumer + ")V")
+                    && (call.name.equals("forEach") || call.name.equals("m_156910_"))
+                    && hierarchy.inherits(call.owner, StorageRole.TICK_LIST.target())) {
+                method.instructions.insertBefore(call, hook(method, "filterConsumer", "(" + consumer + ")" + consumer));
+            }
+        }
+    }
+
+    private void guardTrackedCalls(MethodNode method, StorageHierarchy hierarchy) {
+        for (AbstractInsnNode instruction : method.instructions.toArray()) {
+            if (!(instruction instanceof MethodInsnNode call) || call.getOpcode() == INVOKESTATIC
+                    || !hierarchy.inherits(call.owner, StorageRole.TRACKED_ENTITY.target())) continue;
+            boolean guarded = (call.name.equals("updatePlayer") || call.name.equals("m_140497_"))
+                    && call.desc.equals("(Lnet/minecraft/server/level/ServerPlayer;)V")
+                    || (call.name.equals("updatePlayers") || call.name.equals("m_140487_")) && call.desc.equals("(" + list + ")V")
+                    || (call.name.equals("broadcast") || call.name.equals("m_140489_") || call.name.equals("broadcastAndSend") || call.name.equals("m_140499_"))
+                    && call.desc.equals("(Lnet/minecraft/network/protocol/Packet;)V");
+            if (!guarded) continue;
+            Type[] arguments = Type.getArgumentTypes(call.desc);
+            int[] locals = allocateArguments(method, arguments);
+            int receiver = allocate(method, Type.getType(Object.class));
+            LabelNode skip = new LabelNode();
+            InsnList prefix = new InsnList();
+            storeArguments(prefix, arguments, locals);
+            prefix.add(new VarInsnNode(ASTORE, receiver));
+            prefix.add(new VarInsnNode(ALOAD, receiver));
+            prefix.add(hook(method, "shouldFilter", "(Ljava/lang/Object;)Z"));
+            prefix.add(new JumpInsnNode(IFNE, skip));
+            prefix.add(new VarInsnNode(ALOAD, receiver));
+            loadArguments(prefix, arguments, locals);
+            method.instructions.insertBefore(call, prefix);
+            method.instructions.insert(call, skip);
+        }
+    }
+
+    private int[] patchExternalCalls(MethodNode method, StorageHierarchy hierarchy) {
+        int patched = 0, confirmed = 0;
+        for (AbstractInsnNode instruction : method.instructions.toArray()) {
+            if (!(instruction instanceof MethodInsnNode call) || call.getOpcode() == INVOKESTATIC) continue;
+            String wrapper = externalWrapper(call, hierarchy);
+            if (wrapper == null || !hierarchy.inherits(call.owner, StorageRole.GETTER.target())) continue;
+            boolean result = wrapper.equals("filterEntityResult") || wrapper.equals("filterIterable")
+                    || wrapper.equals("filterList") || wrapper.equals("filterCollection");
+            String marker = "SPORE_EXTERNAL_GETTER_V2:" + wrapper + ":" + call.name + call.desc;
+            if (nearMarker(call, marker, result)) { confirmed++; continue; }
+            InsnList patch = marker(marker);
+            String descriptor;
+            if (wrapper.equals("filterEntityResult")) descriptor = "(Ljava/lang/Object;)Ljava/lang/Object;";
+            else if (wrapper.equals("filterIterable")) descriptor = "(" + iterable + ")" + iterable;
+            else if (wrapper.equals("filterList")) descriptor = "(" + list + ")" + list;
+            else if (wrapper.equals("filterCollection")) descriptor = "(Ljava/util/Collection;)Ljava/util/Collection;";
+            else if (wrapper.equals("filterConsumer")) descriptor = "(" + consumer + ")" + consumer;
+            else descriptor = "(" + abortable + ")" + abortable;
+            patch.add(hook(method, wrapper, descriptor));
+            if (wrapper.equals("filterEntityResult")) patch.add(new TypeInsnNode(CHECKCAST, Type.getReturnType(call.desc).getInternalName()));
+            if (result) method.instructions.insert(call, patch); else method.instructions.insertBefore(call, patch);
+            patched++;
+        }
+        return new int[]{patched, confirmed};
+    }
+
+    private boolean isEntityLookup(String name, String descriptor, StorageHierarchy hierarchy) {
+        Type[] args = Type.getArgumentTypes(descriptor);
+        Type result = Type.getReturnType(descriptor);
+        if (args.length != 1 || result.getSort() != Type.OBJECT) return false;
+        boolean key = args[0].equals(Type.INT_TYPE) && (name.equals("get") || name.equals("m_142597_"))
+                || args[0].getDescriptor().equals("Ljava/util/UUID;") && (name.equals("get") || name.equals("m_142694_"));
+        return key && hierarchy.inherits(result.getInternalName(), "net/minecraft/world/level/entity/EntityAccess");
+    }
+
+    private String externalWrapper(MethodInsnNode call, StorageHierarchy hierarchy) {
+        if (isEntityLookup(call.name, call.desc, hierarchy)) return "filterEntityResult";
+        if ((call.name.equals("getAll") || call.name.equals("m_142273_")) && call.desc.equals("()" + iterable))
+            return "filterIterable";
+        if ((call.name.equals("getAll") || call.name.equals("m_142273_")) && call.desc.equals("()" + list))
+            return "filterList";
+        if ((call.name.equals("getAll") || call.name.equals("m_142273_")) && call.desc.equals("()Ljava/util/Collection;"))
+            return "filterCollection";
+        if ((call.name.equals("get") || call.name.equals("m_142232_")) && call.desc.equals("(" + aabb + consumer + ")V"))
+            return "filterConsumer";
+        if ((call.name.equals("get") || call.name.equals("m_142690_")) && call.desc.equals("(" + typeTest + abortable + ")V")
+                || (call.name.equals("get") || call.name.equals("m_142137_")) && call.desc.equals("(" + typeTest + aabb + abortable + ")V"))
+            return "filterAbortableConsumer";
+        return null;
+    }
+
+    /** Used to limit the first loaded-external-caller pass to actual getter call sites. */
+    public final boolean hasExternalGetterCalls(ClassLoader loader, byte[] bytes, Class<?> actualClass) {
+        ClassNode node = new ClassNode();
+        new ClassReader(bytes).accept(node, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        if (excluded(node.name)) return false;
+        StorageHierarchy hierarchy = new StorageHierarchy(loader, node, actualClass);
+        for (MethodNode method : node.methods) for (AbstractInsnNode instruction : method.instructions.toArray())
+            if (instruction instanceof MethodInsnNode call && externalWrapper(call, hierarchy) != null
+                    && hierarchy.inherits(call.owner, StorageRole.GETTER.target())) return true;
+        return false;
+    }
+
+    private boolean nearMarker(AbstractInsnNode call, String marker, boolean after) {
+        AbstractInsnNode cursor = after ? call.getNext() : call.getPrevious();
+        for (int distance = 0; cursor != null && distance < 12; distance++) {
+            if (cursor instanceof LdcInsnNode constant && marker.equals(constant.cst)) return true;
+            if (cursor instanceof JumpInsnNode || cursor instanceof LabelNode) break;
+            if (cursor instanceof MethodInsnNode invocation && !hooks.equals(invocation.owner)) break;
+            cursor = after ? cursor.getNext() : cursor.getPrevious();
+        }
+        return false;
+    }
+
+    private boolean matches(MethodNode method, String descriptor, String... names) {
+        if (!descriptor.equals(method.desc)) return false;
+        for (String name : names) if (name.equals(method.name)) return true;
+        return false;
+    }
+
+    /** Match a declared API's argument shape while accepting only proven covariant reference returns. */
+    private boolean matchesCovariant(MethodNode method, StorageHierarchy hierarchy, String parameters,
+                                     String resultBase, String... names) {
+        if (!method.desc.startsWith(parameters)) return false;
+        boolean named = false;
+        for (String name : names) if (name.equals(method.name)) { named = true; break; }
+        Type result = Type.getReturnType(method.desc);
+        return named && result.getSort() == Type.OBJECT && hierarchy.inherits(result.getInternalName(), resultBase);
+    }
+
+    private int argumentLocal(MethodNode method, int argument) {
+        Type[] arguments = Type.getArgumentTypes(method.desc);
+        int local = (method.access & ACC_STATIC) == 0 ? 1 : 0;
+        for (int index = 0; index < argument; index++) local += arguments[index].getSize();
+        return local;
+    }
+
+    private int allocate(MethodNode method, Type type) {
+        int local = method.maxLocals;
+        method.maxLocals += type.getSize();
+        return local;
+    }
+
+    private int[] allocateArguments(MethodNode method, Type[] types) {
+        int[] locals = new int[types.length];
+        for (int index = 0; index < types.length; index++) locals[index] = allocate(method, types[index]);
+        return locals;
+    }
+
+    private void storeArguments(InsnList instructions, Type[] types, int[] locals) {
+        for (int index = types.length - 1; index >= 0; index--)
+            instructions.add(new VarInsnNode(types[index].getOpcode(ISTORE), locals[index]));
+    }
+
+    private void loadArguments(InsnList instructions, Type[] types, int[] locals) {
+        for (int index = 0; index < types.length; index++)
+            instructions.add(new VarInsnNode(types[index].getOpcode(ILOAD), locals[index]));
+    }
+
+    /**
+     * Takes arguments already on the stack and invokes an instance hook. Spilling keeps operands
+     * beneath the arguments intact, including two-slot values, and avoids a fragile opcode swap.
+     */
+    private InsnList hook(MethodNode method, String name, String descriptor) {
+        Type[] arguments = Type.getArgumentTypes(descriptor);
+        int[] locals = allocateArguments(method, arguments);
+        InsnList instructions = new InsnList();
+        storeArguments(instructions, arguments, locals);
+        instructions.add(new FieldInsnNode(GETSTATIC, entry, "INSTANCE", "L" + hooks + ";"));
+        loadArguments(instructions, arguments, locals);
+        instructions.add(new MethodInsnNode(INVOKEINTERFACE, hooks, name, descriptor, true));
+        return instructions;
+    }
+
+    private InsnList normalization(MethodNode method, String name) {
+        InsnList prefix = new InsnList();
+        if (name != null) {
+            prefix.add(new VarInsnNode(ALOAD, 0));
+            prefix.add(hook(method, name, "(Ljava/lang/Object;)V"));
+        }
+        return prefix;
+    }
+
+    private boolean normalizePrefix(MethodNode method, String name) {
+        method.instructions.insert(normalization(method, name));
+        return true;
+    }
+
+    private boolean constructorNormalize(MethodNode method, String name) {
+        boolean changed = false;
+        for (AbstractInsnNode instruction : method.instructions.toArray()) if (instruction.getOpcode() == RETURN) {
+            method.instructions.insertBefore(instruction, normalization(method, name));
+            changed = true;
+        }
+        return changed;
+    }
+
+    private boolean guarded(MethodNode method, String normalize, int argument, String predicate) {
+        InsnList prefix = normalization(method, normalize);
+        guardArgument(prefix, method, argument, predicate);
+        method.instructions.insert(prefix);
+        return true;
+    }
+
+    private void guardArgument(InsnList instructions, MethodNode method, int index, String predicate) {
+        Type type = Type.getArgumentTypes(method.desc)[index];
+        instructions.add(new VarInsnNode(type.getOpcode(ILOAD), argumentLocal(method, index)));
+        if (type.getSort() == Type.INT) instructions.add(new MethodInsnNode(INVOKESTATIC, "java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", false));
+        else if (type.getSort() != Type.OBJECT && type.getSort() != Type.ARRAY)
+            throw new IllegalArgumentException("Unsupported entity key type " + type);
+        instructions.add(hook(method, predicate, "(Ljava/lang/Object;)Z"));
+        guardResult(instructions, Type.getReturnType(method.desc));
+    }
+
+    private void guardResult(InsnList instructions, Type result) {
+        LabelNode accepted = new LabelNode();
+        instructions.add(new JumpInsnNode(IFEQ, accepted));
+        switch (result.getSort()) {
+            case Type.VOID -> instructions.add(new InsnNode(RETURN));
+            case Type.BOOLEAN, Type.BYTE, Type.CHAR, Type.SHORT, Type.INT -> {
+                instructions.add(new InsnNode(ICONST_0)); instructions.add(new InsnNode(IRETURN));
+            }
+            case Type.OBJECT, Type.ARRAY -> {
+                instructions.add(new InsnNode(ACONST_NULL)); instructions.add(new InsnNode(ARETURN));
+            }
+            default -> throw new IllegalArgumentException("Unsupported entity guard return " + result);
+        }
+        instructions.add(accepted);
+    }
+
+    private void wrapArgument(InsnList prefix, MethodNode method, int index, String hookName, String descriptor) {
+        int local = argumentLocal(method, index);
+        Type type = Type.getArgumentTypes(method.desc)[index];
+        prefix.add(new VarInsnNode(type.getOpcode(ILOAD), local));
+        prefix.add(hook(method, hookName, descriptor));
+        prefix.add(new VarInsnNode(type.getOpcode(ISTORE), local));
+    }
+
+    private boolean consumerPrefix(MethodNode method, String normalize, int index, boolean isAbortable) {
+        InsnList prefix = normalization(method, normalize);
+        String type = isAbortable ? abortable : consumer;
+        wrapArgument(prefix, method, index, isAbortable ? "filterAbortableConsumer" : "filterConsumer", "(" + type + ")" + type);
+        method.instructions.insert(prefix);
+        return true;
+    }
+
+    private boolean filterReturns(MethodNode method, String hookName, String descriptor, String cast) {
+        boolean changed = false;
+        for (AbstractInsnNode instruction : method.instructions.toArray()) if (instruction.getOpcode() == ARETURN) {
+            InsnList suffix = hook(method, hookName, descriptor);
+            if (cast != null) suffix.add(new TypeInsnNode(CHECKCAST, cast));
+            method.instructions.insertBefore(instruction, suffix);
+            changed = true;
+        }
+        return changed;
+    }
+
+    private boolean receiverReturns(MethodNode method, String hookName, String returnType) {
+        boolean changed = false;
+        int resultLocal = allocate(method, Type.getType(returnType));
+        for (AbstractInsnNode instruction : method.instructions.toArray()) if (instruction.getOpcode() == ARETURN) {
+            InsnList suffix = new InsnList();
+            suffix.add(new VarInsnNode(ASTORE, resultLocal));
+            suffix.add(new VarInsnNode(ALOAD, 0));
+            suffix.add(new VarInsnNode(ALOAD, resultLocal));
+            suffix.add(hook(method, hookName, "(Ljava/lang/Object;" + returnType + ")" + returnType));
+            method.instructions.insertBefore(instruction, suffix);
+            changed = true;
+        }
+        return changed;
+    }
+
+    private boolean countReturns(MethodNode method, String hookName) {
+        boolean changed = false;
+        int resultLocal = allocate(method, Type.INT_TYPE);
+        for (AbstractInsnNode instruction : method.instructions.toArray()) if (instruction.getOpcode() == IRETURN) {
+            InsnList suffix = new InsnList();
+            suffix.add(new VarInsnNode(ISTORE, resultLocal));
+            suffix.add(new VarInsnNode(ALOAD, 0));
+            suffix.add(new VarInsnNode(ILOAD, resultLocal));
+            suffix.add(hook(method, hookName, "(Ljava/lang/Object;I)I"));
+            method.instructions.insertBefore(instruction, suffix);
+            changed = true;
+        }
+        return changed;
+    }
+
+    private boolean getterReturns(MethodNode method, String normalize, String wrapper) {
+        normalizePrefix(method, normalize);
+        for (AbstractInsnNode instruction : method.instructions.toArray()) if (instruction.getOpcode() == ARETURN) {
+            InsnList suffix = new InsnList();
+            suffix.add(new VarInsnNode(ALOAD, 0));
+            suffix.add(hook(method, wrapper, "(" + getter + "Ljava/lang/Object;)" + getter));
+            method.instructions.insertBefore(instruction, suffix);
+        }
+        return true;
+    }
+
+    private boolean tickScope(MethodNode method, boolean client) {
+        LabelNode start = new LabelNode(), end = new LabelNode(), exceptionalExit = new LabelNode();
+        int throwable = allocate(method, Type.getType(Throwable.class));
+        InsnList prefix = tickCall(method, "enterTick", client);
+        prefix.add(start);
+        method.instructions.insert(prefix);
+        InsnList normalExits = new InsnList();
+        for (AbstractInsnNode instruction : method.instructions.toArray()) if (instruction.getOpcode() == RETURN) {
+            // RETURN discards the operand stack. A cancellable Mixin at an INVOKE can leave
+            // that invocation's arguments on it, unlike an ordinary empty-stack return.
+            // Give each return its own epilogue so unrelated stack shapes never merge.
+            LabelNode normalExit = new LabelNode();
+            method.instructions.set(instruction, new JumpInsnNode(GOTO, normalExit));
+            normalExits.add(normalExit);
+            normalExits.add(tickCall(method, "exitTick", client));
+            normalExits.add(new InsnNode(RETURN));
+        }
+        method.instructions.add(end);
+        // Cleanup stays outside both the original handlers and our catch-all. An exit hook
+        // failure must neither enter a game handler nor cause a second exitTick invocation.
+        method.instructions.add(normalExits);
+        method.instructions.add(exceptionalExit);
+        method.instructions.add(new VarInsnNode(ASTORE, throwable));
+        method.instructions.add(tickCall(method, "exitTick", client));
+        method.instructions.add(new VarInsnNode(ALOAD, throwable));
+        method.instructions.add(new InsnNode(ATHROW));
+        // Append after existing catches so the original handlers still see their exceptions first.
+        method.tryCatchBlocks.add(new TryCatchBlockNode(start, end, exceptionalExit, null));
+        return true;
+    }
+
+    private InsnList tickCall(MethodNode method, String hookName, boolean client) {
+        InsnList instructions = new InsnList();
+        instructions.add(new VarInsnNode(ALOAD, 0));
+        instructions.add(new InsnNode(client ? ICONST_1 : ICONST_0));
+        instructions.add(hook(method, hookName, "(Ljava/lang/Object;Z)V"));
+        return instructions;
+    }
+
+    private boolean containsMarker(MethodNode method, String value) {
+        for (AbstractInsnNode instruction : method.instructions.toArray())
+            if (instruction instanceof LdcInsnNode constant && value.equals(constant.cst)) return true;
+        return false;
+    }
+
+    private InsnList marker(String value) {
+        InsnList instructions = new InsnList();
+        instructions.add(new LdcInsnNode(value));
+        instructions.add(new InsnNode(POP));
+        return instructions;
+    }
+}
