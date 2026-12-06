@@ -1,7 +1,6 @@
 package com.Harbinger.Spore.Core.entityStorages;
 
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
-import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.HeasdalthUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
@@ -63,7 +62,7 @@ public final class SporeEntityInLevelCallback implements EntityInLevelCallback {
         if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity)>0.0f&&entity instanceof IDieWithDiscardEntity special&&!special.isSpecialDefasd()){
             //SporeEntityHeeaafastthManager.INSTANCE.setHeeaafastth(entity,0.0f);
             DamageSource source = entity.lastDamageSource != null ? entity.lastDamageSource : entity.damageSources().cactus();
-            special.specialDie(source);
+            special.specialDee(source);
             HeasdalthUtil.INSTANCE.genericDie(entity, source);
         }
     }

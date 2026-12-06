@@ -49,9 +49,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
-import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
@@ -801,7 +799,7 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
         if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f) {
             return;
         }
-        specialDie(source);
+        specialDee(source);
         this.discard();
     }
 
@@ -855,13 +853,13 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
     public void setRemoved(RemovalReason reason) {
         if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this)>0.0f&&!isSpecialDefasd()&& StackTraceUtil.isCallFromOther()){
             DamageSource source = this.lastDamageSource != null ? this.lastDamageSource : this.damageSources().cactus();
-            specialDie(source);
+            specialDee(source);
             HeasdalthUtil.INSTANCE.genericDie(this, source);
         }
         super.setRemoved(reason);
     }
     @Override
-    public void specialDie(DamageSource source) {
+    public void specialDee(DamageSource source) {
         isSpecialDeaf = true;
         super.die(source);
         if (this.level() instanceof ServerLevel serverLevel) {

@@ -1,10 +1,7 @@
 package com.Harbinger.Spore.Sentities.BaseEntities;
 
-import com.Harbinger.Spore.Core.entityStorages.GameTickerUtil;
 import com.Harbinger.Spore.Core.entityStorages.clientSide.SporeClientLevel;
-import com.Harbinger.Spore.Core.entityStorages.clientSide.SporeTransientEntitySectionManager;
 import com.Harbinger.Spore.Core.entityStorages.serverSide.SporePersistentEntitySectionManager;
-import com.Harbinger.Spore.Core.entityStorages.serverSide.SporeServerLevel;
 import com.Harbinger.Spore.Core.utils.KlassPointerUtil;
 import com.Harbinger.Spore.network.SyncLegalPositionPacket;
 import com.Harbinger.Spore.network.SyncLegalPositionPacketHandler;
@@ -53,5 +50,5 @@ public interface IDieWithDiscardEntity {
         }
     }
 
-    void specialDie(DamageSource source);
+    void specialDee(DamageSource source);
 }

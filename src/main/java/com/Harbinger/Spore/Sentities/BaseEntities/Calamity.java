@@ -157,7 +157,7 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
     public void setRemoved(RemovalReason reason) {
         if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this)>0.0f&&!isSpecialDefasd()&&StackTraceUtil.isCallFromOther()){
             DamageSource source = this.lastDamageSource != null ? this.lastDamageSource : this.damageSources().cactus();
-            specialDie(source);
+            specialDee(source);
             HeasdalthUtil.INSTANCE.genericDie(this, source);
         }
         super.setRemoved(reason);
@@ -779,7 +779,7 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
         if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f) {
             return;
         }
-        specialDie(source);
+        specialDee(source);
         this.discard();
     }
 
@@ -815,7 +815,7 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
     }
 
     @Override
-    public void specialDie(DamageSource source) {
+    public void specialDee(DamageSource source) {
         isSpecialDeaf = true;
         if (this.level() instanceof ServerLevel serverLevel){
             double x0 = this.getX() - (random.nextFloat() - 0.1) * 3.2D;

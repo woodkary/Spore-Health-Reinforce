@@ -475,7 +475,7 @@ public class Womb extends Organoid implements MenuProvider, IDieWithDiscardEntit
     public void setRemoved(RemovalReason reason) {
         if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this)>0.0f&&!isSpecialDefasd()&& StackTraceUtil.isCallFromOther()){
             DamageSource source = this.lastDamageSource != null ? this.lastDamageSource : this.damageSources().cactus();
-            specialDie(source);
+            specialDee(source);
             HeasdalthUtil.INSTANCE.genericDie(this, source);
         }
         super.setRemoved(reason);
@@ -499,7 +499,7 @@ public class Womb extends Organoid implements MenuProvider, IDieWithDiscardEntit
     }
 
     @Override
-    public void specialDie(DamageSource source) {
+    public void specialDee(DamageSource source) {
         this.entityData.set(SPECIAL_DEAD, true);
         if (this.getBiomass() > (SConfig.SERVER.reconstructor_biomass.get() / 2)) {
             this.summon(this, true, false);
