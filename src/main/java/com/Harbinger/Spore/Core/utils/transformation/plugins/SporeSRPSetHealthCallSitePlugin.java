@@ -32,6 +32,10 @@ public final class SporeSRPSetHealthCallSitePlugin implements ILaunchPluginServi
     public EnumSet<Phase> handlesClass(Type classType, boolean isEmpty) {
         return isEmpty ? EnumSet.noneOf(Phase.class) : EnumSet.of(Phase.BEFORE);
     }
+    @Override
+    public EnumSet<Phase> handlesClass(Type classType, boolean isEmpty, String reason) {
+        return handlesClass(classType, isEmpty);
+    }
 
     @Override
     public boolean processClass(Phase phase, ClassNode classNode, Type classType) {

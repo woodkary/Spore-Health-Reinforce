@@ -179,6 +179,10 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
         return count==protectedPluginsMap.size();
     }
     @Override
+    public Map<String, ILaunchPluginService> protectedPluginsMap(){
+        return protectedPluginsMap;
+    }
+    @Override
     public void initPluginsMap(LaunchPluginHandler handler) {
         Map<String, ILaunchPluginService> plugins =
                 (Map<String, ILaunchPluginService>) ClassUtil.getFieldValue(LaunchPluginHandler.class,handler, "plugins");
@@ -307,7 +311,7 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
     @Override
     public void wrapLaunchPluginHandler(LaunchPluginHandler handler){
         Class<?> handlerClass=handler.getClass();
-        if(!handlerClass.getName().contains("SporeHandlerWrapper")){
+        if(!handlerClass.getName().contains("SporeHandlerWrapper")&&!handlerClass.equals(SporeLaunchPluginHandler.class)){
             ClassLoader classLoader = SporeTransformationBootStrap.class.getClassLoader();
             ClassNode cn=new ClassNode();
             defineHandlerSubClass(cn, handlerClass);
@@ -319,10 +323,29 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
             if(handlerClass!=null) {
                 KlassPointerUtil.INSTANCE.replaceClass(handler, handlerClass,"",0,0.0f);
                 LogUtil.logf("[Spore CoreMod] SporeHandlerWrapper class for old handlerClass %s generated and loaded.",oldClass.getName());
-            }else {
-                LogUtil.error("[Spore CoreMod] ERROR: Failed to generate SporeHandlerWrapper class!");
+                return;
             }
+            LogUtil.logf("[Spore CoreMod]: Failed to generate SporeHandlerWrapper class,try to use my handler");
+            Launcher launcher = Launcher.INSTANCE;
+            if (launcher == null) {
+                return;
+            }
+            ClassUtil.setFieldValue(Launcher.class,"launchPlugins",launcher,sporeLaunchPluginHandler(handler));
+
         }
+    }
+    private LaunchPluginHandler sporeLaunchPluginHandler(LaunchPluginHandler delegate){
+        if (delegate.getClass() == SporeLaunchPluginHandler.class) {
+            return delegate;
+        }
+        Launcher launcher = Launcher.INSTANCE;
+        if (launcher == null) {
+            return delegate;
+        }
+        if(!(ClassUtil.getFieldValue(Launcher.class,launcher,"moduleLayerHandler") instanceof ModuleLayerHandler moduleLayerHandler)){
+            return delegate;
+        }
+        return new SporeLaunchPluginHandler(moduleLayerHandler,delegate);
     }
 
     private void defineHandlerSubClass(ClassNode node, Class<?> handlerClass) {

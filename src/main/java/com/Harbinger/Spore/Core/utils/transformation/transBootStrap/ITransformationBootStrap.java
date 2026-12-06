@@ -5,10 +5,13 @@ import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
 
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
 
 public interface ITransformationBootStrap extends Predicate<Object> {
+    Map<String, ILaunchPluginService> protectedPluginsMap();
+
     void initPluginsMap(LaunchPluginHandler handler);
 
     void handleComputeReturn(EnumMap<ILaunchPluginService.Phase, List<ILaunchPluginService>> res);
