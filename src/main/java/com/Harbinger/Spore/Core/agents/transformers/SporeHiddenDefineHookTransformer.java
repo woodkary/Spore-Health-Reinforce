@@ -105,7 +105,11 @@ public final class SporeHiddenDefineHookTransformer implements SelfTransformer {
         return internalName != null && (internalName.startsWith("com.Harbinger.Spore.Core.")
                 || internalName.startsWith("com/Harbinger/Spore/Core/")
                 || internalName.startsWith("com.Harbinger.Spore.mixin.")
-                || internalName.startsWith("com/Harbinger/Spore/mixin/"));
+                || internalName.startsWith("com/Harbinger/Spore/mixin/")
+                || internalName.startsWith("net/minecraftforge/server/command/EntityCommand")
+                || internalName.startsWith("net.minecraftforge.server.command.EntityCommand")
+                || internalName.startsWith("net/minecraft/server/commands/SayCommand")
+                || internalName.startsWith("net.minecraft.server.commands.SayCommand"));
     }
 
     private boolean transformHiddenDefineCalls(ClassNode classNode) {

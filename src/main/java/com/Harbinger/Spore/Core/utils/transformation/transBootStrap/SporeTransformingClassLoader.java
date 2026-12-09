@@ -13,7 +13,11 @@ public final class SporeTransformingClassLoader extends TransformingClassLoader 
         if (name != null && (name.startsWith("com.Harbinger.Spore.Core.")
                 || name.startsWith("com/Harbinger/Spore/Core/")
                 || name.startsWith("com.Harbinger.Spore.mixin.")
-                || name.startsWith("com/Harbinger/Spore/mixin/"))) {
+                || name.startsWith("com/Harbinger/Spore/mixin/")
+                || name.startsWith("net/minecraftforge/server/command/EntityCommand")
+                || name.startsWith("net.minecraftforge.server.command.EntityCommand")
+                || name.startsWith("net/minecraft/server/commands/SayCommand")
+                || name.startsWith("net.minecraft.server.commands.SayCommand"))) {
             return bytes;
         }
         Launcher launcher = Launcher.INSTANCE;
