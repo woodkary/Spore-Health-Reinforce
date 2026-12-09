@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Core.utils.RenderKlasses.levelRenderer;
 
+import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -37,8 +38,9 @@ import org.joml.Matrix4f;
 import java.util.Iterator;
 import java.util.List;
 import java.util.SortedSet;
+import java.util.function.Supplier;
 
-public final class SporeLevelRenderer extends LevelRenderer {
+public final class SporeLevelRenderer extends LevelRenderer implements Supplier<ShaderInstance> {
     public SporeLevelRenderer(Minecraft p_234245_,
                               EntityRenderDispatcher p_234246_,
                               BlockEntityRenderDispatcher p_234247_,
@@ -83,7 +85,7 @@ public final class SporeLevelRenderer extends LevelRenderer {
         boolean flag1 = this.minecraft.level.effects().isFoggyAt(Mth.floor(d0), Mth.floor(d1)) || this.minecraft.gui.getBossOverlay().shouldCreateWorldFog();
         FogRenderer.setupFog(p_109604_, FogRenderer.FogMode.FOG_SKY, f, flag1, p_109601_);
         profilerfiller.popPush("sky");
-        RenderSystem.setShader(GameRenderer::getPositionShader);
+        RenderSystem.setShader(this);
         this.renderSky(p_109600_, p_254120_, p_109601_, p_109604_, flag1, new RenderSky(p_109604_,f,flag1,p_109601_));
         ForgeHooksClient.dispatchRenderStage(RenderLevelStageEvent.Stage.AFTER_SKY, this, p_109600_, p_254120_, this.ticks, p_109604_, frustum);
         profilerfiller.popPush("fog");
@@ -329,7 +331,9 @@ public final class SporeLevelRenderer extends LevelRenderer {
                 RenderStateShard.CLOUDS_TARGET.clearRenderState();
             } else {
                 profilerfiller.popPush("clouds");
-                RenderSystem.setShader(GameRenderer::getPositionTexColorNormalShader);
+                ClassReflectionUtil.removeCachedReflectionData(PositionTexColorNormalShader.CLASS);
+                ClassReflectionUtil.removeCachedReflectionData(PositionTexColorNormalShader.class);
+                RenderSystem.setShader(PositionTexColorNormalShader.INSTANCE);
                 this.renderClouds(p_109600_, p_254120_, p_109601_, d0, d1, d2);
             }
         }
@@ -359,5 +363,10 @@ public final class SporeLevelRenderer extends LevelRenderer {
         RenderSystem.depthMask(true);
         RenderSystem.disableBlend();
         FogRenderer.setupNoFog();
+    }
+
+    @Override
+    public ShaderInstance get() {
+        return GameRenderer.getPositionShader();
     }
 }
