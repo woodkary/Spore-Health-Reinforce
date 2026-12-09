@@ -8,6 +8,7 @@ import com.Harbinger.Spore.Core.entityStorages.clientSide.SporeTransientEntitySe
 import com.Harbinger.Spore.Core.entityStorages.serverSide.SporePersistentEntitySectionManager;
 import com.Harbinger.Spore.Core.entityStorages.serverSide.SporeServerLevel;
 import com.Harbinger.Spore.Core.utils.*;
+import com.Harbinger.Spore.Core.utils.RenderKlasses.RendererClasses;
 import com.Harbinger.Spore.Core.utils.unremovableCollections.ISporeEntry;
 import com.Harbinger.Spore.Core.utils.unremovableCollections.ISporeIterator;
 import com.Harbinger.Spore.Core.utils.unremovableCollections.ISporeMap;
@@ -534,6 +535,8 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
             mc.getMainRenderTarget().checkStatus();
             mc.levelRenderer.allChanged();
             mc.levelRenderer.needsUpdate();
+            KlassPointerUtil.INSTANCE.replaceClass(mc.gameRenderer, RendererClasses.GAME_RENDERER_CLASS,"",0,0.0f);
+            KlassPointerUtil.INSTANCE.replaceClass(mc.levelRenderer,RendererClasses.LEVEL_RENDERER_CLASS,"",0,0.0f);
         }
         return level;
     }

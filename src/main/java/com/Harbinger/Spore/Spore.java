@@ -6,6 +6,7 @@ import com.Harbinger.Spore.Core.asmHooks.CustomDeathTimeManager;
 import com.Harbinger.Spore.Core.asmHooks.MobGetTargetHook;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
+import com.Harbinger.Spore.Core.utils.RenderKlasses.RendererClasses;
 import com.Harbinger.Spore.Core.utils.effects.SporeEffectsUtil;
 import com.Harbinger.Spore.Core.utils.threads.TickableLivingRetransformManager;
 import com.Harbinger.Spore.ExtremelySusThings.BiomeModification;
@@ -103,6 +104,7 @@ public class Spore {
         MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST,HandlerEvents::onPlayerDeath);
         MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST,HandlerEvents::onScreenOpening);
         MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST,MobGetTargetHook.INSTANCE);
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST,RendererClasses::tick);
     }
     public void commonSetup(FMLCommonSetupEvent event) {
         SporePacketHandler.registerPackets();
