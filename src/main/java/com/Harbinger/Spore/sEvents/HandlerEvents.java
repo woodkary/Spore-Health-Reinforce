@@ -440,7 +440,7 @@ public class HandlerEvents {
                     int z = (int) arguments.getSource().getPosition().z();
                     BlockPos pos = new BlockPos(x, y, z);
                     boolean incomingMessage = false;
-                    for (var entityAccess : SimpleRemoveUtil.INSTANCE.getAllEntities(world, e -> !(e instanceof Infected) && !(e instanceof Calamity))) {
+                    for (var entityAccess : SimpleRemoveUtil.INSTANCE.getAllEntities(world, e -> !(e instanceof Infected) && !(e instanceof Calamity)&&! (e instanceof Proto))) {
                         if (!(entityAccess instanceof Entity entity1)) {
                             continue;
                         }
@@ -450,6 +450,10 @@ public class HandlerEvents {
                             incomingMessage = true;
                             calamity.setSearchArea(pos);
                         }else if(entity1 instanceof Proto proto){
+                            Signal signal = proto.getSignal();
+                            if(signal!=null&&signal.active()){
+                                continue;
+                            }
                             proto.setSignal(new Signal(true,pos));
                         }
                     }
