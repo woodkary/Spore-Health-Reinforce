@@ -6,6 +6,7 @@ import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.customEntityData.SporeEntityData;
 import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.Core.utils.StackTraceUtil;
+import com.Harbinger.Spore.Core.utils.effects.NoSRPEffectMapProxy;
 import com.Harbinger.Spore.ExtremelySusThings.Utilities;
 import com.Harbinger.Spore.Sentities.AI.CalamitiesAI.NoLOSNearestAttackableTargetGoal;
 import com.Harbinger.Spore.Sentities.AI.HurtTargetGoal;
@@ -15,6 +16,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectCategory;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -43,6 +47,7 @@ public class UtilityEntity extends PathfinderMob implements ICustomLifeCycleEnti
 
     protected UtilityEntity(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
+        this.activeEffects = NoSRPEffectMapProxy.newInstance(this.activeEffects);
         initCustom();
     }
     protected boolean shouldDespawnInPeaceful() {
@@ -115,6 +120,51 @@ public class UtilityEntity extends PathfinderMob implements ICustomLifeCycleEnti
             }
         }
 
+    }
+    @Override
+    public boolean addEffect(MobEffectInstance instance, @org.jetbrains.annotations.Nullable Entity entity) {
+        return !SRPJudge.isSRPEffect(instance.getEffect())&&super.addEffect(instance, entity);
+    }
+    @Override
+    public boolean canBeAffected(MobEffectInstance eff) {
+        return !SRPJudge.isSRPEffect(eff.getEffect())&&super.canBeAffected(eff);
+    }
+    @Override
+    public boolean hasEffect(MobEffect eff) {
+        return !SRPJudge.isSRPEffect(eff)&&this.activeEffects.containsKey(eff);
+    }
+    @Override
+    @javax.annotation.Nullable
+    public MobEffectInstance getEffect(MobEffect eff) {
+        return SRPJudge.isSRPEffect(eff)?null:this.activeEffects.get(eff);
+    }
+    @Override
+    public void forceAddEffect(MobEffectInstance p_147216_, @javax.annotation.Nullable Entity p_147217_) {
+        if(SRPJudge.isSRPEffect(p_147216_.getEffect())){
+            return;
+        }
+        super.forceAddEffect(p_147216_, p_147217_);
+    }
+    @Override
+    public void onEffectAdded(MobEffectInstance p_147190_, @javax.annotation.Nullable Entity p_147191_) {
+        if(SRPJudge.isSRPEffect(p_147190_.getEffect())){
+            return;
+        }
+        super.onEffectAdded(p_147190_, p_147191_);
+    }
+    @Override
+    public void sendEffectToPassengers(MobEffectInstance p_289695_) {
+        if(SRPJudge.isSRPEffect(p_289695_.getEffect())){
+            return;
+        }
+        super.sendEffectToPassengers(p_289695_);
+    }
+    @Override
+    public void onEffectUpdated(MobEffectInstance p_147192_, boolean p_147193_, @javax.annotation.Nullable Entity p_147194_) {
+        if(SRPJudge.isSRPEffect(p_147192_.getEffect())){
+            return;
+        }
+        super.onEffectUpdated(p_147192_, p_147193_, p_147194_);
     }
     public DamageSource getCustomDamage(LivingEntity entity){
         return this.damageSources().mobAttack(this);

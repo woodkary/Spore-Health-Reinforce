@@ -108,47 +108,6 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
         this.initDATA_HEALTH_IDToZero();
         ClassReflectionUtil.removeSpecialFieldsCache(Calamity.class,"isSpecialDeaf","lastLegalPosition");
     }
-    @Override
-    public boolean canBeAffected(MobEffectInstance eff) {
-        return !SRPJudge.isSRPEffect(eff.getEffect())&&super.canBeAffected(eff);
-    }
-    @Override
-    public boolean hasEffect(MobEffect eff) {
-        return !SRPJudge.isSRPEffect(eff)&&this.activeEffects.containsKey(eff);
-    }
-    @Override
-    @javax.annotation.Nullable
-    public MobEffectInstance getEffect(MobEffect eff) {
-        return SRPJudge.isSRPEffect(eff)?null:this.activeEffects.get(eff);
-    }
-    @Override
-    public void forceAddEffect(MobEffectInstance p_147216_, @javax.annotation.Nullable Entity p_147217_) {
-        if(SRPJudge.isSRPEffect(p_147216_.getEffect())){
-            return;
-        }
-        super.forceAddEffect(p_147216_, p_147217_);
-    }
-    @Override
-    public void onEffectAdded(MobEffectInstance p_147190_, @javax.annotation.Nullable Entity p_147191_) {
-        if(SRPJudge.isSRPEffect(p_147190_.getEffect())){
-            return;
-        }
-        super.onEffectAdded(p_147190_, p_147191_);
-    }
-    @Override
-    public void sendEffectToPassengers(MobEffectInstance p_289695_) {
-        if(SRPJudge.isSRPEffect(p_289695_.getEffect())){
-            return;
-        }
-        super.sendEffectToPassengers(p_289695_);
-    }
-    @Override
-    public void onEffectUpdated(MobEffectInstance p_147192_, boolean p_147193_, @javax.annotation.Nullable Entity p_147194_) {
-        if(SRPJudge.isSRPEffect(p_147192_.getEffect())){
-            return;
-        }
-        super.onEffectUpdated(p_147192_, p_147193_, p_147194_);
-    }
 
     protected int calculateFallDamage(float p_149389_, float p_149390_) {
         return super.calculateFallDamage(p_149389_, p_149390_) - 25;
@@ -854,13 +813,12 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
             }
         }
     }
-
     @Override
-    public boolean addEffect(MobEffectInstance instance, @Nullable Entity entity) {
+    public boolean addEffect(MobEffectInstance instance, @org.jetbrains.annotations.Nullable Entity entity) {
         if (instance.getEffect().getCategory() == MobEffectCategory.HARMFUL && instance.getAmplifier() < 1){
             return false;
         }
-        return !SRPJudge.isSRPEffect(instance.getEffect())&&super.addEffect(instance, entity);
+        return super.addEffect(instance, entity);
     }
     public List<ItemStack> getDroppedItems(int val) {
         List<ItemStack> drops = new ArrayList<>();
