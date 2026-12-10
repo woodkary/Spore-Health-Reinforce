@@ -451,7 +451,7 @@ public class HandlerEvents {
                             calamity.setSearchArea(pos);
                         }else if(entity1 instanceof Proto proto){
                             Signal signal = proto.getSignal();
-                            if(signal!=null&&signal.active()){
+                            if(signal!=null&&!signal.active()){
                                 continue;
                             }
                             proto.setSignal(new Signal(true,pos));
