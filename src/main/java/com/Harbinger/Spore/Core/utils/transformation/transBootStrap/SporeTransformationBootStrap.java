@@ -46,77 +46,46 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
         Map<ILaunchPluginService.Phase, List<ILaunchPluginService>> t2=new HashMap<>();
         Map<String,Class<?>> t3=new HashMap<>();
         //先解析before类
-        List<Class<?>> beforePluginClasses = resolveHiddenPlugins(
-                "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeLifeCycleCallSitePlugin",
-                "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMinecraftScreenFieldPlugin",
-                "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMobGetTargetCallSitePlugin",
-                "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeSRPSetHealthCallSitePlugin",
-                "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMinecraftForgeEventBusPlugin"
+        Map<ILaunchPluginService.Phase,List<Class<?>>> pluginClasses = resolveHiddenPlugins(
+                ILaunchPluginService.Phase.BEFORE,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeLifeCycleCallSitePlugin",
+                ILaunchPluginService.Phase.BEFORE,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMinecraftScreenFieldPlugin",
+                ILaunchPluginService.Phase.BEFORE,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMobGetTargetCallSitePlugin",
+                ILaunchPluginService.Phase.BEFORE,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeSRPSetHealthCallSitePlugin",
+                ILaunchPluginService.Phase.BEFORE,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMinecraftForgeEventBusPlugin"
         );
         //假设所有Constructor都是无参构造
-        for (Class<?> pluginClass : beforePluginClasses) {
-            Constructor constructor=null;
-            try {
-                constructor = pluginClass.getDeclaredConstructor();
-            }catch (NoSuchMethodException e) {
-                LogUtil.errorf("failed to find constructor for class %s", pluginClass.getName());
-            }
-            if(constructor!=null&&ClassUtil._new(pluginClass, constructor) instanceof ILaunchPluginService plugin){
-                t1.put(plugin.name(), plugin);
-                t2.computeIfAbsent(ILaunchPluginService.Phase.BEFORE,this).add(plugin);
-                t3.put(plugin.name(), pluginClass);
-                continue;
-            }
-            MethodHandles.Lookup lookup = ClassUtil.getLookup();
-            if(lookup==null){
-                continue;
-            }
-            try {
-                MethodType ctorType = MethodType.methodType(void.class);
-                MethodHandle handleCtor = lookup.findConstructor(pluginClass, ctorType);
-                Object instance = handleCtor.invoke();
-                if (instance instanceof ILaunchPluginService plugin) {
-                    t1.put(plugin.name(), plugin);
-                    t2.computeIfAbsent(ILaunchPluginService.Phase.BEFORE,this).add(plugin);
-                    t3.put(plugin.name(), pluginClass);
+        for (Map.Entry<ILaunchPluginService.Phase, List<Class<?>>> entry : pluginClasses.entrySet()) {
+            for (Class<?> pluginClass : entry.getValue()) {
+                Constructor constructor=null;
+                try {
+                    constructor = pluginClass.getDeclaredConstructor();
+                }catch (NoSuchMethodException e) {
+                    LogUtil.errorf("failed to find constructor for class %s", pluginClass.getName());
                 }
-            } catch (Throwable t) {
-                LogUtil.error("failed to instantiate class by lookup, fallback to reflection.");
+                if(constructor!=null&&ClassUtil._new(pluginClass, constructor) instanceof ILaunchPluginService plugin){
+                    t1.put(plugin.name(), plugin);
+                    t2.computeIfAbsent(entry.getKey(),this).add(plugin);
+                    t3.put(plugin.name(), pluginClass);
+                    continue;
+                }
+                MethodHandles.Lookup lookup = ClassUtil.getLookup();
+                if(lookup==null){
+                    continue;
+                }
+                try {
+                    MethodType ctorType = MethodType.methodType(void.class);
+                    MethodHandle handleCtor = lookup.findConstructor(pluginClass, ctorType);
+                    Object instance = handleCtor.invoke();
+                    if (instance instanceof ILaunchPluginService plugin) {
+                        t1.put(plugin.name(), plugin);
+                        t2.computeIfAbsent(entry.getKey(),this).add(plugin);
+                        t3.put(plugin.name(), pluginClass);
+                    }
+                } catch (Throwable t) {
+                    LogUtil.error("failed to instantiate class by lookup, fallback to reflection.");
+                }
             }
-        }
-        //再解析after类
-        List<Class<?>> afterPluginClasses = resolveHiddenPlugins(
 
-        );
-        for (Class<?> pluginClass : afterPluginClasses) {
-            Constructor constructor=null;
-            try {
-                constructor = pluginClass.getDeclaredConstructor();
-            }catch (NoSuchMethodException e) {
-                LogUtil.errorf("failed to find constructor for class %s", pluginClass.getName());
-            }
-            if(constructor!=null&&ClassUtil._new(pluginClass, constructor) instanceof ILaunchPluginService plugin){
-                t1.put(plugin.name(), plugin);
-                t2.computeIfAbsent(ILaunchPluginService.Phase.AFTER,this).add(plugin);
-                t3.put(plugin.name(), pluginClass);
-                continue;
-            }
-            MethodHandles.Lookup lookup = ClassUtil.getLookup();
-            if(lookup==null){
-                continue;
-            }
-            try {
-                MethodType ctorType = MethodType.methodType(void.class);
-                MethodHandle handleCtor = lookup.findConstructor(pluginClass, ctorType);
-                Object instance = handleCtor.invoke();
-                if (instance instanceof ILaunchPluginService plugin) {
-                    t1.put(plugin.name(), plugin);
-                    t2.computeIfAbsent(ILaunchPluginService.Phase.AFTER,this).add(plugin);
-                    t3.put(plugin.name(), pluginClass);
-                }
-            } catch (Throwable t) {
-                LogUtil.error("failed to instantiate class by lookup, fallback to reflection.");
-            }
         }
         protectedPluginsMap=Map.copyOf(t1);
         protectedPhaseMap=Map.copyOf(t2);
@@ -129,49 +98,104 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
     public Map<ILaunchPluginService.Phase, List<ILaunchPluginService>> protectedPhaseMap() {
         return protectedPhaseMap;
     }
-    private List<Class<?>> resolveHiddenPlugins(String n1) {
-        List<Class<?>> pluginClasses = new ArrayList<>();
+    private Map<ILaunchPluginService.Phase,List<Class<?>>> resolveHiddenPlugins(){
+        return Map.of();
+    }
+
+    private Map<ILaunchPluginService.Phase,List<Class<?>>> resolveHiddenPlugins(ILaunchPluginService.Phase p1, String n1) {
+        Map<ILaunchPluginService.Phase,List<Class<?>>> pluginClasses = new HashMap<>();
         Class<?> clazz=resolveHiddenPlugin(n1);
         if (clazz != null) {
-            pluginClasses.add(clazz);
+            pluginClasses.computeIfAbsent(p1,PhaseClassFunction.INSTANCE).add(clazz);
         }
         return pluginClasses;
     }
-    private List<Class<?>> resolveHiddenPlugins(String n1,String n2) {
-        List<Class<?>> pluginClasses = new ArrayList<>();
+    private Map<ILaunchPluginService.Phase,List<Class<?>>> resolveHiddenPlugins(ILaunchPluginService.Phase p1,String n1,ILaunchPluginService.Phase p2,String n2) {
+        Map<ILaunchPluginService.Phase,List<Class<?>>> pluginClasses = new HashMap<>();
         Class<?> clazz=resolveHiddenPlugin(n1);
         if (clazz != null) {
-            pluginClasses.add(clazz);
+            pluginClasses.computeIfAbsent(p1,PhaseClassFunction.INSTANCE).add(clazz);
         }
         clazz=resolveHiddenPlugin(n2);
         if (clazz != null) {
-            pluginClasses.add(clazz);
+            pluginClasses.computeIfAbsent(p2,PhaseClassFunction.INSTANCE).add(clazz);
         }
         return pluginClasses;
     }
-    private List<Class<?>> resolveHiddenPlugins(String n1,String n2,String n3) {
-        List<Class<?>> pluginClasses = new ArrayList<>();
+    private Map<ILaunchPluginService.Phase,List<Class<?>>> resolveHiddenPlugins(ILaunchPluginService.Phase p1, String n1,
+                                                                                ILaunchPluginService.Phase p2,String n2,
+                                                                                ILaunchPluginService.Phase p3,String n3) {
+        Map<ILaunchPluginService.Phase,List<Class<?>>> pluginClasses = new HashMap<>();
         Class<?> clazz=resolveHiddenPlugin(n1);
         if (clazz != null) {
-            pluginClasses.add(clazz);
+            pluginClasses.computeIfAbsent(p1,PhaseClassFunction.INSTANCE).add(clazz);
         }
         clazz=resolveHiddenPlugin(n2);
         if (clazz != null) {
-            pluginClasses.add(clazz);
+            pluginClasses.computeIfAbsent(p2,PhaseClassFunction.INSTANCE).add(clazz);
         }
         clazz=resolveHiddenPlugin(n3);
         if (clazz != null) {
-            pluginClasses.add(clazz);
+            pluginClasses.computeIfAbsent(p3,PhaseClassFunction.INSTANCE).add(clazz);
         }
         return pluginClasses;
     }
-    private List<Class<?>> resolveHiddenPlugins(String... classNames) {
-        List<Class<?>> pluginClasses = new ArrayList<>();
-        for (String className : classNames) {
-            Class<?> clazz=resolveHiddenPlugin(className);
-            if (clazz != null) {
-                pluginClasses.add(clazz);
-            }
+    private Map<ILaunchPluginService.Phase,List<Class<?>>> resolveHiddenPlugins(ILaunchPluginService.Phase p1, String n1,
+                                                                                ILaunchPluginService.Phase p2,String n2,
+                                                                                ILaunchPluginService.Phase p3,String n3,
+                                                                                ILaunchPluginService.Phase p4,String n4) {
+        Map<ILaunchPluginService.Phase,List<Class<?>>> pluginClasses = new HashMap<>();
+        Class<?> clazz=resolveHiddenPlugin(n1);
+        if (clazz != null) {
+            pluginClasses.computeIfAbsent(p1,PhaseClassFunction.INSTANCE).add(clazz);
+        }
+        clazz=resolveHiddenPlugin(n2);
+        if (clazz != null) {
+            pluginClasses.computeIfAbsent(p2,PhaseClassFunction.INSTANCE).add(clazz);
+        }
+        clazz=resolveHiddenPlugin(n3);
+        if (clazz != null) {
+            pluginClasses.computeIfAbsent(p3,PhaseClassFunction.INSTANCE).add(clazz);
+        }
+        clazz=resolveHiddenPlugin(n4);
+        if (clazz != null) {
+            pluginClasses.computeIfAbsent(p4,PhaseClassFunction.INSTANCE).add(clazz);
+        }
+        return pluginClasses;
+    }
+    private Map<ILaunchPluginService.Phase,List<Class<?>>> resolveHiddenPlugins(ILaunchPluginService.Phase p1, String n1,
+                                                                                ILaunchPluginService.Phase p2,String n2,
+                                                                                ILaunchPluginService.Phase p3,String n3,
+                                                                                ILaunchPluginService.Phase p4,String n4,
+                                                                                ILaunchPluginService.Phase p5,String n5) {
+        Map<ILaunchPluginService.Phase,List<Class<?>>> pluginClasses = new HashMap<>();
+        Class<?> clazz=resolveHiddenPlugin(n1);
+        if (clazz != null) {
+            pluginClasses.computeIfAbsent(p1,PhaseClassFunction.INSTANCE).add(clazz);
+        }
+        clazz=resolveHiddenPlugin(n2);
+        if (clazz != null) {
+            pluginClasses.computeIfAbsent(p2,PhaseClassFunction.INSTANCE).add(clazz);
+        }
+        clazz=resolveHiddenPlugin(n3);
+        if (clazz != null) {
+            pluginClasses.computeIfAbsent(p3,PhaseClassFunction.INSTANCE).add(clazz);
+        }
+        clazz=resolveHiddenPlugin(n4);
+        if (clazz != null) {
+            pluginClasses.computeIfAbsent(p4,PhaseClassFunction.INSTANCE).add(clazz);
+        }
+        clazz=resolveHiddenPlugin(n5);
+        if (clazz != null) {
+            pluginClasses.computeIfAbsent(p5,PhaseClassFunction.INSTANCE).add(clazz);
+        }
+        return pluginClasses;
+    }
+    private Map<ILaunchPluginService.Phase,List<Class<?>>> resolveHiddenPlugins(Map<ILaunchPluginService.Phase,String> maps) {
+        Map<ILaunchPluginService.Phase,List<Class<?>>> pluginClasses = new HashMap<>();
+        for (Map.Entry<ILaunchPluginService.Phase, String> entry : maps.entrySet()) {
+            Class<?> clazz=resolveHiddenPlugin(entry.getValue());
+            pluginClasses.computeIfAbsent(entry.getKey(),PhaseClassFunction.INSTANCE).add(clazz);
         }
         return pluginClasses;
     }
