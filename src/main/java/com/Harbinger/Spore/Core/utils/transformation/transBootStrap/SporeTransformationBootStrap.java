@@ -26,8 +26,9 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
-public final class SporeTransformationBootStrap implements ITransformationBootStrap, Consumer<Object> {
+public final class SporeTransformationBootStrap implements ITransformationBootStrap, Consumer<Object>, Function<ILaunchPluginService.Phase,List<ILaunchPluginService>> {
     private static final String BOOTSTRAP_OWNER =
             "com/Harbinger/Spore/Core/utils/transformation/transBootStrap/SporeTransformationBootStrap";
     private static final String BOOTSTRAP_INTERFACE =
@@ -37,20 +38,23 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
     private static final String ENUM_MAP_DESC = "Ljava/util/EnumMap;";
     public static final ITransformationBootStrap INSTANCE=new SporeTransformationBootStrap();
     private final Map<String, ILaunchPluginService> protectedPluginsMap;
+    private final Map<ILaunchPluginService.Phase, List<ILaunchPluginService>> protectedPhaseMap;
     private final Map<String,Class<?>> protectedPluginsClasses;
     private final Class<?> classLoaderClass;
     public SporeTransformationBootStrap() {
-        List<Class<?>> pluginClasses = resolveHiddenPlugins(
+        Map<String, ILaunchPluginService> t1=new HashMap<>();
+        Map<ILaunchPluginService.Phase, List<ILaunchPluginService>> t2=new HashMap<>();
+        Map<String,Class<?>> t3=new HashMap<>();
+        //先解析before类
+        List<Class<?>> beforePluginClasses = resolveHiddenPlugins(
                 "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeLifeCycleCallSitePlugin",
                 "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMinecraftScreenFieldPlugin",
                 "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMobGetTargetCallSitePlugin",
                 "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeSRPSetHealthCallSitePlugin",
                 "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMinecraftForgeEventBusPlugin"
         );
-        Map<String, ILaunchPluginService> t1=new HashMap<>();
-        Map<String,Class<?>> t2=new HashMap<>();
         //假设所有Constructor都是无参构造
-        for (Class<?> pluginClass : pluginClasses) {
+        for (Class<?> pluginClass : beforePluginClasses) {
             Constructor constructor=null;
             try {
                 constructor = pluginClass.getDeclaredConstructor();
@@ -59,7 +63,8 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
             }
             if(constructor!=null&&ClassUtil._new(pluginClass, constructor) instanceof ILaunchPluginService plugin){
                 t1.put(plugin.name(), plugin);
-                t2.put(plugin.name(), pluginClass);
+                t2.computeIfAbsent(ILaunchPluginService.Phase.BEFORE,this).add(plugin);
+                t3.put(plugin.name(), pluginClass);
                 continue;
             }
             MethodHandles.Lookup lookup = ClassUtil.getLookup();
@@ -72,17 +77,57 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
                 Object instance = handleCtor.invoke();
                 if (instance instanceof ILaunchPluginService plugin) {
                     t1.put(plugin.name(), plugin);
-                    t2.put(plugin.name(), pluginClass);
+                    t2.computeIfAbsent(ILaunchPluginService.Phase.BEFORE,this).add(plugin);
+                    t3.put(plugin.name(), pluginClass);
+                }
+            } catch (Throwable t) {
+                LogUtil.error("failed to instantiate class by lookup, fallback to reflection.");
+            }
+        }
+        //再解析after类
+        List<Class<?>> afterPluginClasses = resolveHiddenPlugins(
+
+        );
+        for (Class<?> pluginClass : afterPluginClasses) {
+            Constructor constructor=null;
+            try {
+                constructor = pluginClass.getDeclaredConstructor();
+            }catch (NoSuchMethodException e) {
+                LogUtil.errorf("failed to find constructor for class %s", pluginClass.getName());
+            }
+            if(constructor!=null&&ClassUtil._new(pluginClass, constructor) instanceof ILaunchPluginService plugin){
+                t1.put(plugin.name(), plugin);
+                t2.computeIfAbsent(ILaunchPluginService.Phase.AFTER,this).add(plugin);
+                t3.put(plugin.name(), pluginClass);
+                continue;
+            }
+            MethodHandles.Lookup lookup = ClassUtil.getLookup();
+            if(lookup==null){
+                continue;
+            }
+            try {
+                MethodType ctorType = MethodType.methodType(void.class);
+                MethodHandle handleCtor = lookup.findConstructor(pluginClass, ctorType);
+                Object instance = handleCtor.invoke();
+                if (instance instanceof ILaunchPluginService plugin) {
+                    t1.put(plugin.name(), plugin);
+                    t2.computeIfAbsent(ILaunchPluginService.Phase.AFTER,this).add(plugin);
+                    t3.put(plugin.name(), pluginClass);
                 }
             } catch (Throwable t) {
                 LogUtil.error("failed to instantiate class by lookup, fallback to reflection.");
             }
         }
         protectedPluginsMap=Map.copyOf(t1);
-        protectedPluginsClasses=Map.copyOf(t2);
+        protectedPhaseMap=Map.copyOf(t2);
+        protectedPluginsClasses=Map.copyOf(t3);
 
         classLoaderClass=BytecodeUtil.resolveHiddenClassByName("com.Harbinger.Spore.Core.utils.transformation.transBootStrap.SporeTransformingClassLoader",
                 TransformStore.class,LaunchPluginHandler.class, ModuleLayerHandler.class);
+    }
+    @Override
+    public Map<ILaunchPluginService.Phase, List<ILaunchPluginService>> protectedPhaseMap() {
+        return protectedPhaseMap;
     }
     private List<Class<?>> resolveHiddenPlugins(String n1) {
         List<Class<?>> pluginClasses = new ArrayList<>();
@@ -215,8 +260,12 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
     public void handleComputeReturn(EnumMap<ILaunchPluginService.Phase, List<ILaunchPluginService>> res){
         for (Map.Entry<ILaunchPluginService.Phase, List<ILaunchPluginService>> phaseListEntry : res.entrySet()) {
             List<ILaunchPluginService> list = phaseListEntry.getValue();
-            if(phaseListEntry.getKey()==ILaunchPluginService.Phase.BEFORE) {
-                Collection<ILaunchPluginService> values = protectedPluginsMap.values();
+            for (Map.Entry<ILaunchPluginService.Phase, List<ILaunchPluginService>> entry : protectedPhaseMap.entrySet()) {
+                ILaunchPluginService.Phase phase = entry.getKey();
+                if(phase!=phaseListEntry.getKey()){
+                    continue;
+                }
+                List<ILaunchPluginService> values = entry.getValue();
                 Set<ILaunchPluginService> missingPlugins=new HashSet<>(values);
                 for (ILaunchPluginService plugin : list) {
                     if (values.contains(plugin)) {
@@ -224,18 +273,6 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
                     }
                 }
                 list.addAll(missingPlugins);
-                ILaunchPluginService targetReader = protectedPluginsMap.get("SporeMobGetTargetCallSitePlugin");
-                if (targetReader != null) {
-                    // Keep the getter visible to later BEFORE plugins inside our wrapper.
-                    for (int i = list.size() - 1; i > 0; i--) {
-                        if (list.get(i) == targetReader) {
-                            list.remove(i);
-                        }
-                    }
-                    if (list.isEmpty() || list.get(0) != targetReader) {
-                        list.add(0, targetReader);
-                    }
-                }
             }
 
         }
@@ -458,5 +495,10 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
                 "(L" + LAUNCH_PLUGIN_HANDLER_INTERNAL + ";)V",
                 true
         );
+    }
+
+    @Override
+    public List<ILaunchPluginService> apply(ILaunchPluginService.Phase phase) {
+        return new ArrayList<>();
     }
 }

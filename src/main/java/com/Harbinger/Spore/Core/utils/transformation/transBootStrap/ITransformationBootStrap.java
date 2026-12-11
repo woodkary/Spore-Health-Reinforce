@@ -10,6 +10,8 @@ import java.util.Optional;
 import java.util.function.Predicate;
 
 public interface ITransformationBootStrap extends Predicate<Object> {
+    Map<ILaunchPluginService.Phase, List<ILaunchPluginService>> protectedPhaseMap();
+
     Map<String, ILaunchPluginService> protectedPluginsMap();
 
     void initPluginsMap(LaunchPluginHandler handler);
