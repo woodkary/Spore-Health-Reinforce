@@ -30,16 +30,20 @@ public final class SporeMobGetTargetCallSitePlugin implements ILaunchPluginServi
 
     @Override
     public EnumSet<Phase> handlesClass(Type classType, boolean isEmpty) {
-        return isEmpty ? EnumSet.noneOf(Phase.class) : EnumSet.of(Phase.BEFORE);
+        return isEmpty ? EnumSet.noneOf(Phase.class) : EnumSet.of(Phase.AFTER);
     }
     @Override
     public EnumSet<Phase> handlesClass(Type classType, boolean isEmpty, String reason) {
+        // Mixin 的字节码读取和帧计算必须看到未包装的调用点及局部变量布局。
+        if ("mixin".equals(reason) || "computing_frames".equals(reason)) {
+            return EnumSet.noneOf(Phase.class);
+        }
         return handlesClass(classType, isEmpty);
     }
 
     @Override
     public boolean processClass(Phase phase, ClassNode classNode, Type classType) {
-        if (phase != Phase.BEFORE || classNode == null || classNode.name == null || classNode.name.isEmpty()) {
+        if (phase != Phase.AFTER || classNode == null || classNode.name == null || classNode.name.isEmpty()) {
             return false;
         }
         SuperNameCache.INSTANCE.put(classNode.name, classNode.superName);
@@ -65,8 +69,16 @@ public final class SporeMobGetTargetCallSitePlugin implements ILaunchPluginServi
     }
 
     @Override
+    public boolean processClass(Phase phase, ClassNode classNode, Type classType, String reason) {
+        if ("mixin".equals(reason) || "computing_frames".equals(reason)) {
+            return false;
+        }
+        return processClass(phase, classNode, classType);
+    }
+
+    @Override
     public int processClassWithFlags(Phase phase, ClassNode classNode, Type classType, String reason) {
-        return processClass(phase, classNode, classType) ? ComputeFlags.COMPUTE_MAXS : ComputeFlags.NO_REWRITE;
+        return processClass(phase, classNode, classType, reason) ? ComputeFlags.COMPUTE_MAXS : ComputeFlags.NO_REWRITE;
     }
 
     private boolean isTargetGetter(MethodInsnNode call) {

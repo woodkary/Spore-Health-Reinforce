@@ -45,11 +45,11 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
         Map<String, ILaunchPluginService> t1=new HashMap<>();
         Map<ILaunchPluginService.Phase, List<ILaunchPluginService>> t2=new HashMap<>();
         Map<String,Class<?>> t3=new HashMap<>();
-        //先解析before类
+        //每个受保护插件只注册到其处理的阶段
         Map<ILaunchPluginService.Phase,List<Class<?>>> pluginClasses = resolveHiddenPlugins(
                 ILaunchPluginService.Phase.BEFORE,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeLifeCycleCallSitePlugin",
                 ILaunchPluginService.Phase.BEFORE,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMinecraftScreenFieldPlugin",
-                ILaunchPluginService.Phase.BEFORE,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMobGetTargetCallSitePlugin",
+                ILaunchPluginService.Phase.AFTER,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMobGetTargetCallSitePlugin",
                 ILaunchPluginService.Phase.BEFORE,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeSRPSetHealthCallSitePlugin",
                 ILaunchPluginService.Phase.BEFORE,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMinecraftForgeEventBusPlugin"
         );
@@ -322,15 +322,19 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
         replaceTransformingClassLoader();
     }
     @Override
-    public void handleComputeReturn(EnumMap<ILaunchPluginService.Phase, List<ILaunchPluginService>> res){
-        for (Map.Entry<ILaunchPluginService.Phase, List<ILaunchPluginService>> entry : protectedPhaseMap.entrySet()) {
-            //我自己的phase和插件
-            ILaunchPluginService.Phase phase = entry.getKey();
-            boolean isBefore=phase==ILaunchPluginService.Phase.BEFORE;
-            List<ILaunchPluginService> phasePlugins = entry.getValue();
-            //直接替换res中对应phase的List value，是BEFORE就先插入我自己的插件，AFTER就先插入原版的
-            List<ILaunchPluginService> newPhasePluginsInRes=isBefore?new ArrayList<>(phasePlugins):new ArrayList<>();
-            //再插入剩余的
+    public void handleComputeReturn(EnumMap<ILaunchPluginService.Phase, List<ILaunchPluginService>> res,
+                                    Type className, boolean isEmpty, String reason){
+        for (ILaunchPluginService.Phase phase : ILaunchPluginService.Phase.values()) {
+            List<ILaunchPluginService> phasePlugins = new ArrayList<>();
+            for (ILaunchPluginService plugin : protectedPhaseMap.getOrDefault(phase, List.of())) {
+                if (plugin.handlesClass(className, isEmpty, reason).contains(phase)) {
+                    phasePlugins.add(plugin);
+                }
+            }
+            boolean isBefore = phase == ILaunchPluginService.Phase.BEFORE;
+            // BEFORE 固定在最前，AFTER 固定在最后；仅加入当前类和 reason 接受的插件。
+            List<ILaunchPluginService> newPhasePluginsInRes =
+                    isBefore ? new ArrayList<>(phasePlugins) : new ArrayList<>();
             List<ILaunchPluginService> oldPhasePluginsInRes = res.get(phase);
             if(oldPhasePluginsInRes!=null&&!oldPhasePluginsInRes.isEmpty()){
                 for (ILaunchPluginService oldInRes : oldPhasePluginsInRes) {
@@ -345,9 +349,12 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
                 newPhasePluginsInRes.addAll(phasePlugins);
             }
 
-            //直接替换原来的List value
-            res.put(phase,newPhasePluginsInRes);
-
+            // 清理旧列表中的受保护实例和同名副本后，空阶段不参与调度。
+            if (newPhasePluginsInRes.isEmpty()) {
+                res.remove(phase);
+            } else {
+                res.put(phase, newPhasePluginsInRes);
+            }
         }
     }
     @Override
@@ -549,11 +556,14 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
                 "L" + BOOTSTRAP_INTERFACE + ";"
         );
         method.visitVarInsn(Opcodes.ALOAD, 5);
+        method.visitVarInsn(Opcodes.ALOAD, 1);
+        method.visitVarInsn(Opcodes.ILOAD, 2);
+        method.visitVarInsn(Opcodes.ALOAD, 3);
         method.visitMethodInsn(
                 Opcodes.INVOKEINTERFACE,
                 BOOTSTRAP_INTERFACE,
                 "handleComputeReturn",
-                "(" + ENUM_MAP_DESC + ")V",
+                "(" + ENUM_MAP_DESC + "Lorg/objectweb/asm/Type;ZLjava/lang/String;)V",
                 true
         );
         method.visitVarInsn(Opcodes.ALOAD, 5);

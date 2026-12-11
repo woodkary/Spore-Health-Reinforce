@@ -20,7 +20,6 @@ public final class SporeLaunchPluginHandler extends LaunchPluginHandler {
     private final Marker LAUNCHPLUGIN=MarkerManager.getMarker("LAUNCHPLUGIN").addParents(MODLAUNCHER);
     private final Map<String, ILaunchPluginService> plugins1;
     private final Map<String, ILaunchPluginService> protectedPluginsMap = SporeTransformationBootStrap.INSTANCE.protectedPluginsMap();
-    private final Map<ILaunchPluginService.Phase, List<ILaunchPluginService>> protectedPhaseMap=SporeTransformationBootStrap.INSTANCE.protectedPhaseMap();
 
     public SporeLaunchPluginHandler(ModuleLayerHandler layerHandler,LaunchPluginHandler delegate) {
         super(layerHandler);
@@ -50,10 +49,6 @@ public final class SporeLaunchPluginHandler extends LaunchPluginHandler {
         ClassUtil.setFieldValue(LaunchPluginHandler.class,"plugins",this,plugins1);
         Set<ILaunchPluginService> uniqueValues = new HashSet<>();
         EnumMap<ILaunchPluginService.Phase, List<ILaunchPluginService>> phaseObjectEnumMap = new EnumMap<>(ILaunchPluginService.Phase.class);
-        List<ILaunchPluginService> beforePlugins = protectedPhaseMap.get(ILaunchPluginService.Phase.BEFORE);
-        if (beforePlugins != null && !beforePlugins.isEmpty()) {
-            phaseObjectEnumMap.computeIfAbsent(ILaunchPluginService.Phase.BEFORE, SporeTransformationBootStrap.INSTANCE).addAll(beforePlugins);
-        }
         for(Map.Entry<String,ILaunchPluginService> entry: this.plugins1.entrySet()) {
             String key = entry.getKey();
             ILaunchPluginService plugin=entry.getValue();
@@ -70,10 +65,7 @@ public final class SporeLaunchPluginHandler extends LaunchPluginHandler {
                 }
             }
         }
-        List<ILaunchPluginService> afterPlugins = protectedPhaseMap.get(ILaunchPluginService.Phase.AFTER);
-        if (afterPlugins != null && !afterPlugins.isEmpty()) {
-            phaseObjectEnumMap.computeIfAbsent(ILaunchPluginService.Phase.AFTER, SporeTransformationBootStrap.INSTANCE).addAll(afterPlugins);
-        }
+        SporeTransformationBootStrap.INSTANCE.handleComputeReturn(phaseObjectEnumMap, className, isEmpty, reason);
 
         LOGGER.debug(LAUNCHPLUGIN, "LaunchPluginService {}", () -> phaseObjectEnumMap);
         return phaseObjectEnumMap;

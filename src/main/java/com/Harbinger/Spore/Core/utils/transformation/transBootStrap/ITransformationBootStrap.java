@@ -2,6 +2,7 @@ package com.Harbinger.Spore.Core.utils.transformation.transBootStrap;
 
 import cpw.mods.modlauncher.LaunchPluginHandler;
 import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
+import org.objectweb.asm.Type;
 
 import java.util.EnumMap;
 import java.util.List;
@@ -17,7 +18,12 @@ public interface ITransformationBootStrap extends Predicate<Object>, Function<IL
 
     void initPluginsMap(LaunchPluginHandler handler);
 
-    void handleComputeReturn(EnumMap<ILaunchPluginService.Phase, List<ILaunchPluginService>> res);
+    void handleComputeReturn(
+            EnumMap<ILaunchPluginService.Phase, List<ILaunchPluginService>> res,
+            Type className,
+            boolean isEmpty,
+            String reason
+    );
 
     Optional<ILaunchPluginService> handleGetReturn(LaunchPluginHandler handler, String name, Optional<ILaunchPluginService> initialValue);
 
