@@ -50,18 +50,14 @@ public final class SporeLaunchPluginHandler extends LaunchPluginHandler {
         ClassUtil.setFieldValue(LaunchPluginHandler.class,"plugins",this,plugins1);
         Set<ILaunchPluginService> uniqueValues = new HashSet<>();
         EnumMap<ILaunchPluginService.Phase, List<ILaunchPluginService>> phaseObjectEnumMap = new EnumMap<>(ILaunchPluginService.Phase.class);
-        Set<String> visitedPluginNames=new HashSet<>();
-        for (Map.Entry<ILaunchPluginService.Phase, List<ILaunchPluginService>> entry : protectedPhaseMap.entrySet()) {
-            ILaunchPluginService.Phase phase = entry.getKey();
-            List<ILaunchPluginService> phasePlugins = entry.getValue();
-            phaseObjectEnumMap.put(phase, new ArrayList<>(phasePlugins));
-            visitedPluginNames.addAll(phasePlugins.stream().map(ILaunchPluginService::name).toList());
-        }
+        List<ILaunchPluginService> beforePlugins = protectedPhaseMap.get(ILaunchPluginService.Phase.BEFORE);
+        phaseObjectEnumMap.put(ILaunchPluginService.Phase.BEFORE, new ArrayList<>(beforePlugins));
         for(Map.Entry<String,ILaunchPluginService> entry: this.plugins1.entrySet()) {
-            if(visitedPluginNames.contains(entry.getKey())){
+            String key = entry.getKey();
+            ILaunchPluginService plugin=entry.getValue();
+            if(protectedPluginsMap.containsKey(key)&& protectedPluginsMap.containsValue(plugin)){
                 continue;
             }
-            ILaunchPluginService plugin=entry.getValue();
             for(ILaunchPluginService.Phase ph : plugin.handlesClass(className, isEmpty, reason)) {
                 (phaseObjectEnumMap.computeIfAbsent(ph, (e) -> new ArrayList<>())).add(plugin);
                 if (uniqueValues.add(plugin)) {

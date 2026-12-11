@@ -326,10 +326,11 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
         for (Map.Entry<ILaunchPluginService.Phase, List<ILaunchPluginService>> entry : protectedPhaseMap.entrySet()) {
             //我自己的phase和插件
             ILaunchPluginService.Phase phase = entry.getKey();
+            boolean isBefore=phase==ILaunchPluginService.Phase.BEFORE;
             List<ILaunchPluginService> phasePlugins = entry.getValue();
             Set<ILaunchPluginService> myPlugins=new HashSet<>(phasePlugins);
             //直接替换res中对应phase的List value，先插入我自己的插件
-            List<ILaunchPluginService> newPhasePluginsInRes=new ArrayList<>(phasePlugins);
+            List<ILaunchPluginService> newPhasePluginsInRes=isBefore?new ArrayList<>(phasePlugins):new ArrayList<>();
             //再插入剩余的
             List<ILaunchPluginService> oldPhasePluginsInRes = res.get(phase);
             if(oldPhasePluginsInRes!=null&&!oldPhasePluginsInRes.isEmpty()){
@@ -340,6 +341,9 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
                         newPhasePluginsInRes.add(oldInRes);
                     }
                 }
+            }
+            if(!isBefore){
+                newPhasePluginsInRes.addAll(phasePlugins);
             }
 
             //直接替换原来的List value
