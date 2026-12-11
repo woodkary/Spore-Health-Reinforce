@@ -233,6 +233,7 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
         for (Map.Entry<ILaunchPluginService.Phase, List<String>> entry : maps.entrySet()) {
             for (String name : entry.getValue()) {
                 Class<?> clazz=resolveHiddenPlugin(name);
+                if(clazz==null) continue;
                 pluginClasses.computeIfAbsent(entry.getKey(),PhaseClassFunction.INSTANCE).add(clazz);
             }
 
@@ -333,7 +334,9 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
             List<ILaunchPluginService> oldPhasePluginsInRes = res.get(phase);
             if(oldPhasePluginsInRes!=null&&!oldPhasePluginsInRes.isEmpty()){
                 for (ILaunchPluginService oldInRes : oldPhasePluginsInRes) {
-                    if(!myPlugins.contains(oldInRes)){
+                    if(oldInRes != null&&
+                            !myPlugins.contains(oldInRes)&&
+                            !protectedPluginsMap.containsKey(oldInRes.name())){
                         newPhasePluginsInRes.add(oldInRes);
                     }
                 }
