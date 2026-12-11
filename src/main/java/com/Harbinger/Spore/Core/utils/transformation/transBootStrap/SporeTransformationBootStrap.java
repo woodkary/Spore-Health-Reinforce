@@ -88,7 +88,11 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
 
         }
         protectedPluginsMap=Map.copyOf(t1);
-        protectedPhaseMap=Map.copyOf(t2);
+        Map<ILaunchPluginService.Phase, List<ILaunchPluginService>> t2_5=new HashMap<>();
+        for (Map.Entry<ILaunchPluginService.Phase, List<ILaunchPluginService>> entry : t2.entrySet()) {
+            t2_5.put(entry.getKey(),List.copyOf(entry.getValue()));
+        }
+        protectedPhaseMap=Map.copyOf(t2_5);
         protectedPluginsClasses=Map.copyOf(t3);
 
         classLoaderClass=BytecodeUtil.resolveHiddenClassByName("com.Harbinger.Spore.Core.utils.transformation.transBootStrap.SporeTransformingClassLoader",
@@ -191,11 +195,47 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
         }
         return pluginClasses;
     }
-    private Map<ILaunchPluginService.Phase,List<Class<?>>> resolveHiddenPlugins(Map<ILaunchPluginService.Phase,String> maps) {
+    private Map<ILaunchPluginService.Phase,List<Class<?>>> resolveHiddenPlugins(ILaunchPluginService.Phase p1, String n1,
+                                                                                ILaunchPluginService.Phase p2,String n2,
+                                                                                ILaunchPluginService.Phase p3,String n3,
+                                                                                ILaunchPluginService.Phase p4,String n4,
+                                                                                ILaunchPluginService.Phase p5,String n5,
+                                                                                ILaunchPluginService.Phase p6,String n6) {
         Map<ILaunchPluginService.Phase,List<Class<?>>> pluginClasses = new HashMap<>();
-        for (Map.Entry<ILaunchPluginService.Phase, String> entry : maps.entrySet()) {
-            Class<?> clazz=resolveHiddenPlugin(entry.getValue());
-            pluginClasses.computeIfAbsent(entry.getKey(),PhaseClassFunction.INSTANCE).add(clazz);
+        Class<?> clazz=resolveHiddenPlugin(n1);
+        if (clazz != null) {
+            pluginClasses.computeIfAbsent(p1,PhaseClassFunction.INSTANCE).add(clazz);
+        }
+        clazz=resolveHiddenPlugin(n2);
+        if (clazz != null) {
+            pluginClasses.computeIfAbsent(p2,PhaseClassFunction.INSTANCE).add(clazz);
+        }
+        clazz=resolveHiddenPlugin(n3);
+        if (clazz != null) {
+            pluginClasses.computeIfAbsent(p3,PhaseClassFunction.INSTANCE).add(clazz);
+        }
+        clazz=resolveHiddenPlugin(n4);
+        if (clazz != null) {
+            pluginClasses.computeIfAbsent(p4,PhaseClassFunction.INSTANCE).add(clazz);
+        }
+        clazz=resolveHiddenPlugin(n5);
+        if (clazz != null) {
+            pluginClasses.computeIfAbsent(p5,PhaseClassFunction.INSTANCE).add(clazz);
+        }
+        clazz=resolveHiddenPlugin(n6);
+        if (clazz != null) {
+            pluginClasses.computeIfAbsent(p6,PhaseClassFunction.INSTANCE).add(clazz);
+        }
+        return pluginClasses;
+    }
+    private Map<ILaunchPluginService.Phase,List<Class<?>>> resolveHiddenPlugins(Map<ILaunchPluginService.Phase,List<String>> maps) {
+        Map<ILaunchPluginService.Phase,List<Class<?>>> pluginClasses = new HashMap<>();
+        for (Map.Entry<ILaunchPluginService.Phase, List<String>> entry : maps.entrySet()) {
+            for (String name : entry.getValue()) {
+                Class<?> clazz=resolveHiddenPlugin(name);
+                pluginClasses.computeIfAbsent(entry.getKey(),PhaseClassFunction.INSTANCE).add(clazz);
+            }
+
         }
         return pluginClasses;
     }
@@ -282,22 +322,21 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
     }
     @Override
     public void handleComputeReturn(EnumMap<ILaunchPluginService.Phase, List<ILaunchPluginService>> res){
-        for (Map.Entry<ILaunchPluginService.Phase, List<ILaunchPluginService>> phaseListEntry : res.entrySet()) {
-            List<ILaunchPluginService> list = phaseListEntry.getValue();
-            for (Map.Entry<ILaunchPluginService.Phase, List<ILaunchPluginService>> entry : protectedPhaseMap.entrySet()) {
-                ILaunchPluginService.Phase phase = entry.getKey();
-                if(phase!=phaseListEntry.getKey()){
-                    continue;
+        for (Map.Entry<ILaunchPluginService.Phase, List<ILaunchPluginService>> entry : protectedPhaseMap.entrySet()) {
+            //我自己的phase和插件
+            ILaunchPluginService.Phase phase = entry.getKey();
+            List<ILaunchPluginService> phasePlugins = entry.getValue();
+            Set<ILaunchPluginService> myPlugins=new HashSet<>(phasePlugins);
+            //直接替换res中对应phase的List value，先插入我自己的插件
+            List<ILaunchPluginService> newPhasePluginsInRes=new ArrayList<>(phasePlugins);
+            //再插入剩余的
+            for (ILaunchPluginService oldInRes : res.get(phase)) {
+                if(!myPlugins.contains(oldInRes)){
+                    newPhasePluginsInRes.add(oldInRes);
                 }
-                List<ILaunchPluginService> values = entry.getValue();
-                Set<ILaunchPluginService> missingPlugins=new HashSet<>(values);
-                for (ILaunchPluginService plugin : list) {
-                    if (values.contains(plugin)) {
-                        missingPlugins.remove(plugin);
-                    }
-                }
-                list.addAll(missingPlugins);
             }
+            //直接替换原来的List value
+            res.put(phase,newPhasePluginsInRes);
 
         }
     }
@@ -392,8 +431,17 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
             if (launcher == null) {
                 return;
             }
-            ClassUtil.setFieldValue(Launcher.class,"launchPlugins",launcher,sporeLaunchPluginHandler(handler));
-
+            LaunchPluginHandler spored = sporeLaunchPluginHandler(handler);
+            ClassUtil.setFieldValue(Launcher.class,"launchPlugins",launcher, spored);
+            Object cl = ClassUtil.getFieldValue(Launcher.class, launcher, "classLoader");
+            if(!(cl instanceof TransformingClassLoader transClassLoader) ){
+                return;
+            }
+            Object ct = ClassUtil.getFieldValue(TransformingClassLoader.class, transClassLoader, "classTransformer");
+            if(!(ct instanceof ClassTransformer classTransformer)){
+                return;
+            }
+            ClassUtil.setFieldValue(ClassTransformer.class,"pluginHandler",classTransformer,spored);
         }
     }
     private LaunchPluginHandler sporeLaunchPluginHandler(LaunchPluginHandler delegate){
