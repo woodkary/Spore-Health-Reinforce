@@ -335,7 +335,7 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
             if(oldPhasePluginsInRes!=null&&!oldPhasePluginsInRes.isEmpty()){
                 for (ILaunchPluginService oldInRes : oldPhasePluginsInRes) {
                     if(oldInRes != null&&
-                            !protectedPluginsMap.containsKey(oldInRes.name())&&
+                            !(oldInRes.name()==null||protectedPluginsMap.containsKey(oldInRes.name()))&&
                             !protectedPluginsMap.containsValue(oldInRes)){
                         newPhasePluginsInRes.add(oldInRes);
                     }
