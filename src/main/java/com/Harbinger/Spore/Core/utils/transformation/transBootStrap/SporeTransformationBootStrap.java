@@ -28,7 +28,7 @@ import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-public final class SporeTransformationBootStrap implements ITransformationBootStrap, Consumer<Object>, Function<ILaunchPluginService.Phase,List<ILaunchPluginService>> {
+public final class SporeTransformationBootStrap implements ITransformationBootStrap, Consumer<Object> {
     private static final String BOOTSTRAP_OWNER =
             "com/Harbinger/Spore/Core/utils/transformation/transBootStrap/SporeTransformationBootStrap";
     private static final String BOOTSTRAP_INTERFACE =
@@ -328,16 +328,15 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
             ILaunchPluginService.Phase phase = entry.getKey();
             boolean isBefore=phase==ILaunchPluginService.Phase.BEFORE;
             List<ILaunchPluginService> phasePlugins = entry.getValue();
-            Set<ILaunchPluginService> myPlugins=new HashSet<>(phasePlugins);
-            //直接替换res中对应phase的List value，先插入我自己的插件
+            //直接替换res中对应phase的List value，是BEFORE就先插入我自己的插件，AFTER就先插入原版的
             List<ILaunchPluginService> newPhasePluginsInRes=isBefore?new ArrayList<>(phasePlugins):new ArrayList<>();
             //再插入剩余的
             List<ILaunchPluginService> oldPhasePluginsInRes = res.get(phase);
             if(oldPhasePluginsInRes!=null&&!oldPhasePluginsInRes.isEmpty()){
                 for (ILaunchPluginService oldInRes : oldPhasePluginsInRes) {
                     if(oldInRes != null&&
-                            !myPlugins.contains(oldInRes)&&
-                            !protectedPluginsMap.containsKey(oldInRes.name())){
+                            !protectedPluginsMap.containsKey(oldInRes.name())&&
+                            !protectedPluginsMap.containsValue(oldInRes)){
                         newPhasePluginsInRes.add(oldInRes);
                     }
                 }

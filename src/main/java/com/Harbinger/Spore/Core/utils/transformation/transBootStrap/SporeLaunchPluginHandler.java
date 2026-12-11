@@ -51,7 +51,7 @@ public final class SporeLaunchPluginHandler extends LaunchPluginHandler {
         Set<ILaunchPluginService> uniqueValues = new HashSet<>();
         EnumMap<ILaunchPluginService.Phase, List<ILaunchPluginService>> phaseObjectEnumMap = new EnumMap<>(ILaunchPluginService.Phase.class);
         List<ILaunchPluginService> beforePlugins = protectedPhaseMap.get(ILaunchPluginService.Phase.BEFORE);
-        phaseObjectEnumMap.put(ILaunchPluginService.Phase.BEFORE, new ArrayList<>(beforePlugins));
+        phaseObjectEnumMap.computeIfAbsent(ILaunchPluginService.Phase.BEFORE,SporeTransformationBootStrap.INSTANCE).addAll(beforePlugins);
         for(Map.Entry<String,ILaunchPluginService> entry: this.plugins1.entrySet()) {
             String key = entry.getKey();
             ILaunchPluginService plugin=entry.getValue();
@@ -65,6 +65,8 @@ public final class SporeLaunchPluginHandler extends LaunchPluginHandler {
                 }
             }
         }
+        List<ILaunchPluginService> afterPlugins = protectedPhaseMap.get(ILaunchPluginService.Phase.AFTER);
+        phaseObjectEnumMap.computeIfAbsent(ILaunchPluginService.Phase.BEFORE,SporeTransformationBootStrap.INSTANCE).addAll(afterPlugins);
 
         LOGGER.debug(LAUNCHPLUGIN, "LaunchPluginService {}", () -> phaseObjectEnumMap);
         return phaseObjectEnumMap;

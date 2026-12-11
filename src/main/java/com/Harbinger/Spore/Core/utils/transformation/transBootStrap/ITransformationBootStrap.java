@@ -7,9 +7,10 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
-public interface ITransformationBootStrap extends Predicate<Object> {
+public interface ITransformationBootStrap extends Predicate<Object>, Function<ILaunchPluginService.Phase,List<ILaunchPluginService>> {
     Map<ILaunchPluginService.Phase, List<ILaunchPluginService>> protectedPhaseMap();
 
     Map<String, ILaunchPluginService> protectedPluginsMap();
