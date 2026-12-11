@@ -330,11 +330,15 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
             //直接替换res中对应phase的List value，先插入我自己的插件
             List<ILaunchPluginService> newPhasePluginsInRes=new ArrayList<>(phasePlugins);
             //再插入剩余的
-            for (ILaunchPluginService oldInRes : res.get(phase)) {
-                if(!myPlugins.contains(oldInRes)){
-                    newPhasePluginsInRes.add(oldInRes);
+            List<ILaunchPluginService> oldPhasePluginsInRes = res.get(phase);
+            if(oldPhasePluginsInRes!=null&&!oldPhasePluginsInRes.isEmpty()){
+                for (ILaunchPluginService oldInRes : oldPhasePluginsInRes) {
+                    if(!myPlugins.contains(oldInRes)){
+                        newPhasePluginsInRes.add(oldInRes);
+                    }
                 }
             }
+
             //直接替换原来的List value
             res.put(phase,newPhasePluginsInRes);
 
