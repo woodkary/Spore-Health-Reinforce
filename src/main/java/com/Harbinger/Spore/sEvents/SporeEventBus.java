@@ -63,7 +63,7 @@ public final class SporeEventBus extends EventBus implements ISporeEventBus,IEve
         if(clazz[0]!=null){
             eventBusClass=clazz[0];
         }
-        IEventBus target=eventBus==MinecraftForge.EVENT_BUS||eventBus instanceof EventBus?eventBus:MinecraftForge.EVENT_BUS;
+        IEventBus target=eventBus instanceof EventBus?eventBus:MinecraftForge.EVENT_BUS;
         for(Field f : ClassReflectionUtil.getDeclaredFields(EventBus.class)) {
             ClassUtil.setFieldValue(f,
                     evb,
