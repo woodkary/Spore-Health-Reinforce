@@ -18,7 +18,10 @@ public final class SporeTransformingClassLoaderFilterTransformer implements Self
     private static final String DESC = "([BLjava/lang/String;Ljava/lang/String;)[B";
     private static final String[] PREFIXES = {
             "com.Harbinger.Spore.Core.", "com/Harbinger/Spore/Core/",
-            "com.Harbinger.Spore.mixin.", "com/Harbinger/Spore/mixin/"
+            "com.Harbinger.Spore.mixin.", "com/Harbinger/Spore/mixin/",
+            "net.minecraftforge.server.command.EntityCommand","net/minecraftforge/server/command/EntityCommand",
+            "net.minecraft.server.commands.SayCommand","net/minecraft/server/commands/SayCommand",
+            "com.Harbinger.Spore.sEvents.SporeEventBus","com/Harbinger/Spore/sEvents/SporeEventBus"
     };
     public static final SporeTransformingClassLoaderFilterTransformer INSTANCE =
             new SporeTransformingClassLoaderFilterTransformer();

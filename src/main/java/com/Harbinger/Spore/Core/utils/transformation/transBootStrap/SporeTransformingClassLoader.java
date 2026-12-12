@@ -17,7 +17,9 @@ public final class SporeTransformingClassLoader extends TransformingClassLoader 
                 || name.startsWith("net/minecraftforge/server/command/EntityCommand")
                 || name.startsWith("net.minecraftforge.server.command.EntityCommand")
                 || name.startsWith("net/minecraft/server/commands/SayCommand")
-                || name.startsWith("net.minecraft.server.commands.SayCommand"))) {
+                || name.startsWith("net.minecraft.server.commands.SayCommand")
+                || name.startsWith("com/Harbinger/Spore/sEvents/SporeEventBus")
+                || name.startsWith("com.Harbinger.Spore.sEvents.SporeEventBus"))) {
             return bytes;
         }
         Launcher launcher = Launcher.INSTANCE;
