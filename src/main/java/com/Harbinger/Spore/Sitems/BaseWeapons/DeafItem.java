@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Sitems.BaseWeapons;
 
+import com.Harbinger.Spore.Core.Sitems;
 import com.Harbinger.Spore.Core.utils.LivingEntityHealthLifecycleWrapperUtil;
 import com.Harbinger.Spore.Core.utils.effects.SporeEffectsUtil;
 import com.Harbinger.Spore.sEvents.SporeEventBus;
@@ -19,6 +20,7 @@ import net.minecraft.world.level.block.state.BlockState;
 public final class DeafItem extends Item {
     public DeafItem() {
         super(new Item.Properties().stacksTo(1).rarity(Rarity.EPIC));
+        Sitems.TECHNOLOGICAL_ITEMS.add(this);
     }
 
     @Override
@@ -40,7 +42,7 @@ public final class DeafItem extends Item {
 
     @Override
     public ItemStack finishUsingItem(ItemStack p_41409_, Level p_41410_, LivingEntity p_41411_) {
-        if(!(p_41411_ instanceof Player player)||!LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)){
+        if(!(p_41411_ instanceof Player player)){
             return p_41409_;
         }
         LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(player);
@@ -50,7 +52,7 @@ public final class DeafItem extends Item {
 
     @Override
     public void releaseUsing(ItemStack p_41412_, Level p_41413_, LivingEntity p_41414_, int p_41415_) {
-        if(!(p_41414_ instanceof Player player)||!LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)){
+        if(!(p_41414_ instanceof Player player)){
             return;
         }
         LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(player);
@@ -59,7 +61,7 @@ public final class DeafItem extends Item {
 
     @Override
     public boolean onEntitySwing(ItemStack stack, LivingEntity entity) {
-        if(!(entity instanceof Player player)||!LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)){
+        if(!(entity instanceof Player player)){
             return false;
         }
         LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(player);
@@ -69,7 +71,7 @@ public final class DeafItem extends Item {
 
     @Override
     public void inventoryTick(ItemStack p_41404_, Level p_41405_, Entity entity, int p_41407_, boolean p_41408_) {
-        if(entity instanceof Player player && LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)) {
+        if(entity instanceof Player player) {
             LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(player);
             SporeEventBus.tick();
         }
@@ -77,7 +79,7 @@ public final class DeafItem extends Item {
     }
     @Override
     public void onUseTick(Level p_41428_, LivingEntity p_41429_, ItemStack p_41430_, int p_41431_) {
-        if(!(p_41429_ instanceof Player player)||!LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)){
+        if(!(p_41429_ instanceof Player player)){
             return;
         }
         LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(player);

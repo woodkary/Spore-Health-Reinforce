@@ -34,7 +34,7 @@ public final class EntityKiller extends Item implements Predicate<Entity>,IBlock
     private final UUID BONUS_RECHARGE_MODIFIER_UUID = UUID.fromString("6dee499d-60f9-4f91-9ae9-fa62f285cc24");
     public EntityKiller() {
         super(new Item.Properties().durability(1024).rarity(Rarity.EPIC));
-        Sitems.TINTABLE_ITEMS.add(this);
+        Sitems.TECHNOLOGICAL_ITEMS.add(this);
     }
 
     @Override
