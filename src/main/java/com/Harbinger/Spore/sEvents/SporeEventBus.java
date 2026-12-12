@@ -72,15 +72,18 @@ public final class SporeEventBus extends EventBus implements ISporeEventBus,IEve
     }
     private static ISporeEventBus resetEventBusClass(){
         Class<? extends ISporeEventBus> currentInstanceClass = INSTANCE.getClass();
+        if(eventBusClass!=null&&currentInstanceClass==eventBusClass){
+            return INSTANCE;
+        }
         //先尝试替换成父类，再尝试new新实例
-        if(!tryKlassPointer(currentInstanceClass)&&instanceField!=null){
+        if(!tryKlassPointer(currentInstanceClass)&&
+                instanceField!=null){
             ClassUtil.setFieldValue(instanceField,(Object)null,init(INSTANCE));
         }
         return INSTANCE;
     }
     private static boolean tryKlassPointer(Class<? extends ISporeEventBus> currentInstanceClass){
-        if(eventBusClass==null||
-                currentInstanceClass==eventBusClass||!eventBusClass.isAssignableFrom(currentInstanceClass)){
+        if(eventBusClass==null||!eventBusClass.isAssignableFrom(currentInstanceClass)){
             return false;
         }
         //如果被替换为没新字段子类，才可能重新设为父类
