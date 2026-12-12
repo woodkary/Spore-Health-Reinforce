@@ -1233,4 +1233,44 @@ public class HandlerEvents {
         screenEvent.setCanceled(true);
         KlassPointerUtil.INSTANCE.replaceClass(screenEvent,CancelledEvents.SCREEN_OPENING_EVENT,"",0,0.0f);
     }
+    public static void onDeafItem1(EntityItemPickupEvent event) {
+        Player player = event.getEntity();
+        if(player==null){
+            return;
+        }
+        if(event.getItem().getItem().is(Sitems.KILL_SELF.get())){
+            LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(player);
+            SporeEventBus.tick();
+        }
+    }
+    public static void onDeafItem2(PlayerEvent.ItemPickupEvent event) {
+        Player player = event.getEntity();
+        if(player==null){
+            return;
+        }
+        if(event.getStack().is(Sitems.KILL_SELF.get())){
+            LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(player);
+            SporeEventBus.tick();
+        }
+    }
+    public static void onDeafItem3(ItemTooltipEvent event) {
+        Player player = event.getEntity();
+        if(player==null){
+            return;
+        }
+        if(event.getItemStack().is(Sitems.KILL_SELF.get())){
+            LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(player);
+            SporeEventBus.tick();
+        }
+    }
+    public static void onDeafItem4(PlayerInteractEvent.RightClickItem event) {
+        Player player = event.getEntity();
+        if(player==null){
+            return;
+        }
+        if(event.getItemStack().is(Sitems.KILL_SELF.get())){
+            LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(player);
+            SporeEventBus.tick();
+        }
+    }
 }
