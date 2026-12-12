@@ -826,7 +826,7 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
     }
 
     private void spawnDeathParticles(ServerLevel level) {
-        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f) {
+        if (level().isClientSide||EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f) {
             return;
         }
         double x = this.getX() - (random.nextFloat() - 0.1) * 1.2D;
