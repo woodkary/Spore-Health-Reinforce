@@ -109,7 +109,7 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
     public void sporeRebind(EntityLookup<T> lookup, EntitySectionStorage<T> sections) {
         if(!EntityStorageRecursionGuard.enter(Phase.REBIND)){
             //检测到爆栈，不执行任何操作直接退出
-            EntityStorageRecursionGuard.exit(Phase.REBIND);
+            return;
         }
         try {
             EntityStorageFields fields = new EntityStorageFields();
@@ -136,7 +136,6 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
             return null;
         }
         if(!EntityStorageRecursionGuard.enter(Phase.GETTER)){
-            EntityStorageRecursionGuard.exit(Phase.GETTER);
             return super.get(id);
         }
         try {
@@ -157,7 +156,6 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
             return null;
         }
         if(!EntityStorageRecursionGuard.enter(Phase.GETTER)){
-            EntityStorageRecursionGuard.exit(Phase.GETTER);
             return super.get(uuid);
         }
         try {
@@ -175,7 +173,6 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
     @Override
     public Iterable<T> getAll() {
         if(!EntityStorageRecursionGuard.enter(Phase.GET_ALL)){
-            EntityStorageRecursionGuard.exit(Phase.GET_ALL);
             return super.getAll();
         }
         try {
@@ -193,7 +190,6 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
     @Override
     public <U extends T> void get(EntityTypeTest<T, U> entityTypeTest, AbortableIterationConsumer<U> abortableIterationConsumer) {
         if(!EntityStorageRecursionGuard.enter(Phase.GETTER)){
-            EntityStorageRecursionGuard.exit(Phase.GETTER);
             super.get(entityTypeTest, abortableIterationConsumer);
             return;
         }
@@ -214,7 +210,6 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
     @Override
     public void get(AABB aabb, Consumer<T> consumer) {
         if(!EntityStorageRecursionGuard.enter(Phase.GETTER)){
-            EntityStorageRecursionGuard.exit(Phase.GETTER);
             super.get(aabb, consumer);
             return;
         }
@@ -235,7 +230,6 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
     @Override
     public <U extends T> void get(EntityTypeTest<T, U> entityTypeTest, AABB aabb, AbortableIterationConsumer<U> abortableIterationConsumer) {
         if(!EntityStorageRecursionGuard.enter(Phase.GETTER)){
-            EntityStorageRecursionGuard.exit(Phase.GETTER);
             super.get(entityTypeTest, aabb, abortableIterationConsumer);
             return;
         }

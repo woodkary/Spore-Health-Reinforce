@@ -71,7 +71,9 @@ public final class EntityStorageViews {
         }
 
         @Override public Iterator<T> iterator() {
-            EntityStorageRecursionGuard.enter(Phase.ITERATOR);
+            if(!EntityStorageRecursionGuard.enter(Phase.ITERATOR)){
+                return source.iterator();
+            }
             try {
                 return new FilteringIterator<>(hooks, source.iterator());
             } finally {
@@ -93,7 +95,9 @@ public final class EntityStorageViews {
         }
 
         @Override public boolean hasNext() {
-            EntityStorageRecursionGuard.enter(Phase.ITERATOR_ADVANCE);
+            if(!EntityStorageRecursionGuard.enter(Phase.ITERATOR_ADVANCE)){
+                return source.hasNext();
+            }
             try {
                 if (ready && hooks.shouldFilterConsumed(pending)) {
                     pending = null;
