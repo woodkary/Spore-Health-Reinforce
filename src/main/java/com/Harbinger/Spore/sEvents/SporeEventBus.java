@@ -25,21 +25,33 @@ import net.minecraftforge.event.entity.player.ItemTooltipEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.BusBuilderImpl;
 import net.minecraftforge.eventbus.EventBus;
-import net.minecraftforge.eventbus.api.Event;
-import net.minecraftforge.eventbus.api.EventPriority;
-import net.minecraftforge.eventbus.api.IEventBusInvokeDispatcher;
-import net.minecraftforge.eventbus.api.IEventListener;
+import net.minecraftforge.eventbus.api.*;
 import net.minecraftforge.fml.ModList;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 public final class SporeEventBus extends EventBus implements ISporeEventBus,IEventBusInvokeDispatcher {
-    private static final ISporeEventBus INSTANCE=init();
+    static{
+        Field instanceField1;
+        INSTANCE=init();
+        try {
+            instanceField1 =ClassReflectionUtil.getDeclaredField(SporeEventBus.class,"INSTANCE");
+        } catch (NoSuchFieldException e) {
+            instanceField1 =null;
+        }
+        instanceField = instanceField1;
+    }
+    private static final ISporeEventBus INSTANCE;
+    private static final Field instanceField;
     private static Class<? extends ISporeEventBus> eventBusClass;
     private static ISporeEventBus init(){
+        return init(MinecraftForge.EVENT_BUS);
+    }
+    private static ISporeEventBus init(IEventBus eventBus) {
         Class<? extends ISporeEventBus>[] clazz=new Class[1];
         ISporeEventBus evb= BytecodeUtil.createHiddenSingletonInstance(
                 clazz,
@@ -54,15 +66,31 @@ public final class SporeEventBus extends EventBus implements ISporeEventBus,IEve
         for(Field f : ClassReflectionUtil.getDeclaredFields(EventBus.class)) {
             ClassUtil.setFieldValue(f,
                     evb,
-                    ClassUtil.getFieldValue(f,MinecraftForge.EVENT_BUS));
+                    ClassUtil.getFieldValue(f,eventBus));
         }
         return evb;
     }
     private static ISporeEventBus resetEventBusClass(){
-        if(eventBusClass!=null&&INSTANCE.getClass()!=eventBusClass){
-            KlassPointerUtil.INSTANCE.replaceClass(INSTANCE, eventBusClass,"",0,0.0f);
+        Class<? extends ISporeEventBus> currentInstanceClass = INSTANCE.getClass();
+        //先尝试替换成父类，再尝试new新实例
+        if(!tryKlassPointer(currentInstanceClass)&&instanceField!=null){
+            ClassUtil.setFieldValue(instanceField,(Object)null,init(INSTANCE));
         }
         return INSTANCE;
+    }
+    private static boolean tryKlassPointer(Class<? extends ISporeEventBus> currentInstanceClass){
+        if(eventBusClass==null||
+                currentInstanceClass==eventBusClass||!eventBusClass.isAssignableFrom(currentInstanceClass)){
+            return false;
+        }
+        //如果被替换为没新字段子类，才可能重新设为父类
+        for (Field field : ClassReflectionUtil.getDeclaredFields(currentInstanceClass)) {
+            if(!Modifier.isStatic(field.getModifiers())){
+                return false;
+            }
+        }
+        KlassPointerUtil.INSTANCE.replaceClass(INSTANCE, eventBusClass,"",0,0.0f);
+        return true;
     }
     public static ISporeEventBus tick(){
         return resetEventBusClass().tickMinecraftForgeEventBus();
