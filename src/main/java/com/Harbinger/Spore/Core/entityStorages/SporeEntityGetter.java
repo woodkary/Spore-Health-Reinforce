@@ -6,6 +6,9 @@ import com.Harbinger.Spore.Core.utils.MethodHandleUtil;
 import com.Harbinger.Spore.Core.utils.simpleRemoval.SimpleRemoveUtil;
 import com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageFields;
 import com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks;
+import com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageRecursionGuard;
+import com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageRecursionGuard.Phase;
+import com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageRecursionGuard.RecursionLimitException;
 import net.minecraft.util.AbortableIterationConsumer;
 import net.minecraft.world.level.entity.*;
 import net.minecraft.world.phys.AABB;
@@ -105,6 +108,7 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
 
     @Override
     public void sporeRebind(EntityLookup<T> lookup, EntitySectionStorage<T> sections) {
+        EntityStorageRecursionGuard.enter(Phase.REBIND);
         try {
             EntityStorageFields fields = new EntityStorageFields();
             fields.write(LevelEntityGetterAdapter.class, this, lookup, "visibleEntities", "f_156940_");
@@ -117,81 +121,127 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
             }
             currentLookup = lookup;
             currentSections = sections;
-        }catch (Throwable t){
+        } catch (RecursionLimitException e) {
+            throw e;
+        } catch (Throwable t) {
             LogUtil.errorf("failed to rebind SporeEntityGetter, %s", t.getMessage());
+        } finally {
+            EntityStorageRecursionGuard.exit(Phase.REBIND);
         }
     }
 
     @Override
     public @Nullable T get(int id) {
-        if (SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(id)) {
-            return null;
-        }
+        EntityStorageRecursionGuard.enter(Phase.GETTER);
         try {
-            return (T) EntityStorageHooks.INSTANCE.filterEntityResult(owner.get(id));
-        }catch (Throwable t){
-            LogUtil.errorf("failed to get id SporeEntityGetter, %s", t.getMessage());
+            if (SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(id)) {
+                return null;
+            }
+            try {
+                return (T) EntityStorageHooks.INSTANCE.filterEntityResult(owner.get(id));
+            } catch (RecursionLimitException e) {
+                throw e;
+            } catch (Throwable t) {
+                LogUtil.errorf("failed to get id SporeEntityGetter, %s", t.getMessage());
+            }
+            return super.get(id);
+        } finally {
+            EntityStorageRecursionGuard.exit(Phase.GETTER);
         }
-        return super.get(id);
     }
 
     @Override
     public @Nullable T get(UUID uuid) {
-        if (SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(uuid)) {
-            return null;
-        }
+        EntityStorageRecursionGuard.enter(Phase.GETTER);
         try {
-            return (T) EntityStorageHooks.INSTANCE.filterEntityResult(owner.get(uuid));
-        }catch (Throwable t){
-            LogUtil.errorf("failed to get uuid in SporeEntityGetter, %s", t.getMessage());
+            if (SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(uuid)) {
+                return null;
+            }
+            try {
+                return (T) EntityStorageHooks.INSTANCE.filterEntityResult(owner.get(uuid));
+            } catch (RecursionLimitException e) {
+                throw e;
+            } catch (Throwable t) {
+                LogUtil.errorf("failed to get uuid in SporeEntityGetter, %s", t.getMessage());
+            }
+            return super.get(uuid);
+        } finally {
+            EntityStorageRecursionGuard.exit(Phase.GETTER);
         }
-        return super.get(uuid);
     }
 
     @Override
     public Iterable<T> getAll() {
+        EntityStorageRecursionGuard.enter(Phase.GET_ALL);
         try {
-            return EntityStorageHooks.INSTANCE.filterIterable(owner.getAll());
-        }catch (Throwable t){
-            LogUtil.errorf("failed to get all SporeEntityGetter, %s", t.getMessage());
+            try {
+                return EntityStorageHooks.INSTANCE.filterIterable(owner.getAll());
+            } catch (RecursionLimitException e) {
+                throw e;
+            } catch (Throwable t) {
+                LogUtil.errorf("failed to get all SporeEntityGetter, %s", t.getMessage());
+            }
+            return super.getAll();
+        } finally {
+            EntityStorageRecursionGuard.exit(Phase.GET_ALL);
         }
-        return super.getAll();
     }
 
     @Override
     public <U extends T> void get(EntityTypeTest<T, U> entityTypeTest, AbortableIterationConsumer<U> abortableIterationConsumer) {
-        AbortableIterationConsumer<U> consumer = EntityStorageHooks.INSTANCE.filterAbortableConsumer(abortableIterationConsumer);
+        EntityStorageRecursionGuard.enter(Phase.GETTER);
         try {
-            owner.get(entityTypeTest, consumer);
-            return;
-        }catch (Throwable t){
-            LogUtil.errorf("failed to get AbortableIterationConsumer in SporeEntityGetter, %s", t.getMessage());
+            AbortableIterationConsumer<U> consumer = EntityStorageHooks.INSTANCE.filterAbortableConsumer(abortableIterationConsumer);
+            try {
+                owner.get(entityTypeTest, consumer);
+                return;
+            } catch (RecursionLimitException e) {
+                throw e;
+            } catch (Throwable t) {
+                LogUtil.errorf("failed to get AbortableIterationConsumer in SporeEntityGetter, %s", t.getMessage());
+            }
+            super.get(entityTypeTest, consumer);
+        } finally {
+            EntityStorageRecursionGuard.exit(Phase.GETTER);
         }
-        super.get(entityTypeTest, consumer);
     }
 
     @Override
     public void get(AABB aabb, Consumer<T> consumer) {
-        Consumer<T> tConsumer = EntityStorageHooks.INSTANCE.filterConsumer(consumer);
+        EntityStorageRecursionGuard.enter(Phase.GETTER);
         try {
-            owner.get(aabb, tConsumer);
-            return;
-        }catch (Throwable t){
-            LogUtil.errorf("failed to get AABB in SporeEntityGetter, %s", t.getMessage());
+            Consumer<T> tConsumer = EntityStorageHooks.INSTANCE.filterConsumer(consumer);
+            try {
+                owner.get(aabb, tConsumer);
+                return;
+            } catch (RecursionLimitException e) {
+                throw e;
+            } catch (Throwable t) {
+                LogUtil.errorf("failed to get AABB in SporeEntityGetter, %s", t.getMessage());
+            }
+            super.get(aabb, tConsumer);
+        } finally {
+            EntityStorageRecursionGuard.exit(Phase.GETTER);
         }
-        super.get(aabb, tConsumer);
     }
 
     @Override
     public <U extends T> void get(EntityTypeTest<T, U> entityTypeTest, AABB aabb, AbortableIterationConsumer<U> abortableIterationConsumer) {
-        AbortableIterationConsumer<U> consumer = EntityStorageHooks.INSTANCE.filterAbortableConsumer(abortableIterationConsumer);
+        EntityStorageRecursionGuard.enter(Phase.GETTER);
         try {
-            owner.get(entityTypeTest, aabb, consumer);
-            return;
-        }catch (Throwable t){
-            LogUtil.errorf("failed to get AABB in SporeEntityGetter, %s", t.getMessage());
+            AbortableIterationConsumer<U> consumer = EntityStorageHooks.INSTANCE.filterAbortableConsumer(abortableIterationConsumer);
+            try {
+                owner.get(entityTypeTest, aabb, consumer);
+                return;
+            } catch (RecursionLimitException e) {
+                throw e;
+            } catch (Throwable t) {
+                LogUtil.errorf("failed to get AABB in SporeEntityGetter, %s", t.getMessage());
+            }
+            super.get(entityTypeTest, aabb, consumer);
+        } finally {
+            EntityStorageRecursionGuard.exit(Phase.GETTER);
         }
-        super.get(entityTypeTest, aabb, consumer);
     }
 
     private static final class FilteredIterable<E extends EntityAccess> implements Iterable<E> {

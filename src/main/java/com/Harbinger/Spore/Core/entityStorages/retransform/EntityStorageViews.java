@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Core.entityStorages.retransform;
 
+import com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageRecursionGuard.Phase;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
 import net.minecraft.util.AbortableIterationConsumer;
 
@@ -69,7 +70,14 @@ public final class EntityStorageViews {
             this.source = source;
         }
 
-        @Override public Iterator<T> iterator() { return new FilteringIterator<>(hooks, source.iterator()); }
+        @Override public Iterator<T> iterator() {
+            EntityStorageRecursionGuard.enter(Phase.ITERATOR);
+            try {
+                return new FilteringIterator<>(hooks, source.iterator());
+            } finally {
+                EntityStorageRecursionGuard.exit(Phase.ITERATOR);
+            }
+        }
     }
 
     /** Read-only iterator: never forwards remove after hasNext has advanced the source. */
@@ -85,18 +93,23 @@ public final class EntityStorageViews {
         }
 
         @Override public boolean hasNext() {
-            if (ready && hooks.shouldFilterConsumed(pending)) {
-                pending = null;
-                ready = false;
-            }
-            while (!ready && source.hasNext()) {
-                T value = source.next();
-                if (!hooks.shouldFilterConsumed(value)) {
-                    pending = value;
-                    ready = true;
+            EntityStorageRecursionGuard.enter(Phase.ITERATOR_ADVANCE);
+            try {
+                if (ready && hooks.shouldFilterConsumed(pending)) {
+                    pending = null;
+                    ready = false;
                 }
+                while (!ready && source.hasNext()) {
+                    T value = source.next();
+                    if (!hooks.shouldFilterConsumed(value)) {
+                        pending = value;
+                        ready = true;
+                    }
+                }
+                return ready;
+            } finally {
+                EntityStorageRecursionGuard.exit(Phase.ITERATOR_ADVANCE);
             }
-            return ready;
         }
 
         @Override public T next() {
