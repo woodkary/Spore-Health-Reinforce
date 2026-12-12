@@ -23,9 +23,11 @@ import net.minecraft.world.item.Rarity;
 import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.entity.EntityAccess;
+import net.minecraftforge.client.extensions.common.IClientItemExtensions;
 import net.minecraftforge.common.ForgeMod;
 
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 public final class EntityRemover extends Item implements Predicate<Entity>,IBlockableSwordItem,SporeWeaponData {
@@ -82,9 +84,12 @@ public final class EntityRemover extends Item implements Predicate<Entity>,IBloc
     @Override
     public InteractionResultHolder<ItemStack> use(Level p_41432_, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
-        replaceRender(player, stack);
         player.startUsingItem(hand);
         return InteractionResultHolder.consume(stack);
+    }
+    @Override
+    public void initializeClient(Consumer<IClientItemExtensions> consumer) {
+        consumer.accept(IBlockableSwordItem.INSTANCE);
     }
 
     @Override
