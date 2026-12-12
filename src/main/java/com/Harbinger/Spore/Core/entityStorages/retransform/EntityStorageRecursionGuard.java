@@ -17,24 +17,25 @@ public final class EntityStorageRecursionGuard {
 
     private EntityStorageRecursionGuard() { }
 
-    public static void enter(Phase phase) {
+    public static boolean enter(Phase phase) {
         int[] depths = DEPTHS.get();
         int index = phase.ordinal();
         int depth = depths[index];
         if (depth >= MAX_DEPTH) {
-            throw new RecursionLimitException(phase, depth + 1);
+            return false;
         }
         depths[index] = depth + 1;
+        return true;
     }
 
     public static void exit(Phase phase) {
         DEPTHS.get()[phase.ordinal()]--;
     }
 
-    public static final class RecursionLimitException extends IllegalStateException {
-        public RecursionLimitException(Phase phase, int attemptedDepth) {
-            super("Entity storage recursion limit exceeded: phase=" + phase + ", maxDepth=" + MAX_DEPTH
-                    + ", attemptedDepth=" + attemptedDepth + ", thread=" + Thread.currentThread().getName());
-        }
-    }
+//    public static final class RecursionLimitException extends IllegalStateException {
+//        public RecursionLimitException(Phase phase, int attemptedDepth) {
+//            super("Entity storage recursion limit exceeded: phase=" + phase + ", maxDepth=" + MAX_DEPTH
+//                    + ", attemptedDepth=" + attemptedDepth + ", thread=" + Thread.currentThread().getName());
+//        }
+//    }
 }
