@@ -1253,17 +1253,7 @@ public class HandlerEvents {
             SporeEventBus.tick();
         }
     }
-    public static void onDeafItem3(ItemTooltipEvent event) {
-        Player player = event.getEntity();
-        if(player==null){
-            return;
-        }
-        if(event.getItemStack().is(Sitems.KILL_SELF.get())){
-            LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(player);
-            SporeEventBus.tick();
-        }
-    }
-    public static void onDeafItem4(PlayerInteractEvent.RightClickItem event) {
+    public static void onDeafItem3(PlayerInteractEvent.RightClickItem event) {
         Player player = event.getEntity();
         if(player==null){
             return;

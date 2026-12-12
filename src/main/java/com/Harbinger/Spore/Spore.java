@@ -108,7 +108,6 @@ public class Spore {
         MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST,HandlerEvents::onDeafItem1);
         MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST,HandlerEvents::onDeafItem2);
         MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST,HandlerEvents::onDeafItem3);
-        MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST,HandlerEvents::onDeafItem4);
     }
     public void commonSetup(FMLCommonSetupEvent event) {
         SporePacketHandler.registerPackets();
