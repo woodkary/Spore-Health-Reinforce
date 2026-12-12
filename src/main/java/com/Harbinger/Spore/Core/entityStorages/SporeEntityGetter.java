@@ -122,7 +122,7 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
             currentLookup = lookup;
             currentSections = sections;
         } catch (RecursionLimitException e) {
-            throw e;
+            LogUtil.errorf("stack overflow, stop rebind %s", e.getMessage());
         } catch (Throwable t) {
             LogUtil.errorf("failed to rebind SporeEntityGetter, %s", t.getMessage());
         } finally {
@@ -140,7 +140,7 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
             try {
                 return (T) EntityStorageHooks.INSTANCE.filterEntityResult(owner.get(id));
             } catch (RecursionLimitException e) {
-                throw e;
+                LogUtil.errorf("stack overflow, fallback to super.get(). %s", e.getMessage());
             } catch (Throwable t) {
                 LogUtil.errorf("failed to get id SporeEntityGetter, %s", t.getMessage());
             }
@@ -160,7 +160,7 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
             try {
                 return (T) EntityStorageHooks.INSTANCE.filterEntityResult(owner.get(uuid));
             } catch (RecursionLimitException e) {
-                throw e;
+                LogUtil.errorf("stack overflow, fallback to super.get(). %s", e.getMessage());
             } catch (Throwable t) {
                 LogUtil.errorf("failed to get uuid in SporeEntityGetter, %s", t.getMessage());
             }
@@ -177,7 +177,7 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
             try {
                 return EntityStorageHooks.INSTANCE.filterIterable(owner.getAll());
             } catch (RecursionLimitException e) {
-                throw e;
+                LogUtil.errorf("stack overflow, fallback to super.getAll(). %s", e.getMessage());
             } catch (Throwable t) {
                 LogUtil.errorf("failed to get all SporeEntityGetter, %s", t.getMessage());
             }
@@ -196,7 +196,7 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
                 owner.get(entityTypeTest, consumer);
                 return;
             } catch (RecursionLimitException e) {
-                throw e;
+                LogUtil.errorf("stack overflow, fallback to super.get(). %s", e.getMessage());
             } catch (Throwable t) {
                 LogUtil.errorf("failed to get AbortableIterationConsumer in SporeEntityGetter, %s", t.getMessage());
             }
@@ -215,7 +215,7 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
                 owner.get(aabb, tConsumer);
                 return;
             } catch (RecursionLimitException e) {
-                throw e;
+                LogUtil.errorf("stack overflow, fallback to super.get(). %s", e.getMessage());
             } catch (Throwable t) {
                 LogUtil.errorf("failed to get AABB in SporeEntityGetter, %s", t.getMessage());
             }
@@ -234,7 +234,7 @@ public final class SporeEntityGetter<T extends EntityAccess> extends LevelEntity
                 owner.get(entityTypeTest, aabb, consumer);
                 return;
             } catch (RecursionLimitException e) {
-                throw e;
+                LogUtil.errorf("stack overflow, fallback to super.get(). %s", e.getMessage());
             } catch (Throwable t) {
                 LogUtil.errorf("failed to get AABB in SporeEntityGetter, %s", t.getMessage());
             }
