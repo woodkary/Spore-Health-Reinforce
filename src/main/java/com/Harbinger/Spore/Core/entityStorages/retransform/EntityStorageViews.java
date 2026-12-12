@@ -4,14 +4,7 @@ import com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageRecursio
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
 import net.minecraft.util.AbortableIterationConsumer;
 
-import java.util.AbstractCollection;
-import java.util.AbstractList;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Iterator;
-import java.util.List;
-import java.util.NoSuchElementException;
-import java.util.Objects;
+import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -72,7 +65,7 @@ public final class EntityStorageViews {
 
         @Override public Iterator<T> iterator() {
             if(!EntityStorageRecursionGuard.enter(Phase.ITERATOR)){
-                return source.iterator();
+                return Collections.emptyIterator();
             }
             try {
                 return new FilteringIterator<>(hooks, source.iterator());
@@ -96,7 +89,7 @@ public final class EntityStorageViews {
 
         @Override public boolean hasNext() {
             if(!EntityStorageRecursionGuard.enter(Phase.ITERATOR_ADVANCE)){
-                return source.hasNext();
+                return false;
             }
             try {
                 if (ready && hooks.shouldFilterConsumed(pending)) {
