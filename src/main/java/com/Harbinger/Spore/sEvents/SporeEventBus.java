@@ -97,7 +97,6 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
     public static ISporeEventBus tick(){
         return resetEventBusClass().tickMinecraftForgeEventBus();
     }
-    private final IEventBus delegate;
     //假装的EventBus的字段
     private boolean trackPhases;
     private EnumSet<EventPriority> phasesToTrack;
@@ -108,6 +107,8 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
     private Class<?> baseType;
     private boolean checkTypesOnDispatch;
     private IEventListenerFactory factory;
+    //自己的额外委托字段
+    private final IEventBus delegate;
     public SporeEventBus(IEventBus delegate) {
         this.delegate = delegate;
         if(delegate instanceof EventBus eventBus){
