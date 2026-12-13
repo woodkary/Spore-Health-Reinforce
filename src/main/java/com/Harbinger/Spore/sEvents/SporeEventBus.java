@@ -99,7 +99,7 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
     private final IEventBus delegate;
     //假装的EventBus的字段
     private boolean trackPhases;
-    private Map<Object, List<IEventListener>> listeners;
+    private ConcurrentHashMap<Object, List<IEventListener>> listeners;
     private int busID;
     private IEventExceptionHandler exceptionHandler;
     private volatile boolean shutdown;
@@ -120,20 +120,25 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
         }else{
             this.trackPhases=true;
         }
-        if(ClassUtil.getFieldValue(EventBus.class,eventBus,"listeners") instanceof Map<?,?> listeners){
-            this.listeners= (Map<Object, List<IEventListener>>) listeners;
+        if(ClassUtil.getFieldValue(EventBus.class,eventBus,"listeners") instanceof ConcurrentHashMap<?,?> listeners){
+            this.listeners= (ConcurrentHashMap<Object, List<IEventListener>>) listeners;
         }else{
             this.listeners=new ConcurrentHashMap<>();
         }
         if(ClassUtil.getFieldValue(EventBus.class,eventBus,"busID") instanceof Integer busID){
             this.busID= busID;
         }else{
-            this.busID= (int)(System.currentTimeMillis()&0xFFFFFFFFL);
+            this.busID=0;
         }
         if(ClassUtil.getFieldValue(EventBus.class,eventBus,"exceptionHandler") instanceof IEventExceptionHandler exceptionHandler){
             this.exceptionHandler= exceptionHandler;
         }else{
             this.exceptionHandler=this;
+        }
+        if(ClassUtil.getFieldValue(EventBus.class,eventBus,"shutdown") instanceof Boolean shutdown){
+            this.shutdown= shutdown;
+        }else{
+            this.shutdown=false;
         }
         if(ClassUtil.getFieldValue(EventBus.class,eventBus,"baseType") instanceof Class<?> baseType){
             this.baseType= baseType;
@@ -158,20 +163,25 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
             this.trackPhases=true;
         }
 
-        if(ClassUtil.getFieldValueFromHierarchy(eventBus,"listeners") instanceof Map<?,?> listeners){
-            this.listeners= (Map<Object, List<IEventListener>>) listeners;
+        if(ClassUtil.getFieldValueFromHierarchy(eventBus,"listeners") instanceof ConcurrentHashMap<?,?> listeners){
+            this.listeners= (ConcurrentHashMap<Object, List<IEventListener>>) listeners;
         }else{
             this.listeners=new ConcurrentHashMap<>();
         }
         if(ClassUtil.getFieldValueFromHierarchy(eventBus,"busID") instanceof Integer busID){
             this.busID= busID;
         }else{
-            this.busID= (int)(System.currentTimeMillis()&0xFFFFFFFFL);
+            this.busID=0;
         }
         if(ClassUtil.getFieldValueFromHierarchy(eventBus,"exceptionHandler") instanceof IEventExceptionHandler exceptionHandler){
             this.exceptionHandler= exceptionHandler;
         }else{
             this.exceptionHandler=this;
+        }
+        if(ClassUtil.getFieldValueFromHierarchy(eventBus,"shutdown") instanceof Boolean shutdown){
+            this.shutdown= shutdown;
+        }else{
+            this.shutdown=false;
         }
         if(ClassUtil.getFieldValueFromHierarchy(eventBus,"baseType") instanceof Class<?> baseType){
             this.baseType= baseType;
