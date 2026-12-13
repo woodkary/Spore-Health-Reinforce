@@ -90,17 +90,9 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
     public static ISporeEventBus tick(){
         return resetEventBusClass().tickMinecraftForgeEventBus();
     }
-    private final Field shutdownField;
     private final IEventBus delegate;
     public SporeEventBus(IEventBus delegate) {
         this.delegate = delegate;
-        Field shutdown=null;
-        try{
-            shutdown=ClassReflectionUtil.getDeclaredField(EventBus.class, "shutdown");
-        } catch (NoSuchFieldException e) {
-            LogUtil.errorf("failed to find shutdown field,%s,default null",e.getMessage());
-        }
-        shutdownField=shutdown;
     }
     @Override
     public ISporeEventBus tickMinecraftForgeEventBus() {
@@ -176,9 +168,6 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
     }
     @Override
     public boolean post(Event event, IEventBusInvokeDispatcher wrapper) {
-        if(shutdownField!=null){
-            ClassUtil.setFieldValue(shutdownField,this,false);
-        }
         if(event instanceof EntityEvent entityEvent&&!(entityEvent instanceof ItemTooltipEvent)&&entityEvent.getEntity()!=null&&SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(entityEvent.getEntity())){
             return true;
         }
