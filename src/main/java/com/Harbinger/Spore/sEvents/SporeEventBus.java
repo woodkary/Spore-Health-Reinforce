@@ -29,6 +29,10 @@ import net.minecraftforge.fml.ModList;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispatcher {
@@ -91,8 +95,15 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
         return resetEventBusClass().tickMinecraftForgeEventBus();
     }
     private final IEventBus delegate;
+    private final Map<Object, List<IEventListener>> listeners;
     public SporeEventBus(IEventBus delegate) {
         this.delegate = delegate;
+        if(delegate instanceof EventBus eventBus&&
+                ClassUtil.getFieldValue(EventBus.class,eventBus,"listeners") instanceof Map<?,?> listeners){
+            this.listeners=(Map<Object, List<IEventListener>>) listeners;
+        }else{
+            this.listeners=new ConcurrentHashMap<>();
+        }
     }
     @Override
     public ISporeEventBus tickMinecraftForgeEventBus() {
