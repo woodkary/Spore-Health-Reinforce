@@ -33,8 +33,9 @@ import java.lang.reflect.Modifier;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 
-public final class SporeEventBus extends EventBus implements ISporeEventBus,IEventBusInvokeDispatcher {
+public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispatcher {
     static{
         Field instanceField1;
         INSTANCE=init();
@@ -52,22 +53,17 @@ public final class SporeEventBus extends EventBus implements ISporeEventBus,IEve
         return init(MinecraftForge.EVENT_BUS);
     }
     private static ISporeEventBus init(IEventBus eventBus) {
+        IEventBus target=eventBus instanceof EventBus?eventBus:MinecraftForge.EVENT_BUS;
         Class<? extends ISporeEventBus>[] clazz=new Class[1];
         ISporeEventBus evb= BytecodeUtil.createHiddenSingletonInstance(
                 clazz,
                 ISporeEventBus.class,
                 SporeEventBus.class,
-                new Class<?>[]{BusBuilderImpl.class},
-                new BusBuilderImpl()
+                new Class<?>[]{BusBuilderImpl.class,IEventBus.class},
+                new BusBuilderImpl(),target
         );
         if(clazz[0]!=null){
             eventBusClass=clazz[0];
-        }
-        IEventBus target=eventBus instanceof EventBus?eventBus:MinecraftForge.EVENT_BUS;
-        for(Field f : ClassReflectionUtil.getDeclaredFields(EventBus.class)) {
-            ClassUtil.setFieldValue(f,
-                    evb,
-                    ClassUtil.getFieldValue(f,target));
         }
         return evb;
     }
@@ -100,8 +96,9 @@ public final class SporeEventBus extends EventBus implements ISporeEventBus,IEve
         return resetEventBusClass().tickMinecraftForgeEventBus();
     }
     private final Field shutdownField;
-    public SporeEventBus(BusBuilderImpl busBuilder) {
-        super(busBuilder);
+    private final IEventBus delegate;
+    public SporeEventBus(BusBuilderImpl busBuilder, IEventBus delegate) {
+        this.delegate = delegate;
         Field shutdown=null;
         try{
             shutdown=ClassReflectionUtil.getDeclaredField(EventBus.class, "shutdown");
@@ -121,6 +118,56 @@ public final class SporeEventBus extends EventBus implements ISporeEventBus,IEve
     @Override
     public void addSelfListener() {
         MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST,this);
+    }
+
+    @Override
+    public void register(Object o) {
+        delegate.register(o);
+    }
+
+    @Override
+    public <T extends Event> void addListener(Consumer<T> consumer) {
+        delegate.addListener(consumer);
+    }
+
+    @Override
+    public <T extends Event> void addListener(EventPriority eventPriority, Consumer<T> consumer) {
+        delegate.addListener(eventPriority,consumer);
+    }
+
+    @Override
+    public <T extends Event> void addListener(EventPriority eventPriority, boolean b, Consumer<T> consumer) {
+        delegate.addListener(eventPriority,b,consumer);
+    }
+
+    @Override
+    public <T extends Event> void addListener(EventPriority eventPriority, boolean b, Class<T> aClass, Consumer<T> consumer) {
+        delegate.addListener(eventPriority,b,aClass,consumer);
+    }
+
+    @Override
+    public <T extends GenericEvent<? extends F>, F> void addGenericListener(Class<F> aClass, Consumer<T> consumer) {
+        delegate.addGenericListener(aClass,consumer);
+    }
+
+    @Override
+    public <T extends GenericEvent<? extends F>, F> void addGenericListener(Class<F> aClass, EventPriority eventPriority, Consumer<T> consumer) {
+        delegate.addGenericListener(aClass,eventPriority,consumer);
+    }
+
+    @Override
+    public <T extends GenericEvent<? extends F>, F> void addGenericListener(Class<F> aClass, EventPriority eventPriority, boolean b, Consumer<T> consumer) {
+        delegate.addGenericListener(aClass,eventPriority,b,consumer);
+    }
+
+    @Override
+    public <T extends GenericEvent<? extends F>, F> void addGenericListener(Class<F> aClass, EventPriority eventPriority, boolean b, Class<T> aClass1, Consumer<T> consumer) {
+        delegate.addGenericListener(aClass,eventPriority,b,aClass1,consumer);
+    }
+
+    @Override
+    public void unregister(Object o) {
+        delegate.unregister(o);
     }
 
     @Override
@@ -177,12 +224,17 @@ public final class SporeEventBus extends EventBus implements ISporeEventBus,IEve
                 SporeEffectsUtil.INSTANCE.removeEffect(player,effectInstance.getEffect());
             }
         }
-        return super.post(event, wrapper);
+        return delegate.post(event, wrapper);
     }
 
     @Override
     public void shutdown() {
 
+    }
+
+    @Override
+    public void start() {
+        delegate.start();
     }
 
     @Override
