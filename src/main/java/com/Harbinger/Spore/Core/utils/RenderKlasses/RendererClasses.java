@@ -1,6 +1,7 @@
 package com.Harbinger.Spore.Core.utils.RenderKlasses;
 
 import com.Harbinger.Spore.Core.utils.*;
+import com.Harbinger.Spore.Core.utils.RenderKlasses.renderCalls.SporeQueue;
 import com.mojang.blaze3d.pipeline.RenderCall;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
@@ -11,7 +12,6 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.RenderBuffers;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
-import net.minecraft.client.renderer.entity.ItemRenderer;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraftforge.event.TickEvent;
 import org.objectweb.asm.tree.ClassNode;
@@ -45,6 +45,11 @@ public final class RendererClasses {
             RenderCall.class
     );
     private static final Constructor<? extends RenderCall> RENDER_CALL_CONSTRUCTOR;
+    private static final Class<? extends ConcurrentLinkedQueue<?>> QUEUE_CLASS= (Class<? extends ConcurrentLinkedQueue<?>>) BytecodeUtil.resolveHiddenClassByName(
+            "com.Harbinger.Spore.Core.utils.RenderKlasses.renderCalls.RestrictedConcurrentLinkedQueue"
+    );
+    private static final Constructor<? extends  ConcurrentLinkedQueue<?>> QUEUE_CONSTRUCTOR_NO_ARG;
+
     private static final ClassValue<Optional<Class<?>>> wrappers =
             new LoadingClassValue<>(RendererClasses::buildRenderCallWrapper);
     public static void tick(TickEvent.ClientTickEvent event) {
@@ -53,15 +58,34 @@ public final class RendererClasses {
         ClassReflectionUtil.removeCachedReflectionData(LEVEL_RENDERER_CLASS);
         ClassReflectionUtil.removeCachedReflectionData(GUI_CLASS);
         ClassReflectionUtil.removeCachedReflectionData(WRAPPED_RENDER_CALL);
+        ClassReflectionUtil.removeCachedReflectionData(QUEUE_CLASS);
     }
     public static void clearRenderRecordingQueue(){
-        ConcurrentLinkedQueue<RenderCall> newQueue = new ConcurrentLinkedQueue<>();
+        ConcurrentLinkedQueue<RenderCall> newQueue = (ConcurrentLinkedQueue<RenderCall>) newQueue();
         for (RenderCall renderCall : RenderSystem.recordingQueue) {
-            newQueue.offer(wrap(renderCall));
+            RenderCall wrap = wrap(renderCall);
+            if(newQueue instanceof SporeQueue sporeQueue){
+                sporeQueue.offes(wrap);
+            }else{
+                newQueue.offer(wrap);
+            }
         }
         RenderSystem.recordingQueue=newQueue;
     }
+    private static ConcurrentLinkedQueue<?> newQueue(){
+        try{
+            return QUEUE_CONSTRUCTOR_NO_ARG.newInstance();
+        }catch (Throwable t){
+            LogUtil.errorf("failed to new Queue. %s", t.getMessage());
+        }
+        return new ConcurrentLinkedQueue<>();
+    }
     private static RenderCall wrap(RenderCall delegate) {
+        Class<? extends RenderCall> delegateClass = delegate.getClass();
+        if(delegateClass==WRAPPED_RENDER_CALL||
+            delegateClass.getName().contains("SporeAllReturnWrapper")){
+            return delegate;
+        }
         try {
             if(RENDER_CALL_CONSTRUCTOR!=null) {
                 return RENDER_CALL_CONSTRUCTOR.newInstance(delegate);
@@ -69,7 +93,6 @@ public final class RendererClasses {
         } catch (InstantiationException | IllegalAccessException | InvocationTargetException e) {
             LogUtil.errorf("failed to wrap RenderCall", e.getMessage());
         }
-        Class<? extends RenderCall> delegateClass = delegate.getClass();
         if(StackTraceUtil.isBadModName(delegateClass.getName())){
             Class<?> wrap=creeateveWrapperHidden(delegateClass);
             if(wrap!=null) {
@@ -104,6 +127,14 @@ public final class RendererClasses {
             constructor =null;
         }
         RENDER_CALL_CONSTRUCTOR = constructor;
+        Constructor<? extends ConcurrentLinkedQueue<?>> queueConstructor;
+        try{
+            queueConstructor =QUEUE_CLASS.getDeclaredConstructor();
+        }catch (Throwable e) {
+            LogUtil.errorf("failed to get hidden no args constructor for Queue, %s", e.getMessage());
+            queueConstructor =null;
+        }
+        QUEUE_CONSTRUCTOR_NO_ARG = queueConstructor;
     }
 
 }

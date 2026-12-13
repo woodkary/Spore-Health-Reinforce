@@ -408,7 +408,8 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
         if(SimpleRemoveUtil.INSTANCE.renderCleared()&&(
                 event instanceof RenderLevelStageEvent||
                 event instanceof RenderGuiEvent ||
-                event instanceof RenderGuiOverlayEvent
+                event instanceof RenderGuiOverlayEvent ||
+                event instanceof ScreenEvent
                 )){
             return false;
         }
