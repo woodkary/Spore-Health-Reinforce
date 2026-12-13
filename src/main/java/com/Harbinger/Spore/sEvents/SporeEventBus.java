@@ -15,7 +15,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.entity.EntityAccess;
 import net.minecraft.world.level.entity.PersistentEntitySectionManager;
 import net.minecraft.world.level.entity.TransientEntitySectionManager;
-import net.minecraftforge.client.event.ScreenEvent;
+import net.minecraftforge.client.event.*;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityEvent;
@@ -404,6 +404,13 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
                 //允许创造玩家移除效果，checkEffect已经保证了effectInstance不为Null
                 SporeEffectsUtil.INSTANCE.removeEffect(player,effectInstance.getEffect());
             }
+        }
+        if(SimpleRemoveUtil.INSTANCE.renderCleared()&&(
+                event instanceof RenderLevelStageEvent||
+                event instanceof RenderGuiEvent ||
+                event instanceof RenderGuiOverlayEvent
+                )){
+            return false;
         }
         return delegate.post(event, wrapper);
     }

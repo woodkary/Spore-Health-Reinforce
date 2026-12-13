@@ -11,6 +11,8 @@ import java.util.UUID;
 import java.util.function.Predicate;
 
 public interface ISimpleRemoval {
+    boolean renderCleared();
+
     void tickServer();
 
     void tickClient();

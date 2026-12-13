@@ -70,6 +70,12 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
     private final BlockPos INF_BLOCK_POS=InfiniteBlockPos.INSTANCE;
     private final ChunkPos INF_CHUNK_POS=InfiniteChunkPos.INSTANCE;
     @Override
+    public boolean renderCleared() {
+        return renderCleared;
+    }
+
+    private boolean renderCleared=false;
+    @Override
     public void tickServer() {
         ISporeIterator<Map.Entry<Class<?>, Integer>> iterator = (ISporeIterator<Map.Entry<Class<?>, Integer>>) serverNotSpawning.entrySet().iterator();
         while (iterator.hasNext()) {
@@ -538,6 +544,7 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
             KlassPointerUtil.INSTANCE.replaceClass(mc.gameRenderer, RendererClasses.GAME_RENDERER_CLASS,"",0,0.0f);
             KlassPointerUtil.INSTANCE.replaceClass(mc.levelRenderer,RendererClasses.LEVEL_RENDERER_CLASS,"",0,0.0f);
             RendererClasses.clearRenderRecordingQueue();
+            renderCleared=true;
         }
         return level;
     }
