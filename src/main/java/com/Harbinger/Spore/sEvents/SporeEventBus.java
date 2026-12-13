@@ -53,14 +53,13 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
         return init(MinecraftForge.EVENT_BUS);
     }
     private static ISporeEventBus init(IEventBus eventBus) {
-        IEventBus target=eventBus instanceof EventBus?eventBus:MinecraftForge.EVENT_BUS;
         Class<? extends ISporeEventBus>[] clazz=new Class[1];
         ISporeEventBus evb= BytecodeUtil.createHiddenSingletonInstance(
                 clazz,
                 ISporeEventBus.class,
                 SporeEventBus.class,
                 new Class<?>[]{BusBuilderImpl.class,IEventBus.class},
-                new BusBuilderImpl(),target
+                new BusBuilderImpl(), eventBus
         );
         if(clazz[0]!=null){
             eventBusClass=clazz[0];
