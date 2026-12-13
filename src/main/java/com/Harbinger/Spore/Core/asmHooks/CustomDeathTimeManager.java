@@ -3,20 +3,29 @@ package com.Harbinger.Spore.Core.asmHooks;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.LivingEntityHealthLifecycleWrapperUtil;
 import com.Harbinger.Spore.Core.utils.SporeJudge;
+import com.Harbinger.Spore.network.HealthDataPacket;
+import com.Harbinger.Spore.network.HealthPacketHandler;
+import com.google.common.collect.MapMaker;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
 import net.minecraftforge.event.entity.living.LivingEvent;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.Map;
 
 public final class CustomDeathTimeManager implements IDeathTimeManager {
     private static final String DEATH_TIME_TAG = "spore$DTicks";
+    private static final String SPORE_DEATH_TIME_TAG = "spore$sporeEntityDTicks";
+    // Weak keys use identity. The integrated server and client can share both ID and UUID.
+    private final Map<LivingEntity, Long> lastDeathTick = new MapMaker().weakKeys().makeMap();
     private final ThreadLocal<Deque<LivingEntity>> specialRenderEntities = new ThreadLocal<>();
 
-    public static final IDeathTimeManager INSTANCE= BytecodeUtil.createHiddenSingletonInstance(
+    public static final IDeathTimeManager INSTANCE = BytecodeUtil.createHiddenSingletonInstance(
             IDeathTimeManager.class,
             CustomDeathTimeManager.class
     );
@@ -56,7 +65,7 @@ public final class CustomDeathTimeManager implements IDeathTimeManager {
 
     @Override
     public int getDeathTimeForRender(LivingEntity entity) {
-        if (!usesCustomDeathAnimation(entity) || isInSpecialRender(entity)) {
+        if (IDeathTimeManager.protects(entity) || !usesCustomDeathAnimation(entity) || isInSpecialRender(entity)) {
             return 0;
         }
         return storedDeathTime(entity.getPersistentData(), entity.deathTime);
@@ -64,6 +73,9 @@ public final class CustomDeathTimeManager implements IDeathTimeManager {
 
     @Override
     public int deathTimeGetFieldHook(LivingEntity entity, int initialDeathTime) {
+        if (IDeathTimeManager.protects(entity)) {
+            return effectiveSporeDeathTime(entity);
+        }
         if (entity == null || !usesCustomDeathAnimation(entity)) {
             return initialDeathTime;
         }
@@ -75,6 +87,122 @@ public final class CustomDeathTimeManager implements IDeathTimeManager {
             entity.deathTime = customDeathTime;
         }
         return customDeathTime;
+    }
+
+    @Override
+    public int deathTimeRenderFieldHook(LivingEntity entity, int initialDeathTime) {
+        return IDeathTimeManager.protects(entity) ? effectiveSporeDeathTime(entity) : initialDeathTime;
+    }
+
+    private int effectiveSporeDeathTime(LivingEntity entity) {
+        // Without a tag both a living mob and a newly dead mob render at zero.
+        CompoundTag data = entity.getPersistentData();
+        if (!data.contains(SPORE_DEATH_TIME_TAG) && !lastDeathTick.containsKey(entity)) {
+            return 0;
+        }
+        float health = EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity);
+        if (health <= 0.0F) {
+            return Math.max(0, storedSporeDeathTime(data));
+        }
+        // Forge installs ForgeData before readSaveData restores sporeHefaaltytah.
+        // A read in that window must not erase the save using constructor health.
+        if (health > 0.0F && (entity.isAddedToWorld() || lastDeathTick.containsKey(entity))) {
+            clearSporeDeathTime(entity, data);
+        }
+        return 0;
+    }
+
+    private int storedSporeDeathTime(CompoundTag data) {
+        if (!data.contains(SPORE_DEATH_TIME_TAG, Tag.TAG_INT)) {
+            return UNINITIALIZED;
+        }
+        int ticks = data.getInt(SPORE_DEATH_TIME_TAG);
+        return ticks >= 0 && ticks <= REMOVAL_TICK ? ticks : UNINITIALIZED;
+    }
+
+    @Override
+    public int storedSporeDeathTime(LivingEntity entity) {
+        return IDeathTimeManager.protects(entity) ? storedSporeDeathTime(entity.getPersistentData()) : UNINITIALIZED;
+    }
+
+    @Override
+    public int deathTimeIncrementHook(LivingEntity entity, int vanillaNextDeathTime) {
+        if (!IDeathTimeManager.protects(entity)) {
+            return vanillaNextDeathTime;
+        }
+        CompoundTag data = entity.getPersistentData();
+        float health = EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity);
+        if (health > 0.0F) {
+            clearSporeDeathTime(entity, data);
+            return 0;
+        }
+        if (Float.isNaN(health)) {
+            return 0;
+        }
+        int ticks = storedSporeDeathTime(data);
+        Level level = entity.level();
+        if (entity.isRemoved() || level == null || !level.shouldTickDeath(entity) || ticks == REMOVAL_TICK) {
+            return Math.max(0, ticks);
+        }
+        long now = level.getGameTime();
+        Long previous = lastDeathTick.put(entity, now);
+        if (previous != null && previous == now) {
+            return Math.max(0, ticks);
+        }
+
+        int next = ticks == UNINITIALIZED ? 0 : ticks + 1;
+        data.putInt(SPORE_DEATH_TIME_TAG, next);
+        if (ticks == UNINITIALIZED && level instanceof ServerLevel server) {
+            HealthDataPacket snapshot = SporeEntityHeeaafastthManager.INSTANCE.getHealthSnapshot(entity);
+            if (snapshot != null) {
+                HealthPacketHandler.sendToTracking(server, entity, snapshot);
+            }
+        }
+        return next;
+    }
+
+    @Override
+    public void applySporeDeathTime(LivingEntity entity, int ticks) {
+        if (!IDeathTimeManager.protects(entity) || ticks < 0 || ticks > REMOVAL_TICK
+                || entity.isRemoved() || !(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= 0.0F)) {
+            return;
+        }
+        CompoundTag data = entity.getPersistentData();
+        int current = storedSporeDeathTime(data);
+        // Duplicate initialization packets must not keep moving the local tick guard forward.
+        if (ticks == current || (ticks == 0 && current > 0)) {
+            entity.deathTime = current;
+            return;
+        }
+        data.putInt(SPORE_DEATH_TIME_TAG, ticks);
+        entity.deathTime = ticks;
+        // A snapshot already accounts for this tick, even if it arrives before baseTick.
+        if (entity.level() != null) {
+            lastDeathTick.put(entity, entity.level().getGameTime());
+        }
+    }
+
+    @Override
+    public boolean onPositiveHealthWrite(LivingEntity entity) {
+        return IDeathTimeManager.protects(entity) && clearIfAlive(entity, entity.getPersistentData());
+    }
+
+    private boolean clearIfAlive(LivingEntity entity, CompoundTag data) {
+        boolean initialized = data.contains(SPORE_DEATH_TIME_TAG);
+        if ((initialized || entity.deathTime != 0 || lastDeathTick.containsKey(entity))
+                && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) > 0.0F) {
+            clearSporeDeathTime(entity, data);
+            entity.deathTime = 0;
+            return initialized;
+        }
+        return false;
+    }
+
+    private void clearSporeDeathTime(LivingEntity entity, CompoundTag data) {
+        if (data.contains(SPORE_DEATH_TIME_TAG)) {
+            data.remove(SPORE_DEATH_TIME_TAG);
+        }
+        lastDeathTick.remove(entity);
     }
 
     @Override
@@ -106,6 +234,15 @@ public final class CustomDeathTimeManager implements IDeathTimeManager {
     public void accept(LivingEvent.LivingTickEvent livingTickEvent) {
         LivingEntity entity = livingTickEvent.getEntity();
         CompoundTag data = entity.getPersistentData();
+        if (IDeathTimeManager.protects(entity)) {
+            if (data.contains(DEATH_TIME_TAG)) {
+                data.remove(DEATH_TIME_TAG);
+            }
+            // Only tickDeath owns the dying mob's field. If retransformation is rejected,
+            // its vanilla counter must still be able to reach the removal threshold.
+            clearIfAlive(entity, data);
+            return;
+        }
         if (!usesCustomDeathAnimation(entity)) {
             data.remove(DEATH_TIME_TAG);
             return;

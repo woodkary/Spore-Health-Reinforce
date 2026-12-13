@@ -14,6 +14,7 @@ import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.VarInsnNode;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -23,11 +24,17 @@ import java.util.Set;
 
 public final class SporeLivingEntityDeathTimeTransformer implements SelfTransformer {
     private static final String LIVING_ENTITY_INTERNAL = "net/minecraft/world/entity/LivingEntity";
+    private static final String LIVING_RENDERER_INTERNAL = "net/minecraft/client/renderer/entity/LivingEntityRenderer";
+    private static final String ROTATIONS_DESC = "(L" + LIVING_ENTITY_INTERNAL + ";Lcom/mojang/blaze3d/vertex/PoseStack;FFF)V";
+    private static final String OVERLAY_DESC = "(L" + LIVING_ENTITY_INTERNAL + ";F)I";
     private static final String DEATH_TIME_NAME = "deathTime";
     private static final String DEATH_TIME_OBF_NAME = "f_20919_";
     private static final String HOOK_OWNER = "com/Harbinger/Spore/Core/asmHooks/CustomDeathTimeManager";
     private static final String HOOK_INTERFACE = "com/Harbinger/Spore/Core/asmHooks/IDeathTimeManager";
     private static final String HOOK_METHOD = "deathTimeGetFieldHook";
+    private static final String FALLBACK_METHOD = "deathTimeFallbackFieldHook";
+    private static final String RENDER_METHOD = "deathTimeRenderFieldHook";
+    private static final String INCREMENT_METHOD = "deathTimeIncrementHook";
     private static final String HOOK_DESC = "(L" + LIVING_ENTITY_INTERNAL + ";I)I";
     private static final Class<?> TRANSFORM_CLASS =
             BytecodeUtil.resolveHiddenClassOrSelf(
@@ -67,16 +74,31 @@ public final class SporeLivingEntityDeathTimeTransformer implements SelfTransfor
             }
             String effectiveClassName = className == null ? classNode.name : className;
             SuperClassCache.cacheSuperName(classNode.name, classNode.superName);
-            if (!isSubClass(classNode, loader, LIVING_ENTITY_INTERNAL)) {
+            boolean renderer = LIVING_RENDERER_INTERNAL.equals(classNode.name);
+            if (!renderer && !isSubClass(classNode, loader, LIVING_ENTITY_INTERNAL)) {
                 return null;
             }
-            int transformedReads = patchDeathTimeReads(classNode, loader);
-            if (transformedReads > 0) {
-                LogUtil.logf("Transformed %d LivingEntity deathTime reads in %s", transformedReads, classNode.name);
+            // The increment and the threshold reads must be submitted in the same class definition.
+            boolean increment = false;
+            String readHook = renderer ? RENDER_METHOD : HOOK_METHOD;
+            if (LIVING_ENTITY_INTERNAL.equals(classNode.name)) {
+                MethodNode tickDeath = findTickDeath(classNode);
+                if (tickDeath == null) {
+                    LogUtil.errorf("%s has no executable tickDeath/m_6153_()V. Preserving the original death counter.",
+                            classNode.name);
+                    readHook = FALLBACK_METHOD;
+                } else {
+                    increment = patchTickDeath(tickDeath);
+                }
+            }
+            int transformedReads = patchDeathTimeReads(classNode, loader, readHook);
+            if (increment || transformedReads > 0) {
+                LogUtil.logf("Transformed %d deathTime reads in %s (tickDeath patched: %s)",
+                        transformedReads, classNode.name, increment);
                 return toBytes(loader, effectiveClassName, classfileBuffer, classNode);
             }
         } catch (Throwable t) {
-            LogUtil.errorf("failed to transform LivingEntity deathTime reads of %s, %s",
+            LogUtil.errorf("failed to transform deathTime of %s, %s",
                     className == null ? "<hidden-or-anonymous>" : className,
                     t.getMessage());
             LogUtil.printStackTrace(t);
@@ -84,20 +106,144 @@ public final class SporeLivingEntityDeathTimeTransformer implements SelfTransfor
         return null;
     }
 
-    private int patchDeathTimeReads(ClassNode classNode, ClassLoader loader) {
+    private MethodNode findTickDeath(ClassNode node) {
+        for (MethodNode method : node.methods) {
+            if (("tickDeath".equals(method.name) || "m_6153_".equals(method.name))
+                    && "()V".equals(method.desc)
+                    && (method.access & (Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) == 0) {
+                return method;
+            }
+        }
+        return null;
+    }
+
+    private boolean patchTickDeath(MethodNode method) {
+        FieldInsnNode target = null;
+        int matches = 0;
+        for (AbstractInsnNode insn : method.instructions) {
+            if (isHook(insn, INCREMENT_METHOD) && isInjectedIncrement(insn)) {
+                return false;
+            }
+            if (isDeathTimeWrite(insn) && isVanillaIncrement((FieldInsnNode) insn)) {
+                target = (FieldInsnNode) insn;
+                matches++;
+            }
+        }
+        InsnList hook = new InsnList();
+        hook.add(loadManager());
+        if (matches == 1) {
+            // [this, next, manager] -> [this, manager, this, next] -> [this, effective]
+            hook.add(new InsnNode(Opcodes.SWAP));
+            hook.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            hook.add(new InsnNode(Opcodes.SWAP));
+            hook.add(callHook(INCREMENT_METHOD));
+            method.instructions.insertBefore(target, hook);
+        } else {
+            // A mod rewrote the increment. Leave all its writes alone and advance once on
+            // entry to this same tickDeath. The returned value is unused for ordinary mobs.
+            LogUtil.errorf("%s.%s%s: expected one deathTime increment, found %d. Using tickDeath entry fallback.",
+                    LIVING_ENTITY_INTERNAL, method.name, method.desc, matches);
+            hook.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            hook.add(new InsnNode(Opcodes.ICONST_0));
+            hook.add(callHook(INCREMENT_METHOD));
+            hook.add(new InsnNode(Opcodes.POP));
+            method.instructions.insert(hook);
+        }
+        return true;
+    }
+
+    private boolean isInjectedIncrement(AbstractInsnNode call) {
+        AbstractInsnNode arg = previousCode(call);
+        if (arg == null || !isThis(previousCode(arg))) return false;
+        AbstractInsnNode prefix = previousCode(previousCode(arg));
+        if (opcode(arg, Opcodes.ICONST_0) && opcode(nextCode(call), Opcodes.POP)) {
+            return isManagerLoad(prefix);
+        }
+        return opcode(arg, Opcodes.SWAP) && opcode(prefix, Opcodes.SWAP)
+                && isManagerLoad(previousCode(prefix)) && isDeathTimeWrite(nextCode(call));
+    }
+
+    private boolean isThis(AbstractInsnNode insn) {
+        return insn instanceof VarInsnNode self && self.getOpcode() == Opcodes.ALOAD && self.var == 0;
+    }
+
+    private boolean isManagerLoad(AbstractInsnNode insn) {
+        return insn instanceof FieldInsnNode manager && manager.getOpcode() == Opcodes.GETSTATIC
+                && HOOK_OWNER.equals(manager.owner) && "INSTANCE".equals(manager.name)
+                && ("L" + HOOK_INTERFACE + ";").equals(manager.desc);
+    }
+
+    private boolean isDeathTimeWrite(AbstractInsnNode insn) {
+        return insn instanceof FieldInsnNode field && field.getOpcode() == Opcodes.PUTFIELD
+                && LIVING_ENTITY_INTERNAL.equals(field.owner) && isDeathTimeField(field);
+    }
+
+    private boolean isVanillaIncrement(FieldInsnNode write) {
+        AbstractInsnNode add = previousCode(write);
+        if (!opcode(add, Opcodes.IADD)) return false;
+        AbstractInsnNode one = previousCode(add);
+        if (!opcode(one, Opcodes.ICONST_1)) return false;
+        AbstractInsnNode read = previousCode(one);
+        // A previous definition may already have the original read-only transformer applied.
+        boolean hooked = isHook(read, HOOK_METHOD) || isHook(read, FALLBACK_METHOD);
+        if (hooked) read = previousCode(read);
+        if (!(read instanceof FieldInsnNode field) || field.getOpcode() != Opcodes.GETFIELD
+                || !write.owner.equals(field.owner) || !write.name.equals(field.name) || !"I".equals(field.desc)) {
+            return false;
+        }
+        AbstractInsnNode dup = previousCode(read);
+        if (hooked) {
+            if (!opcode(dup, Opcodes.DUP) || !opcode(previousCode(dup), Opcodes.SWAP)) return false;
+            AbstractInsnNode load = previousCode(previousCode(dup));
+            if (!isManagerLoad(load)) return false;
+            dup = previousCode(load);
+        }
+        return opcode(dup, Opcodes.DUP) && isThis(previousCode(dup));
+    }
+
+    private boolean opcode(AbstractInsnNode insn, int opcode) {
+        return insn != null && insn.getOpcode() == opcode;
+    }
+
+    private AbstractInsnNode previousCode(AbstractInsnNode insn) {
+        AbstractInsnNode previous = insn.getPrevious();
+        while (previous != null && previous.getOpcode() < 0) previous = previous.getPrevious();
+        return previous;
+    }
+
+    private AbstractInsnNode nextCode(AbstractInsnNode insn) {
+        AbstractInsnNode next = insn.getNext();
+        while (next != null && next.getOpcode() < 0) next = next.getNext();
+        return next;
+    }
+
+    private boolean isRenderTarget(MethodNode method) {
+        return (ROTATIONS_DESC.equals(method.desc) && ("setupRotations".equals(method.name) || "m_7523_".equals(method.name)))
+                || (OVERLAY_DESC.equals(method.desc) && ("getOverlayCoords".equals(method.name) || "m_115338_".equals(method.name)));
+    }
+
+    private int patchDeathTimeReads(ClassNode classNode, ClassLoader loader, String hook) {
         int transformed = 0;
+        boolean renderer = RENDER_METHOD.equals(hook);
         for (MethodNode method : classNode.methods) {
             if (method == null || method.instructions == null
+                    || (renderer && !isRenderTarget(method))
                     || (method.access & (Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0) {
                 continue;
             }
             for (AbstractInsnNode insn = method.instructions.getFirst(); insn != null; ) {
                 AbstractInsnNode next = insn.getNext();
                 if (insn instanceof FieldInsnNode fieldInsn
-                        && isDeathTimeRead(fieldInsn)
-                        && isLivingEntityFieldOwner(fieldInsn.owner, classNode, loader)
-                        && !alreadyCallsHook(fieldInsn)) {
-                    injectHook(method, fieldInsn);
+                        && fieldInsn.getOpcode() == Opcodes.GETFIELD && isDeathTimeField(fieldInsn)
+                        && (renderer ? LIVING_ENTITY_INTERNAL.equals(fieldInsn.owner)
+                                     : isLivingEntityFieldOwner(fieldInsn.owner, classNode, loader))
+                        && !isHook(nextCode(fieldInsn), hook)) {
+                    AbstractInsnNode existing = nextCode(fieldInsn);
+                    if (isHook(existing, HOOK_METHOD) || isHook(existing, FALLBACK_METHOD) || isHook(existing, RENDER_METHOD)) {
+                        ((MethodInsnNode) existing).name = hook;
+                    } else {
+                        injectHook(method, fieldInsn, hook);
+                    }
                     transformed++;
                 }
                 insn = next;
@@ -106,9 +252,8 @@ public final class SporeLivingEntityDeathTimeTransformer implements SelfTransfor
         return transformed;
     }
 
-    private boolean isDeathTimeRead(FieldInsnNode fieldInsn) {
-        return fieldInsn.getOpcode() == Opcodes.GETFIELD
-                && "I".equals(fieldInsn.desc)
+    private boolean isDeathTimeField(FieldInsnNode fieldInsn) {
+        return "I".equals(fieldInsn.desc)
                 && (DEATH_TIME_OBF_NAME.equals(fieldInsn.name) || DEATH_TIME_NAME.equals(fieldInsn.name));
     }
 
@@ -135,33 +280,30 @@ public final class SporeLivingEntityDeathTimeTransformer implements SelfTransfor
         return false;
     }
 
-    private boolean alreadyCallsHook(FieldInsnNode fieldInsn) {
-        AbstractInsnNode next = fieldInsn.getNext();
-        return next instanceof MethodInsnNode methodInsn
+    private boolean isHook(AbstractInsnNode insn, String name) {
+        return insn instanceof MethodInsnNode methodInsn
                 && methodInsn.getOpcode() == Opcodes.INVOKEINTERFACE
+                && methodInsn.itf
                 && HOOK_INTERFACE.equals(methodInsn.owner)
-                && HOOK_METHOD.equals(methodInsn.name)
+                && name.equals(methodInsn.name)
                 && HOOK_DESC.equals(methodInsn.desc);
     }
 
-    private void injectHook(MethodNode method, FieldInsnNode fieldInsn) {
+    private FieldInsnNode loadManager() {
+        return new FieldInsnNode(Opcodes.GETSTATIC, HOOK_OWNER, "INSTANCE", "L" + HOOK_INTERFACE + ";");
+    }
+
+    private MethodInsnNode callHook(String name) {
+        return new MethodInsnNode(Opcodes.INVOKEINTERFACE, HOOK_INTERFACE, name, HOOK_DESC, true);
+    }
+
+    private void injectHook(MethodNode method, FieldInsnNode fieldInsn, String hook) {
         InsnList prefix = new InsnList();
-        prefix.add(new FieldInsnNode(
-                Opcodes.GETSTATIC,
-                HOOK_OWNER,
-                "INSTANCE",
-                "L" + HOOK_INTERFACE + ";"
-        ));
+        prefix.add(loadManager());
         prefix.add(new InsnNode(Opcodes.SWAP));
         prefix.add(new InsnNode(Opcodes.DUP));
         method.instructions.insertBefore(fieldInsn, prefix);
-        method.instructions.insert(fieldInsn, new MethodInsnNode(
-                Opcodes.INVOKEINTERFACE,
-                HOOK_INTERFACE,
-                HOOK_METHOD,
-                HOOK_DESC,
-                true
-        ));
+        method.instructions.insert(fieldInsn, callHook(hook));
     }
 
     private boolean isSubClass(ClassNode classNode, ClassLoader loader, String targetInternalName) {

@@ -6,6 +6,7 @@ import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.MethodHandleUtil;
+import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.Core.utils.unremovableCollections.ISporeIterator;
 import com.Harbinger.Spore.Core.utils.unremovableCollections.ISporeMap;
 import com.Harbinger.Spore.Core.utils.unremovableCollections.SporeMapProxy;
@@ -200,6 +201,10 @@ public final class SporeEntityHeeaafastthManager implements ISporeEntityHealth, 
         LivingEntity owner = getHealthOwner(entity);
         // A client may already track the part while its head is still outside the tracking range.
         SporeMaxHealth maximum = getLocalMaximum(owner);
+        if (IDeathTimeManager.protects(entity) && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= 0.0F) {
+            return HealthDataPacket.sporeSnapshot(entity, getStoredHealth(owner), maximum.hasLocalBonuses() ? maximum : null,
+                    CustomDeathTimeManager.INSTANCE.storedSporeDeathTime(entity));
+        }
         return maximum.hasLocalBonuses() ? new HealthDataPacket(entity.getId(), getStoredHealth(owner), false, maximum) : null;
     }
 
@@ -239,16 +244,35 @@ public final class SporeEntityHeeaafastthManager implements ISporeEntityHealth, 
     @Override
     public void setHeeaafastth(LivingEntity entity, float health) {
         entity = getHealthOwner(entity);
-        etiHeuahMape.actualPut(entity,FloatEntry.INSTANCE.newInstance(health));
+        boolean revived = storeHealth(entity, health);
         if (entity.level() instanceof ServerLevel) {
-            HealthPacketHandler.sendToClient(new HealthDataPacket(entity.id, health,false));
+            HealthPacketHandler.sendToClient(revived
+                    ? HealthDataPacket.sporeSnapshot(entity, health, null, IDeathTimeManager.UNINITIALIZED)
+                    : new HealthDataPacket(entity.id, health, false));
         }
     }
 
     @Override
     public void setHeeaafastthLocal(LivingEntity entity, float health) {
-        entity = getHealthOwner(entity);
-        etiHeuahMape.actualPut(entity, FloatEntry.INSTANCE.newInstance(health));
+        storeHealth(getHealthOwner(entity), health);
+    }
+
+    private boolean storeHealth(LivingEntity owner, float health) {
+        IFloatEntry previous = etiHeuahMape.actualPut(owner, FloatEntry.INSTANCE.newInstance(health));
+        if (!(health > 0.0F)) {
+            return false;
+        }
+        // Reset synchronously so a second death in this same game tick starts a new clock.
+        IDeathTimeManager timers = CustomDeathTimeManager.INSTANCE;
+        boolean revived = timers.onPositiveHealthWrite(owner);
+        if (owner instanceof Calamity && (revived || previous == null || !(previous.getFloatValue() > 0.0F))) {
+            for (Map.Entry<ICalamityMultipart, LivingEntity> entry : partToHead.entrySet()) {
+                if (entry.getValue() == owner && entry.getKey() instanceof LivingEntity part) {
+                    timers.onPositiveHealthWrite(part);
+                }
+            }
+        }
+        return revived;
     }
     //假设amount>0
     @Override
@@ -307,10 +331,7 @@ public final class SporeEntityHeeaafastthManager implements ISporeEntityHealth, 
     }
 
     private boolean isSporeEntity(LivingEntity entity) {
-        if (entity == null) {
-            return false;
-        }
-        return entity.getClass().getName().startsWith("com.Harbinger.Spore");
+        return SporeJudge.isSporeEntity(entity);
     }
 
     private LivingEntity getHealthOwner(LivingEntity entity) {

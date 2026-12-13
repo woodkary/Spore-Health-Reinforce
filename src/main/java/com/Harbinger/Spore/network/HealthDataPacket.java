@@ -1,5 +1,7 @@
 package com.Harbinger.Spore.network;
 
+import com.Harbinger.Spore.Core.asmHooks.CustomDeathTimeManager;
+import com.Harbinger.Spore.Core.asmHooks.IDeathTimeManager;
 import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
 import com.Harbinger.Spore.Core.asmHooks.SporeMaxHealth;
 import com.Harbinger.Spore.Core.utils.HeasdalthUtil;
@@ -11,6 +13,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraftforge.network.NetworkEvent;
 
+import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
@@ -21,29 +24,46 @@ public class HealthDataPacket {
     private final float health;
     private final boolean invokeAll;
     private final SporeMaxHealth maximum;
+    private final UUID entityUuid;
+    private final int deathTicks;
 
     public HealthDataPacket(int entityId,float health,boolean invokeAll) {
         this(entityId, health, invokeAll, null);
     }
 
     public HealthDataPacket(int entityId, float health, boolean invokeAll, SporeMaxHealth maximum) {
+        this(entityId, health, invokeAll, maximum, null, IDeathTimeManager.UNINITIALIZED);
+    }
+
+    public static HealthDataPacket sporeSnapshot(LivingEntity entity, float health, SporeMaxHealth maximum, int ticks) {
+        return new HealthDataPacket(entity.getId(), health, false, maximum, entity.getUUID(), ticks);
+    }
+
+    private HealthDataPacket(int entityId, float health, boolean invokeAll, SporeMaxHealth maximum,
+                             UUID entityUuid, int deathTicks) {
         this.entityId = entityId;
         this.health = health;
         this.invokeAll = invokeAll;
         this.maximum = maximum;
+        this.entityUuid = entityUuid;
+        this.deathTicks = deathTicks;
     }
 
-    // ✅ encode：写入多个实体数据
     public static void encode(HealthDataPacket msg, FriendlyByteBuf buf) {
         buf.writeInt(msg.entityId);
         buf.writeFloat(msg.health);
         buf.writeBoolean(msg.invokeAll);
-        if (msg.maximum != null) {
-            buf.writeNbt(msg.maximum.save());
+        // Keep the nine-byte prefix and optional maximum in their original positions.
+        // A null NBT marker keeps the UUID out of readNbt when no maximum is present.
+        if (msg.maximum != null || msg.entityUuid != null) {
+            buf.writeNbt(msg.maximum == null ? null : msg.maximum.save());
+        }
+        if (msg.entityUuid != null) {
+            buf.writeUUID(msg.entityUuid);
+            buf.writeByte(msg.deathTicks);
         }
     }
 
-    // ✅ decode：读取多个实体数据
     public static HealthDataPacket decode(FriendlyByteBuf buf) {
         int entityId = buf.readInt();
         float health = buf.readFloat();
@@ -51,10 +71,12 @@ public class HealthDataPacket {
         // Current-health-only messages use the original nine-byte payload.
         CompoundTag data = buf.isReadable() ? buf.readNbt() : null;
         SporeMaxHealth maximum = data == null ? null : SporeMaxHealth.load(data);
+        if (buf.isReadable()) {
+            return new HealthDataPacket(entityId, health, invokeAll, maximum, buf.readUUID(), buf.readByte());
+        }
         return new HealthDataPacket(entityId, health, invokeAll, maximum);
     }
 
-    // ✅ handle：循环更新客户端实体
     public static void handle(HealthDataPacket msg, Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() -> {
             Minecraft mc = Minecraft.getInstance();
@@ -70,11 +92,18 @@ public class HealthDataPacket {
     }
 
     public void applyTo(LivingEntity entity) {
+        if (entityUuid != null && (entityId != entity.getId() || !entityUuid.equals(entity.getUUID())
+                || entity.isRemoved() || !IDeathTimeManager.protects(entity))) {
+            return;
+        }
         if (SporeJudge.isSporeEntity(entity)) {
             if (maximum != null) {
                 SporeEntityHeeaafastthManager.INSTANCE.setMaxHealthLocal(entity, maximum);
             }
             SporeEntityHeeaafastthManager.INSTANCE.setHeeaafastthLocal(entity, health);
+            if (entityUuid != null) {
+                CustomDeathTimeManager.INSTANCE.applySporeDeathTime(entity, deathTicks);
+            }
         } else {
             HeasdalthUtil.INSTANCE.hardSetHeeathtuthWithoutSync(entity, health, invokeAll);
         }

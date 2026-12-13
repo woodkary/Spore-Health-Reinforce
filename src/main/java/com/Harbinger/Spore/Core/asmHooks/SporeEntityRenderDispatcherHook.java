@@ -41,8 +41,11 @@ public final class SporeEntityRenderDispatcherHook implements ISporeEntityRender
         }
         EntityRenderer<? super Entity> renderer = null;
         try {
-            int effectiveDeathTime = CustomDeathTimeManager.INSTANCE.getDeathTimeForRender(living);
-            if (effectiveDeathTime <= 0) {
+            IDeathTimeManager timers = CustomDeathTimeManager.INSTANCE;
+            boolean spore = IDeathTimeManager.protects(living);
+            int effectiveDeathTime = spore ? timers.deathTimeRenderFieldHook(living, living.deathTime)
+                    : timers.getDeathTimeForRender(living);
+            if (spore ? effectiveDeathTime == living.deathTime : effectiveDeathTime <= 0) {
                 return false;
             }
             renderer = dispatcher.getRenderer(entity);
@@ -51,7 +54,11 @@ public final class SporeEntityRenderDispatcherHook implements ISporeEntityRender
             try {
                 poseStack.pushPose();
                 poseStack.translate(x + offset.x(), y + offset.y(), z + offset.z());
-                renderDeath(renderer, living, effectiveDeathTime, partialTicks, poseStack, buffers, packedLight);
+                if (spore) {
+                    renderSporeWithDeathTime(renderer, living, effectiveDeathTime, yaw, partialTicks, poseStack, buffers, packedLight);
+                } else {
+                    renderDeath(renderer, living, effectiveDeathTime, partialTicks, poseStack, buffers, packedLight);
+                }
                 if (entity.displayFireAnimation()) {
                     dispatcher.renderFlame(poseStack, buffers, entity);
                 }
@@ -83,6 +90,18 @@ public final class SporeEntityRenderDispatcherHook implements ISporeEntityRender
             details.setDetail("Rotation", yaw);
             details.setDetail("Delta", partialTicks);
             throw new ReportedException(report);
+        }
+    }
+
+    private void renderSporeWithDeathTime(EntityRenderer<? super Entity> renderer, LivingEntity entity, int ticks,
+                                          float yaw, float partialTicks, PoseStack poseStack, MultiBufferSource buffers,
+                                          int packedLight) {
+        int original = entity.deathTime;
+        try {
+            entity.deathTime = ticks;
+            renderer.render(entity, yaw, partialTicks, poseStack, buffers, packedLight);
+        } finally {
+            entity.deathTime = original;
         }
     }
 
