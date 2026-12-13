@@ -1,6 +1,5 @@
 package com.Harbinger.Spore.sEvents;
 
-import com.Harbinger.Spore.Core.Seffects;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
 import com.Harbinger.Spore.Core.entityStorages.SporeEntitySectionStorage;
@@ -30,9 +29,6 @@ import net.minecraftforge.fml.ModList;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import java.util.function.Consumer;
 
 public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispatcher {
@@ -58,8 +54,8 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
                 clazz,
                 ISporeEventBus.class,
                 SporeEventBus.class,
-                new Class<?>[]{BusBuilderImpl.class,IEventBus.class},
-                new BusBuilderImpl(), eventBus
+                new Class<?>[]{IEventBus.class},
+                eventBus
         );
         if(clazz[0]!=null){
             eventBusClass=clazz[0];
@@ -96,7 +92,7 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
     }
     private final Field shutdownField;
     private final IEventBus delegate;
-    public SporeEventBus(BusBuilderImpl busBuilder, IEventBus delegate) {
+    public SporeEventBus(IEventBus delegate) {
         this.delegate = delegate;
         Field shutdown=null;
         try{
