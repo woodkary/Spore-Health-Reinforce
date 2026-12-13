@@ -537,6 +537,7 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
             mc.levelRenderer.needsUpdate();
             KlassPointerUtil.INSTANCE.replaceClass(mc.gameRenderer, RendererClasses.GAME_RENDERER_CLASS,"",0,0.0f);
             KlassPointerUtil.INSTANCE.replaceClass(mc.levelRenderer,RendererClasses.LEVEL_RENDERER_CLASS,"",0,0.0f);
+            RendererClasses.clearRenderRecordingQueue();
         }
         return level;
     }
