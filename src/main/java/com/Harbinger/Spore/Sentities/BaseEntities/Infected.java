@@ -91,6 +91,7 @@ public class Infected extends Monster implements ColdWeakness, ICustomLifeCycleE
     public static final EntityDataAccessor<Boolean> LINKED = SynchedEntityData.defineId(Infected.class, EntityDataSerializers.BOOLEAN);
     public static final EntityDataAccessor<Boolean> PERSISTENT = SynchedEntityData.defineId(Infected.class, EntityDataSerializers.BOOLEAN);
     public static final EntityDataAccessor<String> ORIGIN = SynchedEntityData.defineId(Infected.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<Pose> POOSE= SynchedEntityData.defineId(Infected.class, EntityDataSerializers.POSE);
     @Nullable private BlockPos searchPos;
     @Nullable private LivingEntity partner;
     @Nullable private LivingEntity sporeTarget;
@@ -462,6 +463,28 @@ public class Infected extends Monster implements ColdWeakness, ICustomLifeCycleE
         this.entityData.define(PERSISTENT,false);
         this.entityData.define(EVOLUTION,0);
         this.entityData.define(ORIGIN,origin());
+        this.entityData.define(POOSE, Pose.STANDING);
+    }
+    @Override
+    public void setPose(Pose p_20125_) {
+        if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this)>0.0f&&
+            p_20125_==Pose.DYING){
+            return;
+        }
+        this.entityData.set(POOSE, p_20125_);
+    }
+    @Override
+    public Pose getPose() {
+        Pose res=this.entityData.get(POOSE);
+        if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this)>0.0f&&
+                res==Pose.DYING){
+            return Pose.STANDING;
+        }
+        return res;
+    }
+    @Override
+    public boolean hasPose(Pose p_217004_) {
+        return this.getPose() == p_217004_;
     }
 
     public String origin(){return "";}

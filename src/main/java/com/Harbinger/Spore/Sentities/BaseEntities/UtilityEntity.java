@@ -12,6 +12,9 @@ import com.Harbinger.Spore.Sentities.AI.CalamitiesAI.NoLOSNearestAttackableTarge
 import com.Harbinger.Spore.Sentities.AI.HurtTargetGoal;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.Difficulty;
@@ -19,10 +22,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -42,6 +42,7 @@ import java.util.Objects;
 import java.util.function.Predicate;
 
 public class UtilityEntity extends PathfinderMob implements ICustomLifeCycleEntity, IEventTickable,CustomTargetEntity {
+    private static final EntityDataAccessor<Pose> POOSE= SynchedEntityData.defineId(UtilityEntity.class, EntityDataSerializers.POSE);
     @Nullable
     private LivingEntity sporeTarget;
 
@@ -75,10 +76,29 @@ public class UtilityEntity extends PathfinderMob implements ICustomLifeCycleEnti
         }
         this.sporeTarget = target;
     }
+
+    @Override
+    public void setPose(Pose p_20125_) {
+        if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this)>0.0f&&
+                p_20125_==Pose.DYING){
+            return;
+        }
+        this.entityData.set(POOSE, p_20125_);
+    }
+    @Override
+    public Pose getPose() {
+        Pose res=this.entityData.get(POOSE);
+        if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this)>0.0f&&
+                res==Pose.DYING){
+            return Pose.STANDING;
+        }
+        return res;
+    }
     @Override
     protected void defineSynchedData() {
         super.defineSynchedData();
         this.entityData= SporeEntityData.newInstance(this,this.entityData);
+        this.entityData.define(POOSE, Pose.STANDING);
     }
 
     @Override
