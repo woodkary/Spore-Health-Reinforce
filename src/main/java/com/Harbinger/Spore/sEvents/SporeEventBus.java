@@ -127,7 +127,7 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
             this.trackPhases=true;
         }
         if(ClassUtil.getFieldValue(EventBus.class,eventBus,"listeners") instanceof ConcurrentHashMap<?,?> listeners){
-            this.listeners= (ConcurrentHashMap<Object, List<IEventListener>>) listeners;
+            this.listeners= new ConcurrentHashMap(listeners);
         }else{
             this.listeners=new ConcurrentHashMap<>();
         }
@@ -170,7 +170,7 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
         }
 
         if(ClassUtil.getFieldValueFromHierarchy(eventBus,"listeners") instanceof ConcurrentHashMap<?,?> listeners){
-            this.listeners= (ConcurrentHashMap<Object, List<IEventListener>>) listeners;
+            this.listeners= new ConcurrentHashMap(listeners);
         }else{
             this.listeners=new ConcurrentHashMap<>();
         }
