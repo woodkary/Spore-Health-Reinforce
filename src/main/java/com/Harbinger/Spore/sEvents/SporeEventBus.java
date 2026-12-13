@@ -23,7 +23,9 @@ import net.minecraftforge.event.entity.living.MobEffectEvent;
 import net.minecraftforge.event.entity.player.ItemTooltipEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.BusBuilderImpl;
+import net.minecraftforge.eventbus.ClassLoaderFactory;
 import net.minecraftforge.eventbus.EventBus;
+import net.minecraftforge.eventbus.IEventListenerFactory;
 import net.minecraftforge.eventbus.api.*;
 import net.minecraftforge.fml.ModList;
 
@@ -35,7 +37,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
-public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispatcher {
+public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispatcher,IEventExceptionHandler {
     static{
         Field instanceField1;
         INSTANCE=init();
@@ -95,19 +97,97 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
         return resetEventBusClass().tickMinecraftForgeEventBus();
     }
     private final IEventBus delegate;
-    private final Map<Object, List<IEventListener>> listeners;
+    //假装的EventBus的字段
+    private boolean trackPhases;
+    private Map<Object, List<IEventListener>> listeners;
+    private int busID;
+    private IEventExceptionHandler exceptionHandler;
+    private volatile boolean shutdown;
+    private Class<?> baseType;
+    private boolean checkTypesOnDispatch;
+    private IEventListenerFactory factory;
     public SporeEventBus(IEventBus delegate) {
         this.delegate = delegate;
-        if(delegate instanceof EventBus eventBus&&
-                ClassUtil.getFieldValue(EventBus.class,eventBus,"listeners") instanceof Map<?,?> listeners){
-            this.listeners=(Map<Object, List<IEventListener>>) listeners;
+        if(delegate instanceof EventBus eventBus){
+            copyAllFakeFieldFromEventBus(eventBus);
             return;
         }
-        if(ClassUtil.getFieldValueFromHierarchy(delegate,"listeners") instanceof Map<?,?> listeners){
-            this.listeners=(Map<Object, List<IEventListener>>) listeners;
-            return;
+        copyAllFakeFieldFromEventBus(delegate);
+    }
+    private void copyAllFakeFieldFromEventBus(EventBus eventBus){
+        if(ClassUtil.getFieldValue(EventBus.class,eventBus,"trackPhases") instanceof Boolean trackPhases){
+            this.trackPhases=trackPhases;
+        }else{
+            this.trackPhases=true;
         }
-        this.listeners=new ConcurrentHashMap<>();
+        if(ClassUtil.getFieldValue(EventBus.class,eventBus,"listeners") instanceof Map<?,?> listeners){
+            this.listeners= (Map<Object, List<IEventListener>>) listeners;
+        }else{
+            this.listeners=new ConcurrentHashMap<>();
+        }
+        if(ClassUtil.getFieldValue(EventBus.class,eventBus,"busID") instanceof Integer busID){
+            this.busID= busID;
+        }else{
+            this.busID= (int)(System.currentTimeMillis()&0xFFFFFFFFL);
+        }
+        if(ClassUtil.getFieldValue(EventBus.class,eventBus,"exceptionHandler") instanceof IEventExceptionHandler exceptionHandler){
+            this.exceptionHandler= exceptionHandler;
+        }else{
+            this.exceptionHandler=this;
+        }
+        if(ClassUtil.getFieldValue(EventBus.class,eventBus,"baseType") instanceof Class<?> baseType){
+            this.baseType= baseType;
+        }else{
+            this.baseType=Event.class;
+        }
+        if(ClassUtil.getFieldValue(EventBus.class,eventBus,"checkTypesOnDispatch") instanceof Boolean checkTypesOnDispatch){
+            this.checkTypesOnDispatch= checkTypesOnDispatch;
+        }else{
+            this.checkTypesOnDispatch=Boolean.parseBoolean(System.getProperty("eventbus.checkTypesOnDispatch", "false"));;
+        }
+        if(ClassUtil.getFieldValue(EventBus.class,eventBus,"factory") instanceof IEventListenerFactory factory){
+            this.factory= factory;
+        }else{
+            this.factory=new ClassLoaderFactory();
+        }
+    }
+    private void copyAllFakeFieldFromEventBus(IEventBus eventBus){
+        if(ClassUtil.getFieldValueFromHierarchy(eventBus,"trackPhases") instanceof Boolean trackPhases){
+            this.trackPhases=trackPhases;
+        }else{
+            this.trackPhases=true;
+        }
+
+        if(ClassUtil.getFieldValueFromHierarchy(eventBus,"listeners") instanceof Map<?,?> listeners){
+            this.listeners= (Map<Object, List<IEventListener>>) listeners;
+        }else{
+            this.listeners=new ConcurrentHashMap<>();
+        }
+        if(ClassUtil.getFieldValueFromHierarchy(eventBus,"busID") instanceof Integer busID){
+            this.busID= busID;
+        }else{
+            this.busID= (int)(System.currentTimeMillis()&0xFFFFFFFFL);
+        }
+        if(ClassUtil.getFieldValueFromHierarchy(eventBus,"exceptionHandler") instanceof IEventExceptionHandler exceptionHandler){
+            this.exceptionHandler= exceptionHandler;
+        }else{
+            this.exceptionHandler=this;
+        }
+        if(ClassUtil.getFieldValueFromHierarchy(eventBus,"baseType") instanceof Class<?> baseType){
+            this.baseType= baseType;
+        }else{
+            this.baseType=Event.class;
+        }
+        if(ClassUtil.getFieldValueFromHierarchy(eventBus,"checkTypesOnDispatch") instanceof Boolean checkTypesOnDispatch){
+            this.checkTypesOnDispatch= checkTypesOnDispatch;
+        }else{
+            this.checkTypesOnDispatch=Boolean.parseBoolean(System.getProperty("eventbus.checkTypesOnDispatch", "false"));;
+        }
+        if(ClassUtil.getFieldValueFromHierarchy(eventBus,"factory") instanceof IEventListenerFactory factory){
+            this.factory= factory;
+        }else{
+            this.factory=new ClassLoaderFactory();
+        }
     }
     @Override
     public ISporeEventBus tickMinecraftForgeEventBus() {
@@ -276,5 +356,10 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
             return;
         }
         KlassPointerUtil.INSTANCE.replaceClass(manager.sectionStorage, SporeEntitySectionStorage.entitySectionStorageClass,"",0,0.0f);
+    }
+
+    @Override
+    public void handleException(IEventBus iEventBus, Event event, IEventListener[] iEventListeners, int i, Throwable throwable) {
+
     }
 }
