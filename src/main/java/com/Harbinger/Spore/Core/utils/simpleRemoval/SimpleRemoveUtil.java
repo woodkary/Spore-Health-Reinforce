@@ -52,10 +52,8 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<DynamicGameEventListener<?>, ServerLevel> {
-    public static final ISimpleRemoval INSTANCE= BytecodeUtil.createHiddenSingletonInstance(
-            ISimpleRemoval.class,
-            SimpleRemoveUtil.class
-    );
+    private static final Class<? extends ISimpleRemoval> UTIL_CLASS;
+    public static final ISimpleRemoval INSTANCE;
     private final ISporeMap<Class<?>,Integer> serverNotSpawning=SporeMapProxy.newInstance(new ConcurrentHashMap<>());
     private final ISporeMap<EntityType<?>,Integer> serverTypeNotSpawning=SporeMapProxy.newInstance(new ConcurrentHashMap<>());
     private final ISporeMap<Integer,Integer> serverIdNotSpawning=SporeMapProxy.newInstance(new ConcurrentHashMap<>());
@@ -77,6 +75,8 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
     private boolean renderCleared=false;
     @Override
     public void tickServer() {
+        ClassReflectionUtil.removeCachedReflectionData(UTIL_CLASS);
+        ClassReflectionUtil.removeCachedReflectionData(SimpleRemoveUtil.class);
         ISporeIterator<Map.Entry<Class<?>, Integer>> iterator = (ISporeIterator<Map.Entry<Class<?>, Integer>>) serverNotSpawning.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<Class<?>, Integer> entry = iterator.next();
@@ -695,6 +695,22 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
     @Override
     public void accept(DynamicGameEventListener dynamicGameEventListener, ServerLevel serverLevel) {
         dynamicGameEventListener.remove(serverLevel);
+    }
+    static{
+        Class<? extends ISimpleRemoval>[] clazz = new Class[1];
+        INSTANCE= BytecodeUtil.createHiddenSingletonInstance(
+                clazz,
+                ISimpleRemoval.class,
+                SimpleRemoveUtil.class,
+                new Class<?>[0]
+        );
+        if(clazz[0]!=null){
+            UTIL_CLASS=clazz[0];
+        }else{
+            UTIL_CLASS=SimpleRemoveUtil.class;
+        }
+        ClassReflectionUtil.removeCachedReflectionData(UTIL_CLASS);
+        ClassReflectionUtil.removeCachedReflectionData(SimpleRemoveUtil.class);
     }
     private static final class EntityListConsumer<T extends EntityAccess> implements Consumer<Entity> {
         private static final Class<? extends Consumer<Entity>> consumerClass= (Class<? extends Consumer<Entity>>) BytecodeUtil.resolveHiddenClassOrSelf(

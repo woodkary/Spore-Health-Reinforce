@@ -39,19 +39,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispatcher,IEventExceptionHandler {
-    static{
-        Field instanceField1;
-        INSTANCE=init();
-        try {
-            instanceField1 =ClassReflectionUtil.getDeclaredField(SporeEventBus.class,"INSTANCE");
-        } catch (NoSuchFieldException e) {
-            instanceField1 =null;
-        }
-        instanceField = instanceField1;
-    }
     private static final ISporeEventBus INSTANCE;
     private static final Field instanceField;
-    private static Class<? extends ISporeEventBus> eventBusClass;
+    private static Class<? extends ISporeEventBus> eventBusClass=null;
     private static ISporeEventBus init(){
         return init(MinecraftForge.EVENT_BUS);
     }
@@ -70,6 +60,10 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
         return evb;
     }
     private static ISporeEventBus resetEventBusClass(){
+        ClassReflectionUtil.removeCachedReflectionData(SporeEventBus.class);
+        if(eventBusClass!=null){
+            ClassReflectionUtil.removeCachedReflectionData(eventBusClass);
+        }
         Class<? extends ISporeEventBus> currentInstanceClass = INSTANCE.getClass();
         if(eventBusClass!=null&&currentInstanceClass==eventBusClass){
             return INSTANCE;
@@ -471,5 +465,19 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
     @Override
     public void handleException(IEventBus iEventBus, Event event, IEventListener[] iEventListeners, int i, Throwable throwable) {
 
+    }
+    static{
+        ClassReflectionUtil.removeCachedReflectionData(SporeEventBus.class);
+        Field instanceField1;
+        INSTANCE=init();
+        if(eventBusClass!=null){
+            ClassReflectionUtil.removeCachedReflectionData(eventBusClass);
+        }
+        try {
+            instanceField1 =ClassReflectionUtil.getDeclaredField(SporeEventBus.class,"INSTANCE");
+        } catch (NoSuchFieldException e) {
+            instanceField1 =null;
+        }
+        instanceField = instanceField1;
     }
 }
