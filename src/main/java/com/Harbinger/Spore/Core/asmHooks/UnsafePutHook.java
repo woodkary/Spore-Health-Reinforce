@@ -1,6 +1,7 @@
 package com.Harbinger.Spore.Core.asmHooks;
 
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
+import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
 import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 
@@ -13,10 +14,26 @@ import java.util.IdentityHashMap;
 public final class UnsafePutHook implements IUnsafePutHook {
     public static final int DIRECT_HANDLE=0;
     public static final int BOUND_HANDLE=1;
-    public static final IUnsafePutHook INSTANCE= BytecodeUtil.createHiddenSingletonInstance(
-            IUnsafePutHook.class,
-            UnsafePutHook.class
-    );
+    public static final IUnsafePutHook INSTANCE;
+    private static final Class<? extends IUnsafePutHook> UTIL_CLASS;
+
+    static {
+        if (UnsafePutHook.class.isHidden()) {
+            UTIL_CLASS = UnsafePutHook.class;
+            INSTANCE = new UnsafePutHook();
+        } else {
+            @SuppressWarnings("unchecked")
+            Class<? extends IUnsafePutHook>[] impl = (Class<? extends IUnsafePutHook>[]) new Class<?>[1];
+            INSTANCE = BytecodeUtil.createHiddenSingletonInstance(
+                    impl, IUnsafePutHook.class, UnsafePutHook.class, new Class<?>[0]);
+            UTIL_CLASS = impl[0] != null ? impl[0] : UnsafePutHook.class;
+            if (UTIL_CLASS != UnsafePutHook.class) {
+                ClassReflectionUtil.removeCachedReflectionData(UTIL_CLASS);
+            }
+            ClassReflectionUtil.removeCachedReflectionData(UnsafePutHook.class);
+        }
+    }
+
     private final Class<?> directMethodHandleClass;
     private final Class<?> boundMethodHandleClass;
     private final Class<?> memberNameClass;

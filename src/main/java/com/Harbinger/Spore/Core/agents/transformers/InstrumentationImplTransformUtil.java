@@ -3,6 +3,7 @@ package com.Harbinger.Spore.Core.agents.transformers;
 import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
+import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
@@ -37,10 +38,26 @@ public final class InstrumentationImplTransformUtil implements IInstrumentationI
     // These constants identify the exact wrapper emitted by older versions; no helper is called.
     private static final String LEGACY_HELPER_OWNER = "SporeAgent";
     private static final String LEGACY_HELPER_DESC = "(Ljava/lang/instrument/Instrumentation;Ljava/lang/String;[B)[B";
-    public static final IInstrumentationImplTransformer INSTANCE = BytecodeUtil.createHiddenSingletonInstance(
-            IInstrumentationImplTransformer.class,
-            InstrumentationImplTransformUtil.class
-    );
+    public static final IInstrumentationImplTransformer INSTANCE;
+    private static final Class<? extends IInstrumentationImplTransformer> UTIL_CLASS;
+
+    static {
+        if (InstrumentationImplTransformUtil.class.isHidden()) {
+            UTIL_CLASS = InstrumentationImplTransformUtil.class;
+            INSTANCE = new InstrumentationImplTransformUtil();
+        } else {
+            @SuppressWarnings("unchecked")
+            Class<? extends IInstrumentationImplTransformer>[] impl = (Class<? extends IInstrumentationImplTransformer>[]) new Class<?>[1];
+            INSTANCE = BytecodeUtil.createHiddenSingletonInstance(
+                    impl, IInstrumentationImplTransformer.class, InstrumentationImplTransformUtil.class, new Class<?>[0]);
+            UTIL_CLASS = impl[0] != null ? impl[0] : InstrumentationImplTransformUtil.class;
+            if (UTIL_CLASS != InstrumentationImplTransformUtil.class) {
+                ClassReflectionUtil.removeCachedReflectionData(UTIL_CLASS);
+            }
+            ClassReflectionUtil.removeCachedReflectionData(InstrumentationImplTransformUtil.class);
+        }
+    }
+
     private volatile boolean jvmtiInstalled;
     private volatile boolean jvmtiRetransformed;
     private volatile int successfulTransformGeneration;

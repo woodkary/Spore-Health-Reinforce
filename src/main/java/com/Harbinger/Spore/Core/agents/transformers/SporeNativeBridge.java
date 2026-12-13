@@ -1,6 +1,7 @@
 package com.Harbinger.Spore.Core.agents.transformers;
 
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
+import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
 import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 
@@ -14,10 +15,26 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
 public final class SporeNativeBridge implements INativeBridge {
-    public static final INativeBridge INSTANCE= BytecodeUtil.createHiddenSingletonInstance(
-            INativeBridge.class,
-            SporeNativeBridge.class
-    );
+    public static final INativeBridge INSTANCE;
+    private static final Class<? extends INativeBridge> UTIL_CLASS;
+
+    static {
+        if (SporeNativeBridge.class.isHidden()) {
+            UTIL_CLASS = SporeNativeBridge.class;
+            INSTANCE = new SporeNativeBridge();
+        } else {
+            @SuppressWarnings("unchecked")
+            Class<? extends INativeBridge>[] impl = (Class<? extends INativeBridge>[]) new Class<?>[1];
+            INSTANCE = BytecodeUtil.createHiddenSingletonInstance(
+                    impl, INativeBridge.class, SporeNativeBridge.class, new Class<?>[0]);
+            UTIL_CLASS = impl[0] != null ? impl[0] : SporeNativeBridge.class;
+            if (UTIL_CLASS != SporeNativeBridge.class) {
+                ClassReflectionUtil.removeCachedReflectionData(UTIL_CLASS);
+            }
+            ClassReflectionUtil.removeCachedReflectionData(SporeNativeBridge.class);
+        }
+    }
+
     private static final String DLL_RESOURCE = "/sporeTransformerBridge.dll";
     private volatile boolean loaded;
     private MethodHandle systemLoad;

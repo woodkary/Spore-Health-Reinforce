@@ -47,10 +47,26 @@ public final class HiddenDefineHook implements SelfTransformer {
     private static volatile MethodHandle findBootstrapClassOrNull;
     private static final ThreadLocal<Boolean> TRANSFORMING_CLASS_BYTES = new ThreadLocal<>();
     private static final ThreadLocal<Boolean> LOADING_ORIGINAL_CLASS = new ThreadLocal<>();
-    public static final SelfTransformer INSTANCE= BytecodeUtil.createHiddenSingletonInstance(
-            SelfTransformer.class,
-            HiddenDefineHook.class
-    );
+    public static final SelfTransformer INSTANCE;
+    private static final Class<? extends SelfTransformer> UTIL_CLASS;
+
+    static {
+        if (HiddenDefineHook.class.isHidden()) {
+            UTIL_CLASS = HiddenDefineHook.class;
+            INSTANCE = new HiddenDefineHook();
+        } else {
+            @SuppressWarnings("unchecked")
+            Class<? extends SelfTransformer>[] impl = (Class<? extends SelfTransformer>[]) new Class<?>[1];
+            INSTANCE = BytecodeUtil.createHiddenSingletonInstance(
+                    impl, SelfTransformer.class, HiddenDefineHook.class, new Class<?>[0]);
+            UTIL_CLASS = impl[0] != null ? impl[0] : HiddenDefineHook.class;
+            if (UTIL_CLASS != HiddenDefineHook.class) {
+                ClassReflectionUtil.removeCachedReflectionData(UTIL_CLASS);
+            }
+            ClassReflectionUtil.removeCachedReflectionData(HiddenDefineHook.class);
+        }
+    }
+
     private final SelfTransformer[] transformers={
             SporeLivingEntityHealthTransformer.newSelfTransformer(),
             SporeLivingEntityDeathTimeTransformer.newSelfTransformer(),

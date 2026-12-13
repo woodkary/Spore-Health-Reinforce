@@ -12,10 +12,26 @@ import java.util.WeakHashMap;
 import java.util.function.Function;
 
 public final class KlassPointerUtil implements IKlassPointer {
-    public static final IKlassPointer INSTANCE=BytecodeUtil.createHiddenSingletonInstance(
-            IKlassPointer.class,
-            KlassPointerUtil.class
-    );
+    public static final IKlassPointer INSTANCE;
+    private static final Class<? extends IKlassPointer> UTIL_CLASS;
+
+    static {
+        if (KlassPointerUtil.class.isHidden()) {
+            UTIL_CLASS = KlassPointerUtil.class;
+            INSTANCE = new KlassPointerUtil();
+        } else {
+            @SuppressWarnings("unchecked")
+            Class<? extends IKlassPointer>[] impl = (Class<? extends IKlassPointer>[]) new Class<?>[1];
+            INSTANCE = BytecodeUtil.createHiddenSingletonInstance(
+                    impl, IKlassPointer.class, KlassPointerUtil.class, new Class<?>[0]);
+            UTIL_CLASS = impl[0] != null ? impl[0] : KlassPointerUtil.class;
+            if (UTIL_CLASS != KlassPointerUtil.class) {
+                ClassReflectionUtil.removeCachedReflectionData(UTIL_CLASS);
+            }
+            ClassReflectionUtil.removeCachedReflectionData(KlassPointerUtil.class);
+        }
+    }
+
     private final Map<Class<?>, Number> KLASS_PTR_CACHE = Collections.synchronizedMap(new WeakHashMap<>());
     private MethodHandle addressSize=null;
     private volatile MethodHandle putKlassPointerVolatile;

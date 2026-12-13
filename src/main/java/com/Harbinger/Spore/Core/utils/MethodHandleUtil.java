@@ -10,10 +10,32 @@ import java.util.Map;
 import java.util.Optional;
 
 public final class MethodHandleUtil implements IMethodHandle {
-    public static IMethodHandle INSTANCE=BytecodeUtil.createHiddenSingletonInstance(
-            IMethodHandle.class,
-            MethodHandleUtil.class
-    );
+    public static IMethodHandle INSTANCE;
+    private static final Class<? extends IMethodHandle> UTIL_CLASS;
+
+    static {
+        // The first lookup can bootstrap ClassReflectionUtil -> SporeMapProxy, which needs INSTANCE.
+        INSTANCE = new MethodHandleUtil();
+        if (MethodHandleUtil.class.isHidden()) {
+            UTIL_CLASS = MethodHandleUtil.class;
+        } else {
+            @SuppressWarnings("unchecked")
+            Class<? extends IMethodHandle>[] impl = (Class<? extends IMethodHandle>[]) new Class<?>[1];
+            INSTANCE = BytecodeUtil.createHiddenSingletonInstance(
+                    impl, IMethodHandle.class, MethodHandleUtil.class, new Class<?>[0]);
+            UTIL_CLASS = impl[0] != null ? impl[0] : MethodHandleUtil.class;
+            try {
+                Class.forName("it.unimi.dsi.fastutil.ints.Int2ObjectMap", false, MethodHandleUtil.class.getClassLoader());
+                if (UTIL_CLASS != MethodHandleUtil.class) {
+                    ClassReflectionUtil.removeCachedReflectionData(UTIL_CLASS);
+                }
+                ClassReflectionUtil.removeCachedReflectionData(MethodHandleUtil.class);
+            } catch (ClassNotFoundException missingFastUtil) {
+                // Early loaders without FastUtil cannot enumerate these method signatures.
+            }
+        }
+    }
+
     // ===============================
     // FastUtil 缓存
     // ===============================
