@@ -574,8 +574,20 @@ public class ClassUtil {
         return map;
     }
     public static Object getFieldValueFromHierarchy(Object object, String fieldName) {
-        Field f = findFieldInHierarchy(object.getClass(), fieldName);
-        return getFieldValue(f, object);
+        if (object == null) {
+            return null;
+        }
+        Field f = findFieldInHierarchy(
+                object.getClass(), fieldName);
+        if (f == null) {
+            return null;
+        }
+        try {
+            return getFieldValue(f, object);
+        }catch (Throwable var4) {
+            LogUtil.errorf("Failed to get field value: %s", var4.getMessage());
+            return null;
+        }
     }
     public static void setFieldValue(Class<?> target, String fieldName, Object value) {
         try {
