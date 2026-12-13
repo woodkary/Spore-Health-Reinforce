@@ -31,6 +31,7 @@ import net.minecraftforge.fml.ModList;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -99,6 +100,7 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
     private final IEventBus delegate;
     //假装的EventBus的字段
     private boolean trackPhases;
+    private EnumSet<EventPriority> phasesToTrack;
     private ConcurrentHashMap<Object, List<IEventListener>> listeners;
     private int busID;
     private IEventExceptionHandler exceptionHandler;
@@ -113,6 +115,9 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
             return;
         }
         copyAllFakeFieldFromEventBus(delegate);
+
+        this.phasesToTrack =
+                resolvePhasesToTrack(delegate, this.trackPhases);
     }
     private void copyAllFakeFieldFromEventBus(EventBus eventBus){
         if(ClassUtil.getFieldValue(EventBus.class,eventBus,"trackPhases") instanceof Boolean trackPhases){
@@ -198,6 +203,92 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
         }else{
             this.factory=new ClassLoaderFactory();
         }
+    }
+    private Field findPhasesToTrackField(
+            IEventBus eventBus) {
+
+        if (eventBus == null) {
+            return null;
+        }
+
+        Class<?> type = eventBus instanceof EventBus
+                ? EventBus.class
+                : eventBus.getClass();
+
+        while (type != null) {
+            try {
+                for (Field field :
+                        ClassReflectionUtil.getDeclaredFields(type)) {
+
+                    if (!"phasesToTrack".equals(field.getName())) {
+                        continue;
+                    }
+
+                    if (Modifier.isStatic(field.getModifiers())) {
+                        continue;
+                    }
+
+                    if (!EnumSet.class.isAssignableFrom(field.getType())) {
+                        continue;
+                    }
+
+                    return field;
+                }
+            } catch (RuntimeException failure) {
+                LogUtil.errorf(
+                        "failed to enumerate EventBus fields in %s, %s",
+                        type.getName(),
+                        failure.getMessage()
+                );
+                return null;
+            }
+
+            type = type.getSuperclass();
+        }
+
+        return null;
+    }
+    private EnumSet<EventPriority> resolvePhasesToTrack(
+            IEventBus eventBus,
+            boolean trackPhases) {
+
+        if (!trackPhases) {
+            return EnumSet.noneOf(EventPriority.class);
+        }
+
+        Field field = findPhasesToTrackField(eventBus);
+
+        if (field != null) {
+            try {
+                if (!field.trySetAccessible()) {
+                    return EnumSet.allOf(EventPriority.class);
+                }
+
+                Object value = field.get(eventBus);
+
+                if (value instanceof EnumSet<?> source) {
+                    EnumSet<EventPriority> result =
+                            EnumSet.noneOf(EventPriority.class);
+
+                    for (Object phase : source) {
+                        if (!(phase instanceof EventPriority priority)) {
+                            return EnumSet.allOf(EventPriority.class);
+                        }
+
+                        result.add(priority);
+                    }
+
+                    return result;
+                }
+            } catch (IllegalAccessException | RuntimeException failure) {
+                LogUtil.errorf(
+                        "failed to read phasesToTrack, %s",
+                        failure.getMessage()
+                );
+            }
+        }
+
+        return EnumSet.allOf(EventPriority.class);
     }
     @Override
     public ISporeEventBus tickMinecraftForgeEventBus() {
