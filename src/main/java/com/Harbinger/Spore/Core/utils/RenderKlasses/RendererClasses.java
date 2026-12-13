@@ -4,12 +4,14 @@ import com.Harbinger.Spore.Core.utils.*;
 import com.mojang.blaze3d.pipeline.RenderCall;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.ItemInHandRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.RenderBuffers;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.entity.ItemRenderer;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraftforge.event.TickEvent;
 import org.objectweb.asm.tree.ClassNode;
@@ -34,6 +36,14 @@ public final class RendererClasses {
             BlockEntityRenderDispatcher.class,
             RenderBuffers.class
     );
+    public static final Class<? extends Gui> GUI_CLASS= (Class<? extends Gui>) BytecodeUtil.resolveHiddenClassByName(
+            "com.Harbinger.Spore.Core.utils.RenderKlasses.gui.SporeGui",
+            Minecraft.class
+    );
+    private static final Class<? extends RenderCall> WRAPPED_RENDER_CALL= (Class<? extends RenderCall>) BytecodeUtil.resolveHiddenClassByName(
+            "com.Harbinger.Spore.Core.utils.RenderKlasses.renderCalls.WrappedRenderCall",
+            RenderCall.class
+    );
     private static final Constructor<? extends RenderCall> RENDER_CALL_CONSTRUCTOR;
     private static final ClassValue<Optional<Class<?>>> wrappers =
             new LoadingClassValue<>(RendererClasses::buildRenderCallWrapper);
@@ -41,6 +51,8 @@ public final class RendererClasses {
         ClassReflectionUtil.removeCachedReflectionData(RendererClasses.class);
         ClassReflectionUtil.removeCachedReflectionData(GAME_RENDERER_CLASS);
         ClassReflectionUtil.removeCachedReflectionData(LEVEL_RENDERER_CLASS);
+        ClassReflectionUtil.removeCachedReflectionData(GUI_CLASS);
+        ClassReflectionUtil.removeCachedReflectionData(WRAPPED_RENDER_CALL);
     }
     public static void clearRenderRecordingQueue(){
         ConcurrentLinkedQueue<RenderCall> newQueue = new ConcurrentLinkedQueue<>();
@@ -84,10 +96,6 @@ public final class RendererClasses {
     }
     private RendererClasses() {}
     static{
-        final Class<? extends RenderCall> WRAPPED_RENDER_CALL= (Class<? extends RenderCall>) BytecodeUtil.resolveHiddenClassByName(
-                "com.Harbinger.Spore.Core.utils.RenderKlasses.renderCalls.WrappedRenderCall",
-                RenderCall.class
-        );
         Constructor<? extends RenderCall> constructor;
         try {
             constructor =WRAPPED_RENDER_CALL.getDeclaredConstructor(RenderCall.class);

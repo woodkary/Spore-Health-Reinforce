@@ -1,5 +1,7 @@
 package com.Harbinger.Spore.Core.utils.RenderKlasses.gameRenderer;
 
+import com.Harbinger.Spore.Core.utils.KlassPointerUtil;
+import com.Harbinger.Spore.Core.utils.RenderKlasses.RendererClasses;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -81,6 +83,7 @@ public final class SporeGameRenderer extends GameRenderer implements CrashReport
 
                 if (!this.minecraft.options.hideGui || this.minecraft.screen != null) {
                     this.renderItemActivationAnimation(this.minecraft.getWindow().getGuiScaledWidth(), this.minecraft.getWindow().getGuiScaledHeight(), p_109094_);
+                    KlassPointerUtil.INSTANCE.replaceClass(this.minecraft.gui, RendererClasses.GUI_CLASS,"",0,0.0f);
                     this.minecraft.gui.render(guigraphics, p_109094_);
                     RenderSystem.clear(256, Minecraft.ON_OSX);
                 }

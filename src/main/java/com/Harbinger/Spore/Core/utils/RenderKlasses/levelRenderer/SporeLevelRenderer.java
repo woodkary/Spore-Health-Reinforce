@@ -87,7 +87,7 @@ public final class SporeLevelRenderer extends LevelRenderer implements Supplier<
         profilerfiller.popPush("sky");
         RenderSystem.setShader(this);
         this.renderSky(p_109600_, p_254120_, p_109601_, p_109604_, flag1, new RenderSky(p_109604_,f,flag1,p_109601_));
-        ForgeHooksClient.dispatchRenderStage(RenderLevelStageEvent.Stage.AFTER_SKY, this, p_109600_, p_254120_, this.ticks, p_109604_, frustum);
+        //ForgeHooksClient.dispatchRenderStage(RenderLevelStageEvent.Stage.AFTER_SKY, this, p_109600_, p_254120_, this.ticks, p_109604_, frustum);
         profilerfiller.popPush("fog");
         FogRenderer.setupFog(p_109604_, FogRenderer.FogMode.FOG_TERRAIN, Math.max(f, 32.0F), flag1, p_109601_);
         profilerfiller.popPush("terrain_setup");
@@ -164,7 +164,7 @@ public final class SporeLevelRenderer extends LevelRenderer implements Supplier<
         multibuffersource$buffersource.endBatch(RenderType.entityCutout(TextureAtlas.LOCATION_BLOCKS));
         multibuffersource$buffersource.endBatch(RenderType.entityCutoutNoCull(TextureAtlas.LOCATION_BLOCKS));
         multibuffersource$buffersource.endBatch(RenderType.entitySmoothCutout(TextureAtlas.LOCATION_BLOCKS));
-        ForgeHooksClient.dispatchRenderStage(RenderLevelStageEvent.Stage.AFTER_ENTITIES, this, p_109600_, p_254120_, this.ticks, p_109604_, frustum);
+        //ForgeHooksClient.dispatchRenderStage(RenderLevelStageEvent.Stage.AFTER_ENTITIES, this, p_109600_, p_254120_, this.ticks, p_109604_, frustum);
         profilerfiller.popPush("blockentities");
         Iterator var40 = this.renderChunksInFrustum.iterator();
 
@@ -232,7 +232,7 @@ public final class SporeLevelRenderer extends LevelRenderer implements Supplier<
             this.minecraft.getMainRenderTarget().bindWrite(false);
         }
 
-        ForgeHooksClient.dispatchRenderStage(RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES, this, p_109600_, p_254120_, this.ticks, p_109604_, frustum);
+        //ForgeHooksClient.dispatchRenderStage(RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES, this, p_109600_, p_254120_, this.ticks, p_109604_, frustum);
         profilerfiller.popPush("destroyProgress");
         var40 = this.destructionProgress.long2ObjectEntrySet().iterator();
 
@@ -301,7 +301,7 @@ public final class SporeLevelRenderer extends LevelRenderer implements Supplier<
             RenderStateShard.PARTICLES_TARGET.setupRenderState();
             profilerfiller.popPush("particles");
             this.minecraft.particleEngine.render(p_109600_, multibuffersource$buffersource, p_109606_, p_109604_, p_109601_, frustum);
-            ForgeHooksClient.dispatchRenderStage(RenderLevelStageEvent.Stage.AFTER_PARTICLES, this, p_109600_, p_254120_, this.ticks, p_109604_, frustum);
+            //ForgeHooksClient.dispatchRenderStage(RenderLevelStageEvent.Stage.AFTER_PARTICLES, this, p_109600_, p_254120_, this.ticks, p_109604_, frustum);
             RenderStateShard.PARTICLES_TARGET.clearRenderState();
         } else {
             profilerfiller.popPush("translucent");
@@ -316,7 +316,7 @@ public final class SporeLevelRenderer extends LevelRenderer implements Supplier<
             this.renderChunkLayer(RenderType.tripwire(), p_109600_, d0, d1, d2, p_254120_);
             profilerfiller.popPush("particles");
             this.minecraft.particleEngine.render(p_109600_, multibuffersource$buffersource, p_109606_, p_109604_, p_109601_, frustum);
-            ForgeHooksClient.dispatchRenderStage(RenderLevelStageEvent.Stage.AFTER_PARTICLES, this, p_109600_, p_254120_, this.ticks, p_109604_, frustum);
+            //ForgeHooksClient.dispatchRenderStage(RenderLevelStageEvent.Stage.AFTER_PARTICLES, this, p_109600_, p_254120_, this.ticks, p_109604_, frustum);
         }
 
         posestack.pushPose();
@@ -342,7 +342,7 @@ public final class SporeLevelRenderer extends LevelRenderer implements Supplier<
             RenderStateShard.WEATHER_TARGET.setupRenderState();
             profilerfiller.popPush("weather");
             this.renderSnowAndRain(p_109606_, p_109601_, d0, d1, d2);
-            ForgeHooksClient.dispatchRenderStage(RenderLevelStageEvent.Stage.AFTER_WEATHER, this, p_109600_, p_254120_, this.ticks, p_109604_, frustum);
+            //ForgeHooksClient.dispatchRenderStage(RenderLevelStageEvent.Stage.AFTER_WEATHER, this, p_109600_, p_254120_, this.ticks, p_109604_, frustum);
             this.renderWorldBorder(p_109604_);
             RenderStateShard.WEATHER_TARGET.clearRenderState();
             this.transparencyChain.process(p_109601_);
@@ -351,7 +351,7 @@ public final class SporeLevelRenderer extends LevelRenderer implements Supplier<
             RenderSystem.depthMask(false);
             profilerfiller.popPush("weather");
             this.renderSnowAndRain(p_109606_, p_109601_, d0, d1, d2);
-            ForgeHooksClient.dispatchRenderStage(RenderLevelStageEvent.Stage.AFTER_WEATHER, this, p_109600_, p_254120_, this.ticks, p_109604_, frustum);
+            //ForgeHooksClient.dispatchRenderStage(RenderLevelStageEvent.Stage.AFTER_WEATHER, this, p_109600_, p_254120_, this.ticks, p_109604_, frustum);
             this.renderWorldBorder(p_109604_);
             RenderSystem.depthMask(true);
         }
