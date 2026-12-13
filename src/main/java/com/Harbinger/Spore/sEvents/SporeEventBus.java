@@ -101,9 +101,13 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
         if(delegate instanceof EventBus eventBus&&
                 ClassUtil.getFieldValue(EventBus.class,eventBus,"listeners") instanceof Map<?,?> listeners){
             this.listeners=(Map<Object, List<IEventListener>>) listeners;
-        }else{
-            this.listeners=new ConcurrentHashMap<>();
+            return;
         }
+        if(ClassUtil.getFieldValueFromHierarchy(delegate,"listeners") instanceof Map<?,?> listeners){
+            this.listeners=(Map<Object, List<IEventListener>>) listeners;
+            return;
+        }
+        this.listeners=new ConcurrentHashMap<>();
     }
     @Override
     public ISporeEventBus tickMinecraftForgeEventBus() {
