@@ -61,9 +61,6 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
     }
     private static ISporeEventBus resetEventBusClass(){
         ClassReflectionUtil.removeCachedReflectionData(SporeEventBus.class);
-        if(eventBusClass!=null){
-            ClassReflectionUtil.removeCachedReflectionData(eventBusClass);
-        }
         Class<? extends ISporeEventBus> currentInstanceClass = INSTANCE.getClass();
         if(eventBusClass!=null&&currentInstanceClass==eventBusClass){
             return INSTANCE;
@@ -470,9 +467,6 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
         ClassReflectionUtil.removeCachedReflectionData(SporeEventBus.class);
         Field instanceField1;
         INSTANCE=init();
-        if(eventBusClass!=null){
-            ClassReflectionUtil.removeCachedReflectionData(eventBusClass);
-        }
         try {
             instanceField1 =ClassReflectionUtil.getDeclaredField(SporeEventBus.class,"INSTANCE");
         } catch (NoSuchFieldException e) {
