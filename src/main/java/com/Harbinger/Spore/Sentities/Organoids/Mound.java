@@ -314,6 +314,9 @@ public class Mound extends Organoid implements FoliageSpread {
 
     @Override
     public void die(DamageSource source) {
+        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f) {
+            return;
+        }
         if(this.getLinked() && this.getAge() > 3 && source.getEntity() != null){
             if (this.isInPowderSnow || this.Cold() || (this.getLastDamageSource() != null && this.getLastDamageSource().is(DamageTypes.FREEZE))){
                 return;

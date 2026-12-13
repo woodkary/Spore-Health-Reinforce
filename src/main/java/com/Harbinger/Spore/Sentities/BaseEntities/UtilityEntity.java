@@ -153,6 +153,13 @@ public class UtilityEntity extends PathfinderMob implements ICustomLifeCycleEnti
         super.onEffectAdded(p_147190_, p_147191_);
     }
     @Override
+    public void tickDeath(){
+        if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this)>0.0f){
+            return;
+        }
+        super.tickDeath();
+    }
+    @Override
     public void sendEffectToPassengers(MobEffectInstance p_289695_) {
         if(SRPJudge.isSRPEffect(p_289695_.getEffect())){
             return;
@@ -202,6 +209,14 @@ public class UtilityEntity extends PathfinderMob implements ICustomLifeCycleEnti
     @Override
     public void onRemovedFromWorld() {
         onRemoved();
+    }
+
+    @Override
+    public void die(DamageSource source) {
+        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f) {
+            return;
+        }
+        super.die(source);
     }
 
     @Override

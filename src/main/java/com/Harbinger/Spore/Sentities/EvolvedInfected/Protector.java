@@ -283,6 +283,9 @@ public class Protector extends EvolvedInfected implements ArmedInfected,HasUsabl
 
     @Override
     public void die(DamageSource source) {
+        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this)>0.0f) {
+            return;
+        }
         super.die(source);
         SporeSavedData.removeProtector(this);
     }
