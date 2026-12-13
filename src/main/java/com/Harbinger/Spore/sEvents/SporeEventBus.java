@@ -112,9 +112,9 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
         this.delegate = delegate;
         if(delegate instanceof EventBus eventBus){
             copyAllFakeFieldFromEventBus(eventBus);
-            return;
+        }else{
+            copyAllFakeFieldFromEventBus(delegate);
         }
-        copyAllFakeFieldFromEventBus(delegate);
 
         this.phasesToTrack =
                 resolvePhasesToTrack(delegate, this.trackPhases);
