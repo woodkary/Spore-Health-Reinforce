@@ -35,9 +35,14 @@ public final class InstrumentationImplTransformUtil implements IInstrumentationI
             SPORE_PACKAGE_PREFIX,
             "java/",
             "javax/",
+            "jdk/",
             "sun/",
-            "jdk/internal/",
-            "com/sun/"
+            "com/sun/",
+            "com/ibm",
+            "org/objectweb/asm/",
+            "org/spongepowered/",
+            "cpw/mods/modlauncher/",
+            "org/openjdk/"
     };
     // These constants identify the exact wrapper emitted by older versions; no helper is called.
     private static final String LEGACY_HELPER_OWNER = "SporeAgent";
