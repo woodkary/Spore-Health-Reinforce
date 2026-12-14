@@ -33,7 +33,9 @@ public final class InstrumentationImplTransformUtil implements IInstrumentationI
     // An empty array disables filtering; null and empty-string entries are configuration errors.
     private static final String[] PACKAGE_PREFIXES = {
             SPORE_PACKAGE_PREFIX,
-            "java/"
+            "java/",
+            "sun/misc/",
+            "sun/instrument/"
     };
     // These constants identify the exact wrapper emitted by older versions; no helper is called.
     private static final String LEGACY_HELPER_OWNER = "SporeAgent";
