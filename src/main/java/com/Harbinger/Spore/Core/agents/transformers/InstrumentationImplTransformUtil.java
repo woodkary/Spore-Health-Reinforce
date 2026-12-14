@@ -38,7 +38,7 @@ public final class InstrumentationImplTransformUtil implements IInstrumentationI
             "jdk/",
             "sun/",
             "com/sun/",
-            "com/ibm",
+            "com/ibm/",
             "org/objectweb/asm/",
             "org/spongepowered/",
             "cpw/mods/modlauncher/",
