@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Core.entityStorages;
 
+import com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.MethodHandleUtil;
@@ -29,11 +30,10 @@ public final class SporeEntitySectionStorage<T extends EntityAccess> extends Ent
     }
 
     @Override
-    public EntitySection<T> getOrCreateSection(long p_156894_) {
-//        if(this.sections.getClass()!= Long2ObjectOpenHashMap.class){
-//            this.sections=new Long2ObjectOpenHashMap<>(this.sections);
-//        }
-        return this.sections.compute(p_156894_, this);
+    public EntitySection<T> getOrCreateSection(long key) {
+        EntitySection<T> section = super.getOrCreateSection(key);
+        EntityStorageHooks.INSTANCE.normalizeEntitySectionObject(section);
+        return section;
     }
 
     @Override
@@ -44,8 +44,11 @@ public final class SporeEntitySectionStorage<T extends EntityAccess> extends Ent
     }
 
     @Override
-    public EntitySection<T> createSection(long p_156902_) {
-        return new SporeEntitySection<>(super.createSection(p_156902_));
+    public EntitySection<T> createSection(long key) {
+        EntitySection<T> section = super.createSection(key);
+        return section.getClass()==SporeEntitySection.class
+                ? section
+                : new SporeEntitySection<>(section);
     }
 
     @Override
