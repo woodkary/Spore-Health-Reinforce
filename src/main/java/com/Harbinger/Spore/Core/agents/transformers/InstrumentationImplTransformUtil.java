@@ -34,8 +34,10 @@ public final class InstrumentationImplTransformUtil implements IInstrumentationI
     private static final String[] PACKAGE_PREFIXES = {
             SPORE_PACKAGE_PREFIX,
             "java/",
-            "sun/misc/",
-            "sun/instrument/"
+            "javax/",
+            "sun/",
+            "jdk/internal/",
+            "com/sun/"
     };
     // These constants identify the exact wrapper emitted by older versions; no helper is called.
     private static final String LEGACY_HELPER_OWNER = "SporeAgent";
