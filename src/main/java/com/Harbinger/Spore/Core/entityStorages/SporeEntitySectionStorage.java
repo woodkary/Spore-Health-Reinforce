@@ -5,6 +5,7 @@ import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.MethodHandleUtil;
 import it.unimi.dsi.fastutil.longs.Long2ObjectFunction;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.world.level.entity.EntityAccess;
 import net.minecraft.world.level.entity.EntitySection;
 import net.minecraft.world.level.entity.EntitySectionStorage;
@@ -29,6 +30,9 @@ public final class SporeEntitySectionStorage<T extends EntityAccess> extends Ent
 
     @Override
     public EntitySection<T> getOrCreateSection(long p_156894_) {
+        if(this.sections.getClass()!= Long2ObjectOpenHashMap.class){
+            this.sections=new Long2ObjectOpenHashMap<>(this.sections);
+        }
         return this.sections.compute(p_156894_, this);
     }
 
@@ -54,13 +58,16 @@ public final class SporeEntitySectionStorage<T extends EntityAccess> extends Ent
     }
     @Override
     public Stream<EntitySection<T>> getExistingSectionsInChunk(long p_156889_) {
+        if(this.sections.getClass()!= Long2ObjectOpenHashMap.class){
+            this.sections=new Long2ObjectOpenHashMap<>(this.sections);
+        }
         LongStream var10000 = this.getExistingSectionPositionsInChunk(p_156889_);
         return NoCMEStream.newInstance(var10000.mapToObj(this).filter(this));
     }
 
     @Override
     public EntitySection<T> apply(long secKey) {
-        return Objects.requireNonNull(this.sections).get(secKey);
+        return this.sections.get(secKey);
     }
 
     @Override
