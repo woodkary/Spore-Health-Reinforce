@@ -6,12 +6,15 @@ import java.util.Optional;
 import java.util.function.*;
 
 public final class SporeWindowProvider implements ISporeWP {
+    private static volatile boolean initialized;
     static{
         init();
     }
     private static void init(){
+        if (initialized) return;
         try {
             SporeEarlyTransformation.ensureInstalled();
+            initialized = true;
         } catch (Throwable failure) {
             // Optional provider: the transformation service must retry before publishing plugins.
             LogUtil.errorf("Early Spore protection is incomplete; service will retry: %s", failure);
