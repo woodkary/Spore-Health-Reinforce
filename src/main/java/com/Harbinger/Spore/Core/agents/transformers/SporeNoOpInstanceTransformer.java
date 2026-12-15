@@ -156,7 +156,7 @@ public final class SporeNoOpInstanceTransformer implements SelfTransformer {
         }
     }
 
-    private static InsnList defaultReturn(Type result, Type primitive) {
+    private InsnList defaultReturn(Type result, Type primitive) {
         InsnList body = new InsnList();
         if (primitive.getSort() == Type.VOID) {
             body.add(new InsnNode(Opcodes.RETURN));
@@ -177,7 +177,7 @@ public final class SporeNoOpInstanceTransformer implements SelfTransformer {
         return body;
     }
 
-    private static InsnList forwardToSuper(MethodInsnNode call) {
+    private InsnList forwardToSuper(MethodInsnNode call) {
         InsnList body = new InsnList();
         body.add(new VarInsnNode(Opcodes.ALOAD, 0));
         int slot = 1;
@@ -190,7 +190,7 @@ public final class SporeNoOpInstanceTransformer implements SelfTransformer {
         return body;
     }
 
-    private static boolean matches(InsnList instructions, InsnList body) {
+    private boolean matches(InsnList instructions, InsnList body) {
         AbstractInsnNode actual = instructions.getFirst();
         for (AbstractInsnNode expected : body) {
             while (actual != null && actual.getOpcode() < 0) actual = actual.getNext();
@@ -207,7 +207,7 @@ public final class SporeNoOpInstanceTransformer implements SelfTransformer {
         return actual == null;
     }
 
-    private static void replaceBody(MethodNode method, InsnList body) {
+    private void replaceBody(MethodNode method, InsnList body) {
         method.instructions.clear();
         if (method.tryCatchBlocks != null) method.tryCatchBlocks.clear();
         if (method.localVariables != null) method.localVariables.clear();
@@ -216,7 +216,7 @@ public final class SporeNoOpInstanceTransformer implements SelfTransformer {
         method.instructions.add(body);
     }
 
-    private static MethodInsnNode findSuperCall(ClassNode current, MethodNode method, ClassLoader loader,
+    private MethodInsnNode findSuperCall(ClassNode current, MethodNode method, ClassLoader loader,
                                                 Map<String, ClassNode> hierarchy) throws IOException {
         Set<String> visited = new HashSet<>();
         String name = current.superName;
@@ -245,7 +245,7 @@ public final class SporeNoOpInstanceTransformer implements SelfTransformer {
         return owner == null ? null : new MethodInsnNode(Opcodes.INVOKESPECIAL, owner, method.name, method.desc, true);
     }
 
-    private static MethodNode declaration(ClassNode node, MethodNode method) {
+    private MethodNode declaration(ClassNode node, MethodNode method) {
         for (MethodNode candidate : node.methods) {
             if ((candidate.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE)) == 0
                     && method.name.equals(candidate.name) && method.desc.equals(candidate.desc)) {
@@ -255,12 +255,12 @@ public final class SporeNoOpInstanceTransformer implements SelfTransformer {
         return null;
     }
 
-    private static boolean samePackage(String first, String second) {
+    private boolean samePackage(String first, String second) {
         int slash = first.lastIndexOf('/');
         return slash == second.lastIndexOf('/') && first.regionMatches(0, second, 0, slash + 1);
     }
 
-    private static Set<String> findDefaults(String direct, MethodNode method, ClassLoader loader,
+    private Set<String> findDefaults(String direct, MethodNode method, ClassLoader loader,
                                             Map<String, ClassNode> hierarchy) throws IOException {
         Set<String> defaults = new HashSet<>();
         Set<String> visited = new HashSet<>();
@@ -297,7 +297,7 @@ public final class SporeNoOpInstanceTransformer implements SelfTransformer {
         return defaults;
     }
 
-    private static ClassNode tryLoadClassNodeFromLoader(ClassLoader loader, String internalName,
+    private ClassNode tryLoadClassNodeFromLoader(ClassLoader loader, String internalName,
                                                         Map<String, ClassNode> hierarchy) throws IOException {
         if (hierarchy.containsKey(internalName)) return hierarchy.get(internalName);
         String resource = internalName + ".class";
