@@ -46,7 +46,15 @@ public final class ReferenceBatch {
 
     public final IdentityHashMap<Object, Candidate> candidates = new IdentityHashMap<>();
     public final EntityReferences entityReferences = new EntityReferences();
-    final long[] metrics = new long[15];
+    // Append only. Keep in sync with readReferenceBatch0 in reference_scan.c.
+    final long[] metrics = new long[19];
+
+    public ReferenceBatch() {}
+
+    ReferenceBatch(boolean direct) {
+        // Older DLLs write only the first 15 counters and cannot protect shared wrappers.
+        if (direct) metrics[18] = -1;
+    }
 
     // Columns avoid a record, boxed index and JNI handle per location. Sorted and
     // deduplicated by native owner identity and encoded slot before delivery.
@@ -95,6 +103,10 @@ public final class ReferenceBatch {
     }
 
     void finishReferences() {
+        if (metrics[18] < 0) {
+            metrics[18] = 0;
+            metrics[7] = 1;
+        }
         if (referencesIncomplete()) entityReferences.discard();
         else if (indexedOwners != null) {
             for (int i = 0; i < entityReferences.size; i++)
@@ -141,6 +153,10 @@ public final class ReferenceBatch {
     public long referencesSkippedIndex() { return metrics[12]; }
     public long referencesSkippedInternal() { return metrics[13]; }
     public long lookupMicros() { return metrics[14]; }
+    public long referencesSkippedSporeInstance() { return metrics[15]; }
+    public long referencesSkippedSporeStatic() { return metrics[16]; }
+    public long referencesSkippedSporeArray() { return metrics[17]; }
+    public long referencesSkippedSporeAtomic() { return metrics[18]; }
 
     // JNI delivers one registration before the locations. An unresolved location stays visible.
     private void add(Object storage, Object holder, Field field, int index) {

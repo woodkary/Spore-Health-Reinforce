@@ -14,11 +14,17 @@
 /* Reserve headroom so ordinary owners and their mirror metadata cannot crowd
    the original structural graph out of its 512 pages. */
 #define EXTRA_PAGES 8
+/* Additional ids used only for wrapper ownership and pending AtomicReferences. */
+#define WRAPPER_PAGES 16
+#define TOTAL_PAGES (NODE_PAGES + EXTRA_PAGES + WRAPPER_PAGES)
 #define EDGE_PAGES 1024
 #define MAX_COLLECTION_RESULTS 16384
 #define MAX_COLLECTION_LOCATIONS 65536
 #define MAX_REFERENCE_OWNERS 32768
 #define MAX_DIRECT_REFERENCES 262144
+/* A wrapper may be reached through a Spore field after its contents were seen.
+   Bound staging separately from the limit on unprotected locations. */
+#define MAX_PENDING_REFERENCES (2 * MAX_DIRECT_REFERENCES)
 #define MAX_KEY_ARRAYS 8192
 #define SET_MEMBERS UINT32_MAX
 #define ALTERNATING_KEYS (UINT32_MAX - 1)
@@ -56,9 +62,18 @@ typedef struct {
     uint32_t owner, target, owner_class;
     jint index; /* as in Holder, the ARRAY node flag distinguishes an element from a field */
 } DirectReference;
+/* Sparse, scan-local metadata indexed by the existing low tag id. Class mirrors
+   and wrapper instances share the id space, never Node.flags or tag type bits. */
+enum { SPORE_CLASS = 1, ATOMIC_CLASS = 2, SPORE_OWNED = 4, UNKNOWN_SOURCE = 8 };
+typedef struct {
+    uint8_t *pages[TOTAL_PAGES];
+    uint32_t extra_ids, run_start;
+    uint32_t instances, statics, arrays, atomics;
+} Sources;
 typedef struct {
     jvmtiEnv *ti;
-    Node *nodes[NODE_PAGES + EXTRA_PAGES];
+    Node *nodes[TOTAL_PAGES];
+    Sources *sources;
     Edge *edges[EDGE_PAGES];
     Holder *holders[EDGE_PAGES];
     uint32_t *queue;
@@ -104,7 +119,11 @@ JNIEXPORT jboolean JNICALL JNI_METHOD(canScanHeapReferences0)(JNIEnv *env, jclas
 static void release_scan(Scan *s) {
     if (!s) return;
     if (s->ti) (*s->ti)->DisposeEnvironment(s->ti);
-    for (unsigned i = 0; i < NODE_PAGES + EXTRA_PAGES && s->nodes[i]; i++) free(s->nodes[i]);
+    for (unsigned i = 0; i < TOTAL_PAGES && s->nodes[i]; i++) free(s->nodes[i]);
+    if (s->sources) {
+        for (unsigned i = 0; i < TOTAL_PAGES; i++) free(s->sources->pages[i]);
+        free(s->sources);
+    }
     for (unsigned i = 0; i < EDGE_PAGES && s->edges[i]; i++) free(s->edges[i]);
     for (unsigned i = 0; i < EDGE_PAGES && s->holders[i]; i++) free(s->holders[i]);
     free(s->key_arrays);
@@ -134,7 +153,7 @@ static uint32_t identify(Scan *s, jlong *tag, unsigned flags) {
     if (id) return id;
     id = s->count + 1;
     unsigned page = id >> PAGE_BITS;
-    if (page >= NODE_PAGES + (s->snapshot ? EXTRA_PAGES : 0)) return 0;
+    if (page >= (s->snapshot ? TOTAL_PAGES : NODE_PAGES)) return 0;
     if (!s->nodes[page]) {
         s->nodes[page] = calloc(PAGE_SIZE_ITEMS, sizeof(Node));
         if (!s->nodes[page]) return 0;
@@ -146,7 +165,52 @@ static uint32_t identify(Scan *s, jlong *tag, unsigned flags) {
     return id;
 }
 
-static void record_direct(Scan *s, jlong *parent_tag, unsigned parent, uint32_t owner_class,
+static inline unsigned source_flags(Scan *s, uint32_t id) {
+    /* Late class mirrors can still carry key-only markers, not node ids. */
+    if (id > s->count) return 0;
+    uint8_t *page = s->sources->pages[id >> PAGE_BITS];
+    return page ? page[id & PAGE_MASK] : 0;
+}
+
+static void mark_source(Scan *s, uint32_t id, unsigned flags) {
+    uint8_t **page = &s->sources->pages[id >> PAGE_BITS];
+    if (!*page) {
+        *page = calloc(PAGE_SIZE_ITEMS, 1);
+        if (!*page) { s->references_incomplete = 1; return; }
+        s->bytes += PAGE_SIZE_ITEMS;
+    }
+    (*page)[id & PAGE_MASK] |= flags;
+}
+
+static inline unsigned field_source(Scan *s, jlong mirror) {
+    /* A late-loaded class might already have an ordinary object id as a
+       collection holder. Only prepare_types assigns mirror type bits. */
+    if (!TYPE(mirror)) return UNKNOWN_SOURCE;
+    return source_flags(s, (uint32_t)mirror) & SPORE_CLASS;
+}
+
+static void protect_wrapper(Scan *s, jlong *tag, unsigned child, unsigned source) {
+    if ((!*tag || IS_MARKER(*tag)) && ++s->sources->extra_ids > WRAPPER_PAGES * PAGE_SIZE_ITEMS) {
+        s->references_incomplete = 1;
+        return;
+    }
+    uint32_t id = identify(s, tag, child);
+    if (!id) s->references_incomplete = 1;
+    else mark_source(s, id, source == SPORE_CLASS ? SPORE_OWNED : UNKNOWN_SOURCE);
+}
+
+static int skip_wrapper(Scan *s, uint32_t id, uint32_t count) {
+    unsigned flags = source_flags(s, id);
+    if (flags & SPORE_OWNED) {
+        if (node(s, id)->flags & ARRAY) s->sources->arrays += count;
+        else s->sources->atomics += count;
+        return 1;
+    }
+    if (flags & UNKNOWN_SOURCE) { s->unresolved += count; return 1; }
+    return 0;
+}
+
+static void record_direct(Scan *s, jlong *parent_tag, unsigned parent, jlong parent_class_tag,
                           uint32_t target, jint index) {
     s->discovered++;
     if (s->references_incomplete) return;
@@ -154,9 +218,44 @@ static void record_direct(Scan *s, jlong *parent_tag, unsigned parent, uint32_t 
         s->skipped_internal++;
         return;
     }
-    if (!parent && (!*parent_tag || IS_MARKER(*parent_tag)) &&
-            ++s->ordinary_owners > MAX_REFERENCE_OWNERS) goto limit;
-    if (s->direct_count == MAX_DIRECT_REFERENCES) goto limit;
+    uint32_t owner_class = (uint32_t)parent_class_tag;
+    if (parent != ARRAY) {
+        unsigned source = field_source(s, index < 0 ? *parent_tag : parent_class_tag);
+        if (source == UNKNOWN_SOURCE) { s->unresolved++; return; }
+        if (source == SPORE_CLASS) {
+            if (index < 0) s->sources->statics++;
+            else s->sources->instances++;
+            return;
+        }
+    }
+    if (*parent_tag && !IS_MARKER(*parent_tag)) {
+        if (skip_wrapper(s, (uint32_t)*parent_tag, 1)) return;
+    } else if (!parent) {
+        if (source_flags(s, owner_class) & ATOMIC_CLASS) {
+            if (++s->sources->extra_ids > WRAPPER_PAGES * PAGE_SIZE_ITEMS) goto limit;
+        } else if (++s->ordinary_owners > MAX_REFERENCE_OWNERS) goto limit;
+    }
+    uint32_t owner = identify(s, parent_tag, parent);
+    if (!owner) goto limit;
+    /* An array that by itself exceeds the entire result limit can never be
+       delivered. Keep just its count (target id zero) until ownership is known.
+       Interleaved runs are also checked against the limit in select_direct. */
+    if (!s->direct_count || s->direct[s->direct_count - 1].owner != owner) {
+        s->sources->run_start = s->direct_count;
+    } else if (parent == ARRAY) {
+        uint32_t start = s->sources->run_start;
+        if (!s->direct[start].target) {
+            s->direct[start].index++;
+            return;
+        }
+        if (s->direct_count - start == MAX_DIRECT_REFERENCES) {
+            s->direct[start].target = 0;
+            s->direct[start].index = MAX_DIRECT_REFERENCES + 1;
+            s->direct_count = start + 1;
+            return;
+        }
+    }
+    if (s->direct_count == MAX_PENDING_REFERENCES) goto limit;
     if (s->direct_count == s->direct_capacity) {
         uint32_t capacity = s->direct_capacity ? 2 * s->direct_capacity : 1024;
         DirectReference *block = realloc(s->direct, capacity * sizeof(*block));
@@ -165,8 +264,6 @@ static void record_direct(Scan *s, jlong *parent_tag, unsigned parent, uint32_t 
         s->direct_capacity = capacity;
         s->direct = block;
     }
-    uint32_t owner = identify(s, parent_tag, parent);
-    if (!owner) goto limit;
     s->direct[s->direct_count++] = (DirectReference){owner, target, owner_class, index};
     return;
 limit:
@@ -218,6 +315,14 @@ static jint JNICALL record_reference(jvmtiHeapReferenceKind kind,
     Scan *s = context;
     unsigned child = TYPE(class_tag), parent = TYPE(parent_class_tag);
     if (child == LEAF || child == PLAIN || child == INTERNAL) child = 0;
+    /* Only direct FIELD edges confer ownership. Never follow ownership from a
+       wrapper to its contents. Preserve the normal key, holder and BFS paths. */
+    if (s->snapshot && !s->references_incomplete && kind != JVMTI_HEAP_REFERENCE_ARRAY_ELEMENT) {
+        jlong mirror = kind == JVMTI_HEAP_REFERENCE_STATIC_FIELD ? *parent_tag : parent_class_tag;
+        unsigned source = field_source(s, mirror);
+        if (source && (child == ARRAY || (source_flags(s, (uint32_t)class_tag) & ATOMIC_CLASS)))
+            protect_wrapper(s, tag, child, source);
+    }
     if (parent == PLAIN || kind == JVMTI_HEAP_REFERENCE_STATIC_FIELD) parent = 0;
     if (parent == INTERNAL || (s->snapshot && !TYPE(parent_class_tag) &&
                                kind == JVMTI_HEAP_REFERENCE_FIELD)) {
@@ -258,7 +363,7 @@ static jint JNICALL record_reference(jvmtiHeapReferenceKind kind,
     if (flags & DIRECT) {
         if ((kind == JVMTI_HEAP_REFERENCE_ARRAY_ELEMENT && !(parent & ARRAY)) ||
             (kind == JVMTI_HEAP_REFERENCE_FIELD && !TYPE(parent_class_tag))) s->unresolved++;
-        else record_direct(s, parent_tag, parent, (uint32_t)parent_class_tag, id, index);
+        else record_direct(s, parent_tag, parent, parent_class_tag, id, index);
     }
     if (!(child & STORAGE) && (!parent || (!child && !(flags & TARGET))))
         return JVMTI_VISIT_OBJECTS;
@@ -324,9 +429,28 @@ static int enqueue(Scan *s, uint32_t id) {
 }
 
 static int prepare_keys(JNIEnv *env, Scan *s);
-static int flat_map_layout(JNIEnv *env, Scan *s, jclass c, Node *layout);
+static int flat_map_layout(JNIEnv *env, Scan *s, jclass c, Node *layout, const char *signature);
 
-/* Type metadata only. No static field enumeration, class-name heuristics or Java callbacks. */
+/* Match SporeJudge.isSporeClass exactly, including hidden class suffixes and
+   names continuing the prefix without a slash. Array signatures start with '['. */
+static int prepare_source(JNIEnv *env, Scan *s, jclass c, jclass atomic, jclass set,
+                          jclass map, uint32_t id, unsigned category) {
+    static const char prefix[] = "Lcom/Harbinger/Spore";
+    char *signature = NULL;
+    if ((*s->ti)->GetClassSignature(s->ti, c, &signature, NULL)) return 0;
+    unsigned flags = !strncmp(signature, prefix, sizeof(prefix) - 1) ? SPORE_CLASS : 0;
+    if ((*env)->IsAssignableFrom(env, c, atomic)) flags |= ATOMIC_CLASS;
+    if (flags) mark_source(s, id, flags);
+    int ok = 1;
+    if (category == STORAGE) {
+        Node *layout = node(s, id);
+        if ((*env)->IsAssignableFrom(env, c, set)) layout->first = SET_MEMBERS;
+        else if ((*env)->IsAssignableFrom(env, c, map)) ok = flat_map_layout(env, s, c, layout, signature);
+    }
+    (*s->ti)->Deallocate(s->ti, (unsigned char *)signature);
+    return ok;
+}
+
 static int prepare_types(JNIEnv *env, Scan *s) {
     jvmtiEnv *ti = s->ti;
     /* These exact JDK 17 instance layouts have no outward references other than
@@ -341,7 +465,17 @@ static int prepare_types(JNIEnv *env, Scan *s) {
         if (!c || !identify(s, &tag, LEAF << 8) || (*ti)->SetTag(ti, c, tag)) return 0;
         (*env)->DeleteLocalRef(env, c);
     }
+    jclass atomic = NULL;
     if (s->snapshot) {
+        s->sources = calloc(1, sizeof(Sources));
+        if (s->sources) {
+            s->bytes += sizeof(Sources);
+            atomic = (*env)->FindClass(env, "java/util/concurrent/atomic/AtomicReference");
+        }
+        if (!atomic) {
+            (*env)->ExceptionClear(env);
+            s->references_incomplete = 1;
+        }
         const char *internal[] = {"com/Harbinger/Spore/Core/agents/ReferenceBatch$EntityReferences",
             "com/Harbinger/Spore/Core/agents/JVMTIPointerUtil$ReferenceScan",
             "com/Harbinger/Spore/Core/utils/entityCollection/CleanJob"};
@@ -396,19 +530,17 @@ static int prepare_types(JNIEnv *env, Scan *s) {
         if (category) {
             jlong tag = (jlong)category << 32;
             if (!identify(s, &tag, category << 8) || (*ti)->SetTag(ti, c, tag)) ok = 0;
-            else if (category == STORAGE && s->snapshot && !s->references_incomplete) {
-                Node *layout = node(s, (uint32_t)tag);
-                if ((*env)->IsAssignableFrom(env, c, set)) layout->first = SET_MEMBERS;
-                else if ((*env)->IsAssignableFrom(env, c, classes[1]) && !flat_map_layout(env, s, c, layout)) {
-                    (*env)->ExceptionClear(env);
-                    s->references_incomplete = 1;
-                }
+            else if (category != ARRAY && s->snapshot && !s->references_incomplete &&
+                    !prepare_source(env, s, c, atomic, set, classes[1], (uint32_t)tag, category)) {
+                (*env)->ExceptionClear(env);
+                s->references_incomplete = 1;
             }
         }
         (*env)->DeleteLocalRef(env, c);
         if (!ok) break;
     }
     (*ti)->Deallocate(ti, (unsigned char *)loaded);
+    if (atomic) (*env)->DeleteLocalRef(env, atomic);
     return ok;
 }
 
@@ -600,17 +732,14 @@ static jobject resolve_field(JNIEnv *env, jvmtiEnv *ti, jobject owner, jint inde
 
 /* JDK immutable maps and the concrete flat fastutil layouts used by the
    project. Verify the exact JVM descriptor before using a key column. */
-static int flat_map_layout(JNIEnv *env, Scan *s, jclass c, Node *layout) {
+static int flat_map_layout(JNIEnv *env, Scan *s, jclass c, Node *layout, const char *signature) {
     jvmtiEnv *ti = s->ti;
-    char *signature;
-    if ((*ti)->GetClassSignature(ti, c, &signature, NULL)) return 0;
     int single = !strcmp(signature, "Ljava/util/ImmutableCollections$Map1;");
     int flat = !strcmp(signature, "Lit/unimi/dsi/fastutil/objects/Object2ObjectArrayMap;") ||
                !strcmp(signature, "Lit/unimi/dsi/fastutil/objects/Object2ObjectOpenHashMap;") ||
                !strcmp(signature, "Lit/unimi/dsi/fastutil/objects/Object2ObjectLinkedOpenHashMap;") ||
                !strcmp(signature, "Lit/unimi/dsi/fastutil/objects/Object2FloatOpenHashMap;");
     if (!strcmp(signature, "Ljava/util/ImmutableCollections$MapN;")) layout->first = ALTERNATING_KEYS;
-    (*ti)->Deallocate(ti, (unsigned char *)signature);
     if (!flat && !single) return 1;
     jint status;
     if ((*ti)->GetClassStatus(ti, c, &status)) return 0;
@@ -753,6 +882,15 @@ static int compare_location(const void *left, const void *right) {
    This filter never depends on BFS reachability, candidate limits or clear success. */
 static void select_direct(Scan *s, jlong *tags, jint *count) {
     if (!s->direct_count || s->references_incomplete) return;
+    /* Resolve late ownership before charging either result budget or sorting. */
+    uint32_t pending = 0;
+    for (uint32_t i = 0; i < s->direct_count; i++) {
+        DirectReference r = s->direct[i];
+        if (skip_wrapper(s, r.owner, r.target ? 1 : (uint32_t)r.index)) continue;
+        if (!r.target || pending == MAX_DIRECT_REFERENCES) { s->references_incomplete = 1; return; }
+        s->direct[pending++] = r;
+    }
+    s->direct_count = pending;
     qsort(s->direct, s->direct_count, sizeof(DirectReference), compare_location);
     uint32_t kept = 0, last_owner = 0;
     for (uint32_t i = 0; i < s->direct_count; i++) {
@@ -925,7 +1063,13 @@ JNIEXPORT void JNICALL JNI_METHOD(readReferenceBatch0)(JNIEnv *env, jclass type,
         s->count + s->markers, s->edge_count + s->holder_count, s->duplicates, s->calls,
         s->collections_incomplete, s->references_incomplete, s->discovered, s->owners,
         s->skipped_collection, s->unresolved, s->skipped_index, s->skipped_internal,
-        (after.QuadPart - before.QuadPart) * 1000000 / frequency.QuadPart};
+        (after.QuadPart - before.QuadPart) * 1000000 / frequency.QuadPart,
+        s->sources ? s->sources->instances : 0, s->sources ? s->sources->statics : 0,
+        s->sources ? s->sources->arrays : 0, s->sources ? s->sources->atomics : 0};
+    if ((*env)->GetArrayLength(env, metrics) < (jsize)(sizeof(data)/sizeof(data[0]))) {
+        fail(env, "Incompatible reference scan metrics");
+        goto done;
+    }
     (*env)->SetLongArrayRegion(env, metrics, 0, sizeof(data)/sizeof(data[0]), data);
 done:
     if (found) {

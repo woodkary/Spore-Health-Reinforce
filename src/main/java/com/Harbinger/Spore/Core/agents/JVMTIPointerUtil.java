@@ -594,7 +594,7 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
         public synchronized ReferenceBatch read() {
             if (!ready || handle == 0) throw new IllegalStateException("Reference analysis incomplete");
             try {
-                ReferenceBatch batch = new ReferenceBatch();
+                ReferenceBatch batch = new ReferenceBatch(snapshot != null);
                 readReferenceBatch0(handle, batch, batch.metrics, snapshot);
                 if (batch.collectionsIncomplete()) {
                     batch.candidates.clear();

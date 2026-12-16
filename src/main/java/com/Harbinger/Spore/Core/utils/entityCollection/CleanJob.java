@@ -280,7 +280,9 @@ final class CleanJob implements AutoCloseable {
                         "referencesSkippedPlayer=%d referencesSkippedCollection=%d referencesSkippedFinal=%d " +
                         "referencesSkippedSpecial=%d referencesSkippedInternal=%d referencesSkippedIndex=%d " +
                         "referencesStale=%d referencesAlreadyNull=%d referencesFailed=%d referencesIncomplete=%b " +
-                        "referenceTickUs=%d lookupUs=%d detail=%s",
+                        "referenceTickUs=%d lookupUs=%d referencesSkippedSporeInstance=%d " +
+                        "referencesSkippedSporeStatic=%d referencesSkippedSporeArray=%d " +
+                        "referencesSkippedSporeAtomic=%d detail=%s",
                 targetCount, batch.followCalls(), batch.followMicros(), scanNanos / 1000, analysisNanos / 1000,
                 slices, ticks, tickNanos / 1000, maxTickNanos / 1000, batch.nativeBytes(), batch.taggedObjects(),
                 batch.edges(), batch.candidates.size(),
@@ -294,6 +296,9 @@ final class CleanJob implements AutoCloseable {
                 r == null ? 0 : r.stale, r == null ? 0 : r.alreadyNull,
                 batch.referencesUnresolved() + (r == null ? 0 : r.failed) + (referenceFailure ? 1 : 0),
                 referenceFailure, referenceNanos / 1000, batch.lookupMicros(),
+                batch.referencesSkippedSporeInstance() + (r == null ? 0 : r.sporeInstances),
+                batch.referencesSkippedSporeStatic() + (r == null ? 0 : r.sporeStatics),
+                batch.referencesSkippedSporeArray(), batch.referencesSkippedSporeAtomic(),
                 firstIssue == null ? "none" : firstIssue);
     }
 }
