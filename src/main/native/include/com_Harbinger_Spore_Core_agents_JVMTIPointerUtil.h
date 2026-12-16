@@ -41,6 +41,46 @@ JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
 
 /*
  * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    canScanHeapReferences0
+ * Signature: ()Z
+ */
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_canScanHeapReferences0
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    beginReferenceScan0
+ * Signature: ([Ljava/lang/Object;)J
+ */
+JNIEXPORT jlong JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_beginReferenceScan0
+  (JNIEnv *, jclass, jobjectArray);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    advanceReferenceAnalysis0
+ * Signature: (JI)Z
+ */
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_advanceReferenceAnalysis0
+  (JNIEnv *, jclass, jlong, jint);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    readReferenceBatch0
+ * Signature: (JLcom/Harbinger/Spore/Core/agents/ReferenceBatch;[J)V
+ */
+JNIEXPORT void JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_readReferenceBatch0
+  (JNIEnv *, jclass, jlong, jobject, jlongArray);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    closeReferenceScan0
+ * Signature: (J)V
+ */
+JNIEXPORT void JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_closeReferenceScan0
+  (JNIEnv *, jclass, jlong);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
  * Method:    addCapabilities0
  * Signature: ()Z
  */

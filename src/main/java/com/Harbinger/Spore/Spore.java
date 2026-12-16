@@ -8,6 +8,7 @@ import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.RenderKlasses.RendererClasses;
 import com.Harbinger.Spore.Core.utils.effects.SporeEffectsUtil;
+import com.Harbinger.Spore.Core.utils.entityCollection.EntityCollectionCleaner;
 import com.Harbinger.Spore.Core.utils.threads.TickableLivingRetransformManager;
 import com.Harbinger.Spore.ExtremelySusThings.BiomeModification;
 import com.Harbinger.Spore.ExtremelySusThings.SporePacketHandler;
@@ -18,6 +19,7 @@ import com.mojang.serialization.Codec;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.world.BiomeModifier;
 import net.minecraftforge.common.world.StructureModifier;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.ModLoadingContext;
@@ -99,6 +101,8 @@ public class Spore {
         MinecraftForge.EVENT_BUS.addListener(HandlerEvents::onPlayerRespawn);
         MinecraftForge.EVENT_BUS.addListener(CustomDeathTimeManager.INSTANCE);
         MinecraftForge.EVENT_BUS.addListener(TickableLivingRetransformManager.INSTANCE);
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false,
+                TickEvent.ServerTickEvent.class, EntityCollectionCleaner.INSTANCE);
         MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST,HandlerEvents::onPlayerAttack);
         MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST,HandlerEvents::onSRPEntityAttack);
         MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST,HandlerEvents::onPlayerDeath);

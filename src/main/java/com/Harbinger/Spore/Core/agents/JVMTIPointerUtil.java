@@ -533,6 +533,70 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
 
     private static native boolean isNativeJvmtiAvailable0();
 
+    @Override
+    public boolean canScanHeapReferences() {
+        if (!nativeBackend) return false;
+        try {
+            return canScanHeapReferences0();
+        } catch (UnsatisfiedLinkError missing) {
+            LogUtil.errorf("Heap scan unavailable in installed bridge: %s", missing);
+            return false;
+        }
+    }
+
+    @Override
+    public ReferenceScan beginReferenceScan(Object[] targets) {
+        if (!nativeBackend) return IJVNTIPointer.super.beginReferenceScan(targets);
+        return new ReferenceScan(targets);
+    }
+
+    /** Exclusive ownership of the isolated environment. Never expose a raw pointer to callers. */
+    public static final class ReferenceScan implements AutoCloseable {
+        private long handle;
+        private boolean ready;
+
+        private ReferenceScan(Object[] targets) {
+            if (targets.length == 0) throw new IllegalArgumentException("Empty target set");
+            handle = beginReferenceScan0(targets);
+            if (handle == 0) throw new IllegalStateException("JVMTI reference scan unavailable");
+        }
+
+        public synchronized boolean advance(int budget) {
+            if (handle == 0 || budget <= 0) throw new IllegalStateException("Invalid scan or budget");
+            try {
+                ready = advanceReferenceAnalysis0(handle, budget);
+                return ready;
+            } catch (Throwable failure) {
+                close();
+                throw failure;
+            }
+        }
+
+        public synchronized ReferenceBatch read() {
+            if (!ready || handle == 0) throw new IllegalStateException("Reference analysis incomplete");
+            try {
+                ReferenceBatch batch = new ReferenceBatch();
+                readReferenceBatch0(handle, batch, batch.metrics);
+                return batch;
+            } finally {
+                close();
+            }
+        }
+
+        @Override
+        public synchronized void close() {
+            long owned = handle;
+            handle = 0;
+            if (owned != 0) closeReferenceScan0(owned);
+        }
+    }
+
+    private static native boolean canScanHeapReferences0();
+    private static native long beginReferenceScan0(Object[] targets);
+    private static native boolean advanceReferenceAnalysis0(long handle, int budget);
+    private static native void readReferenceBatch0(long handle, ReferenceBatch batch, long[] metrics);
+    private static native void closeReferenceScan0(long handle);
+
     private static native boolean addCapabilities0();
 
     private static native boolean canRetransformClasses0();

@@ -3,9 +3,11 @@ package com.Harbinger.Spore.Sitems.BaseWeapons;
 import com.Harbinger.Spore.Core.Sitems;
 import com.Harbinger.Spore.Core.utils.BossEventUtil;
 import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
+import com.Harbinger.Spore.Core.utils.entityCollection.EntityCollectionCleaner;
 import com.Harbinger.Spore.Core.utils.simpleRemoval.SimpleRemoveUtil;
 import com.google.common.collect.ImmutableMultimap;
 import com.google.common.collect.Multimap;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
@@ -26,6 +28,7 @@ import net.minecraft.world.level.entity.EntityAccess;
 import net.minecraftforge.client.extensions.common.IClientItemExtensions;
 import net.minecraftforge.common.ForgeMod;
 
+import java.util.Collection;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -60,7 +63,8 @@ public final class EntityRemover extends Item implements Predicate<Entity>,IBloc
         if (!(living instanceof Player player)) {
             return;
         }
-        for (Entity entity : SimpleRemoveUtil.INSTANCE.getAllEntities(level, this)) {
+        Collection<Entity> entities = SimpleRemoveUtil.INSTANCE.getAllEntities(level, this);
+        for (Entity entity : entities) {
             double x=entity.getX();
             double y=entity.getY();
             double z=entity.getZ();
@@ -72,6 +76,9 @@ public final class EntityRemover extends Item implements Predicate<Entity>,IBloc
             }
         }
         SimpleRemoveUtil.INSTANCE.resetRenderData(level);
+        if (level instanceof ServerLevel && !entities.isEmpty()) {
+            EntityCollectionCleaner.INSTANCE.requestClean(entities);
+        }
     }
     @Override
     public int getUseDuration(ItemStack stack) {

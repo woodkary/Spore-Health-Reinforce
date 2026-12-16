@@ -8,6 +8,7 @@ import com.Harbinger.Spore.Core.asmHooks.MobGetTargetHook;
 import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
 import com.Harbinger.Spore.Core.utils.*;
 import com.Harbinger.Spore.Core.utils.effects.SporeEffectsUtil;
+import com.Harbinger.Spore.Core.utils.entityCollection.EntityCollectionCleaner;
 import com.Harbinger.Spore.Core.utils.simpleRemoval.SimpleRemoveUtil;
 import com.Harbinger.Spore.Damage.SdamageTypes;
 import com.Harbinger.Spore.Effect.SetAblazeChances;
@@ -235,6 +236,7 @@ public class HandlerEvents {
 
     @SubscribeEvent
     public static void onServerStopping(ServerStoppingEvent event) {
+        EntityCollectionCleaner.INSTANCE.reset();
         ChunkLoaderHelper.clearRuntimeRequests();
         SporeSavedData.clearRuntimeEntityReferences();
     }

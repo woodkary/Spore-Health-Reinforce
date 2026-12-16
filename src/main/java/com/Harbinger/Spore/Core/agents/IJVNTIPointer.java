@@ -12,6 +12,12 @@ public interface IJVNTIPointer {
 
     /** Returns a complete snapshot of live class identities, or throws if enumeration failed. */
     Class<?>[] getAllLoadedClasses();
+
+    default boolean canScanHeapReferences() { return false; }
+
+    default JVMTIPointerUtil.ReferenceScan beginReferenceScan(Object[] targets) {
+        throw new UnsupportedOperationException("Heap references require the JNI bridge and can_tag_objects");
+    }
     /** JNA cannot safely retain the JNI class references used by these operations. */
     default boolean hasExactClassReferences() { return false; }
 
