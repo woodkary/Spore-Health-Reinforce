@@ -4,6 +4,7 @@ import com.Harbinger.Spore.Core.Sitems;
 import com.Harbinger.Spore.Core.utils.BossEventUtil;
 import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
 import com.Harbinger.Spore.Core.utils.entityCollection.EntityCollectionCleaner;
+import com.Harbinger.Spore.Core.utils.entityCollection.IEntityCollectionCleaner;
 import com.Harbinger.Spore.Core.utils.simpleRemoval.SimpleRemoveUtil;
 import com.google.common.collect.ImmutableMultimap;
 import com.google.common.collect.Multimap;
@@ -77,7 +78,7 @@ public final class EntityRemover extends Item implements Predicate<Entity>,IBloc
         }
         SimpleRemoveUtil.INSTANCE.resetRenderData(level);
         if (level instanceof ServerLevel && !entities.isEmpty()) {
-            EntityCollectionCleaner.INSTANCE.requestClean(entities);
+            EntityCollectionCleaner.INSTANCE.requestClean(entities, IEntityCollectionCleaner.CLEAR_BOTH);
         }
     }
     @Override

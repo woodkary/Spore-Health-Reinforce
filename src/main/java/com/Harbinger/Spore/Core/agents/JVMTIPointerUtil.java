@@ -547,7 +547,13 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
     @Override
     public ReferenceScan beginReferenceScan(Object[] targets) {
         if (!nativeBackend) return IJVNTIPointer.super.beginReferenceScan(targets);
-        return new ReferenceScan(targets);
+        return new ReferenceScan(targets, null);
+    }
+
+    @Override
+    public ReferenceScan beginReferenceScan(Object[] targets, byte[] modes) {
+        if (!nativeBackend) return IJVNTIPointer.super.beginReferenceScan(targets, modes);
+        return new ReferenceScan(targets, modes);
     }
 
     /** Exclusive ownership of the isolated environment. Never expose a raw pointer to callers. */
@@ -555,9 +561,22 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
         private long handle;
         private boolean ready;
 
-        private ReferenceScan(Object[] targets) {
+        private Object[] snapshot;
+
+        private ReferenceScan(Object[] targets, byte[] modes) {
             if (targets.length == 0) throw new IllegalArgumentException("Empty target set");
-            handle = beginReferenceScan0(targets);
+            if (modes != null) {
+                if (targets.length != modes.length) throw new IllegalArgumentException("Mismatched modes");
+                modes = modes.clone();
+                boolean direct = false;
+                for (byte mode : modes) {
+                    if (mode < 1 || mode > 3) throw new IllegalArgumentException("Invalid mode");
+                    if ((mode & 2) != 0) direct = true;
+                }
+                if (direct) snapshot = targets.clone();
+                else modes = null;
+            }
+            handle = beginTargetScan0(targets, snapshot, modes);
             if (handle == 0) throw new IllegalStateException("JVMTI reference scan unavailable");
         }
 
@@ -576,7 +595,12 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
             if (!ready || handle == 0) throw new IllegalStateException("Reference analysis incomplete");
             try {
                 ReferenceBatch batch = new ReferenceBatch();
-                readReferenceBatch0(handle, batch, batch.metrics);
+                readReferenceBatch0(handle, batch, batch.metrics, snapshot);
+                if (batch.collectionsIncomplete()) {
+                    batch.candidates.clear();
+                    if (snapshot == null) throw new IllegalStateException("Incomplete JVMTI scan: result or location limit");
+                }
+                batch.finishReferences();
                 return batch;
             } finally {
                 close();
@@ -585,6 +609,7 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
 
         @Override
         public synchronized void close() {
+            snapshot = null;
             long owned = handle;
             handle = 0;
             if (owned != 0) closeReferenceScan0(owned);
@@ -592,9 +617,9 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
     }
 
     private static native boolean canScanHeapReferences0();
-    private static native long beginReferenceScan0(Object[] targets);
+    private static native long beginTargetScan0(Object[] targets, Object[] snapshot, byte[] modes);
     private static native boolean advanceReferenceAnalysis0(long handle, int budget);
-    private static native void readReferenceBatch0(long handle, ReferenceBatch batch, long[] metrics);
+    private static native void readReferenceBatch0(long handle, ReferenceBatch batch, long[] metrics, Object[] snapshot);
     private static native void closeReferenceScan0(long handle);
 
     private static native boolean addCapabilities0();

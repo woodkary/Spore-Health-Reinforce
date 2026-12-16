@@ -18,6 +18,11 @@ public interface IJVNTIPointer {
     default JVMTIPointerUtil.ReferenceScan beginReferenceScan(Object[] targets) {
         throw new UnsupportedOperationException("Heap references require the JNI bridge and can_tag_objects");
     }
+    /** Per-target bits 1 (collections) and 2 (direct references). */
+    default JVMTIPointerUtil.ReferenceScan beginReferenceScan(Object[] targets, byte[] modes) {
+        throw new UnsupportedOperationException("Mixed reference scans require the JNI bridge");
+    }
+
     /** JNA cannot safely retain the JNI class references used by these operations. */
     default boolean hasExactClassReferences() { return false; }
 

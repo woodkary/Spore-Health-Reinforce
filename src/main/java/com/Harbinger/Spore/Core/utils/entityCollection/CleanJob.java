@@ -7,6 +7,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.Entity;
 
 import java.lang.reflect.Modifier;
+import java.util.Collections;
 import java.util.ConcurrentModificationException;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
@@ -16,13 +17,19 @@ final class CleanJob implements AutoCloseable {
     final long generation;
     final MinecraftServer server;
     Entity[] targets;
+    byte[] modes;
+    private final int targetCount;
+    private EntityReferenceAccess references;
+    private int position;
+    private boolean collectionFailure, referenceFailure;
+    private long referenceNanos;
     JVMTIPointerUtil.ReferenceScan scan;
     long scanNanos, analysisStart;
     int slices;
     private long analysisNanos, tickNanos, maxTickNanos;
     private int ticks;
     private ReferenceBatch batch;
-    private Iterator<ReferenceBatch.Candidate> queue;
+    private Iterator<ReferenceBatch.Candidate> queue = Collections.emptyIterator();
     private final IdentityHashMap<Object, Boolean> identities = new IdentityHashMap<>();
     private final IdentityHashMap<Class<?>, StorageAccess> plans = new IdentityHashMap<>();
     private int protectedStores, changed, opaque, cleared, rebuilt, failed, replaced, unresolved;
@@ -33,6 +40,17 @@ final class CleanJob implements AutoCloseable {
         this.generation = generation;
         this.server = server;
         this.targets = targets;
+        targetCount = targets.length;
+    }
+
+    CleanJob(long generation, MinecraftServer server, IdentityHashMap<Entity, Integer> waiting) {
+        this(generation, server, waiting.keySet().toArray(new Entity[0]));
+        modes = new byte[targetCount];
+        for (int i = 0; i < targetCount; i++) modes[i] = waiting.get(targets[i]).byteValue();
+    }
+
+    private boolean enabled(int i, int bit) {
+        return modes == null ? bit == IEntityCollectionCleaner.CLEAR_COLLECTIONS : (modes[i] & bit) != 0;
     }
 
     @Override
@@ -42,10 +60,62 @@ final class CleanJob implements AutoCloseable {
     }
 
     void prepare(ReferenceBatch result) {
+        prepare(result, null);
+    }
+
+    void prepare(ReferenceBatch result, IdentityHashMap<Object, Boolean> excluded) {
         batch = result;
         // Don't populate the identity index until FollowReferences has returned.
-        for (Entity target : targets) identities.put(target, Boolean.TRUE);
-        targets = null;
+        try {
+            for (int i = 0; i < targetCount; i++) {
+                if (enabled(i, IEntityCollectionCleaner.CLEAR_REFERENCES)) {
+                    if (references == null) references = new EntityReferenceAccess();
+                    references.targets.put(targets[i], Boolean.TRUE);
+                }
+            }
+            referenceFailure = result.referencesIncomplete();
+            if (references != null && !referenceFailure) references.prepare(result.entityReferences);
+        } catch (Throwable failure) {
+            failReferences(failure);
+        }
+        try {
+            for (int i = 0; i < targetCount; i++) {
+                if (enabled(i, IEntityCollectionCleaner.CLEAR_COLLECTIONS)) identities.put(targets[i], Boolean.TRUE);
+            }
+            if (result.collectionsIncomplete()) collectionFailure = true;
+            else if (!identities.isEmpty()) {
+                if (excluded != null) excludeInputs(result, excluded);
+                prepareStores(result);
+            }
+        } catch (Throwable failure) {
+            failCollections(failure);
+        } finally {
+            targets = null;
+            modes = null;
+            analysisNanos = System.nanoTime() - analysisStart;
+        }
+    }
+
+    // A values() or subList input can be a direct view of the physical store.
+    // Drop that store before validating its shared-storage siblings.
+    private static void excludeInputs(ReferenceBatch result, IdentityHashMap<Object, Boolean> excluded) {
+        Iterator<ReferenceBatch.Candidate> stores = result.candidates.values().iterator();
+        while (stores.hasNext()) {
+            ReferenceBatch.Candidate candidate = stores.next();
+            if (excluded.containsKey(candidate.storage)) {
+                stores.remove();
+                continue;
+            }
+            for (ReferenceBatch.Location location : candidate.locations) {
+                if (location.alias() && excluded.containsKey(location.owner())) {
+                    stores.remove();
+                    break;
+                }
+            }
+        }
+    }
+
+    private void prepareStores(ReferenceBatch result) {
         for (Object storage : result.candidates.keySet()) {
             Class<?> type = storage.getClass();
             if (plans.containsKey(type)) continue;
@@ -57,14 +127,34 @@ final class CleanJob implements AutoCloseable {
             }
         }
         queue = result.candidates.values().iterator();
-        analysisNanos = System.nanoTime() - analysisStart;
     }
+
+    void failCollections(Throwable failure) {
+        collectionFailure = true;
+        queue = Collections.emptyIterator();
+        issue(batch, failure);
+    }
+
+    void failReferences(Throwable failure) {
+        referenceFailure = true;
+        issue(batch, failure);
+    }
+
+    boolean hasReference() {
+        return !referenceFailure && references != null && position < batch.entityReferences.size();
+    }
+
+    void clearReference() {
+        references.clear(batch.entityReferences, position++);
+    }
+
+    void recordReferences(long elapsed) { referenceNanos += elapsed; }
 
     boolean hasNext() { return queue.hasNext(); }
     ReferenceBatch.Candidate next() { return queue.next(); }
 
     private void issue(Object storage, Throwable failure) {
-        if (firstIssue == null) firstIssue = storage.getClass().getName() + " " + failure;
+        if (firstIssue == null) firstIssue = storage.getClass().getName() + " " + failure.getClass().getName();
     }
 
     void clean(ReferenceBatch.Candidate candidate) {
@@ -179,16 +269,31 @@ final class CleanJob implements AutoCloseable {
     }
 
     void report() {
+        EntityReferenceAccess r = references;
         LogUtil.logf("Entity collection cleanup targets=%d followCalls=%d followUs=%d scanUs=%d analysisUs=%d " +
                         "slices=%d ticks=%d tickUs=%d maxTickUs=%d nativeBytes=%d tags=%d edges=%d " +
                         "candidates=%d duplicatePaths=%d players=%d " +
                         "changedOrNotMember=%d opaque=%d cleared=%d rebuilt=%d replaced=%d unresolved=%d " +
-                        "finalFields=%d aliases=%d staleOrUnknown=%d failed=%d detail=%s",
-                identities.size(), batch.followCalls(), batch.followMicros(), scanNanos / 1000, analysisNanos / 1000,
+                        "finalFields=%d aliases=%d staleOrUnknown=%d failed=%d collectionTargets=%d collectionsIncomplete=%b " +
+                        "referenceTargets=%d referencesDiscovered=%d referenceOwners=%d " +
+                        "instanceReferencesCleared=%d staticReferencesCleared=%d arrayReferencesCleared=%d " +
+                        "referencesSkippedPlayer=%d referencesSkippedCollection=%d referencesSkippedFinal=%d " +
+                        "referencesSkippedSpecial=%d referencesSkippedInternal=%d referencesSkippedIndex=%d " +
+                        "referencesStale=%d referencesAlreadyNull=%d referencesFailed=%d referencesIncomplete=%b " +
+                        "referenceTickUs=%d lookupUs=%d detail=%s",
+                targetCount, batch.followCalls(), batch.followMicros(), scanNanos / 1000, analysisNanos / 1000,
                 slices, ticks, tickNanos / 1000, maxTickNanos / 1000, batch.nativeBytes(), batch.taggedObjects(),
                 batch.edges(), batch.candidates.size(),
                 batch.duplicatePaths(), protectedStores, changed, opaque, cleared, rebuilt, replaced, unresolved,
-                finalFields, aliases, stale, failed,
+                finalFields, aliases, stale, failed + (collectionFailure ? 1 : 0), identities.size(), collectionFailure,
+                r == null ? 0 : r.targets.size(), batch.referencesDiscovered(), batch.referenceOwners(),
+                r == null ? 0 : r.instances, r == null ? 0 : r.statics, r == null ? 0 : r.arrays,
+                r == null ? 0 : r.players, batch.referencesSkippedCollection() + (r == null ? 0 : r.collections),
+                r == null ? 0 : r.finals, r == null ? 0 : r.special,
+                batch.referencesSkippedInternal(), batch.referencesSkippedIndex() + (r == null ? 0 : r.indexed),
+                r == null ? 0 : r.stale, r == null ? 0 : r.alreadyNull,
+                batch.referencesUnresolved() + (r == null ? 0 : r.failed) + (referenceFailure ? 1 : 0),
+                referenceFailure, referenceNanos / 1000, batch.lookupMicros(),
                 firstIssue == null ? "none" : firstIssue);
     }
 }

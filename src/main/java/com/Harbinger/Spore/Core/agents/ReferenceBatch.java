@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 
-/** Strong references only for the storage roots and their direct holders, scoped to one job. */
+/** One job owns both result sets. Native tags are never used after delivery. */
 public final class ReferenceBatch {
     public record Location(Object owner, Field field, int index) {
         public boolean alias() { return index == -2; }
@@ -45,7 +45,85 @@ public final class ReferenceBatch {
     }
 
     public final IdentityHashMap<Object, Candidate> candidates = new IdentityHashMap<>();
-    final long[] metrics = new long[6];
+    public final EntityReferences entityReferences = new EntityReferences();
+    final long[] metrics = new long[15];
+
+    // Columns avoid a record, boxed index and JNI handle per location. Sorted and
+    // deduplicated by native owner identity and encoded slot before delivery.
+    public static final class EntityReferences {
+        private Object[] owners, expected;
+        private Class<?>[] types;
+        private Field[] fields;
+        private int[] indices;
+        private boolean[] hashKeys;
+        private int size;
+
+        public int size() { return size; }
+        public Object owner(int i) { return owners[i]; }
+        public Class<?> ownerType(int i) { return types[i]; }
+        public Object expected(int i) { return expected[i]; }
+        public Field field(int i) { return fields[i]; }
+        public boolean hashKey(int i) { return hashKeys[i]; }
+        public int index(int i) { return indices[i]; }
+
+        void discard() {
+            owners = expected = null;
+            types = null;
+            fields = null;
+            indices = null;
+            hashKeys = null;
+            size = 0;
+        }
+    }
+
+    // The key arrays share the same GetObjectsWithTags call. Restrict the
+    // temporary index to discovered owners, never retain unrelated keys.
+    private IdentityHashMap<Object, Boolean> indexedOwners;
+
+    private void protectKeys(Object[] keys, int step) {
+        if (indexedOwners == null) {
+            indexedOwners = new IdentityHashMap<>();
+            for (int i = 0; i < entityReferences.size; i++) {
+                if (entityReferences.fields[i] != null)
+                    indexedOwners.put(entityReferences.owners[i], Boolean.FALSE);
+            }
+        }
+        for (int i = 0; i < keys.length; i += step) {
+            Object key = keys[i];
+            if (key != null && indexedOwners.containsKey(key)) indexedOwners.put(key, Boolean.TRUE);
+        }
+    }
+
+    void finishReferences() {
+        if (referencesIncomplete()) entityReferences.discard();
+        else if (indexedOwners != null) {
+            for (int i = 0; i < entityReferences.size; i++)
+                entityReferences.hashKeys[i] |= indexedOwners.get(entityReferences.owners[i]) == Boolean.TRUE;
+        }
+        indexedOwners = null;
+    }
+
+    private void reserveReferences(int count) {
+        EntityReferences refs = entityReferences;
+        refs.owners = new Object[count];
+        refs.expected = new Object[count];
+        refs.types = new Class<?>[count];
+        refs.fields = new Field[count];
+        refs.indices = new int[count];
+        refs.hashKeys = new boolean[count];
+    }
+
+    private void addReference(Object owner, Field field, int index, Object expected, boolean hashKey) {
+        EntityReferences refs = entityReferences;
+        int i = refs.size;
+        refs.owners[i] = owner;
+        refs.types[i] = owner.getClass();
+        refs.fields[i] = field;
+        refs.indices[i] = index;
+        refs.expected[i] = expected;
+        refs.hashKeys[i] = hashKey;
+        refs.size++;
+    }
 
     public long followMicros() { return metrics[0]; }
     public long nativeBytes() { return metrics[1]; }
@@ -53,6 +131,16 @@ public final class ReferenceBatch {
     public long edges() { return metrics[3]; }
     public long duplicatePaths() { return metrics[4]; }
     public long followCalls() { return metrics[5]; }
+
+    public boolean collectionsIncomplete() { return metrics[6] != 0; }
+    public boolean referencesIncomplete() { return metrics[7] != 0; }
+    public long referencesDiscovered() { return metrics[8]; }
+    public long referenceOwners() { return metrics[9]; }
+    public long referencesSkippedCollection() { return metrics[10]; }
+    public long referencesUnresolved() { return metrics[11]; }
+    public long referencesSkippedIndex() { return metrics[12]; }
+    public long referencesSkippedInternal() { return metrics[13]; }
+    public long lookupMicros() { return metrics[14]; }
 
     // JNI delivers one registration before the locations. An unresolved location stays visible.
     private void add(Object storage, Object holder, Field field, int index) {
