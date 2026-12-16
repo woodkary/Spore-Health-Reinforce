@@ -343,7 +343,7 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
     }
     @Override
     public boolean isRemoved(ChunkMap.TrackedEntity entity){
-        return isRemoved(entity.serverEntity.entity);
+        return entity.serverEntity.entity==null||isRemoved(entity.serverEntity.entity);
     }
     @Override
     public boolean isRemoved(Entity entity){
@@ -457,6 +457,9 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
         (StackTraceUtil.isClientThread()?clientUuidNotSpawning:serverUuidNotSpawning).actualPut(uuid,101);
     }
     private void updateNotSpawning(ChunkMap.TrackedEntity entity){
+        if(entity.serverEntity.entity==null){
+            return;
+        }
         updateNotSpawning(entity.serverEntity.entity);
     }
     private void updateNotSpawning(Entity entity){
