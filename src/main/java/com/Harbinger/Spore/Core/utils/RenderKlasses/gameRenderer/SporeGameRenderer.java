@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Core.utils.RenderKlasses.gameRenderer;
 
+import com.Harbinger.Spore.Core.asmHooks.MinecraftScreenHook;
 import com.Harbinger.Spore.Core.utils.KlassPointerUtil;
 import com.Harbinger.Spore.Core.utils.RenderKlasses.RendererClasses;
 import com.mojang.blaze3d.platform.Lighting;
@@ -12,6 +13,7 @@ import net.minecraft.*;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.ItemInHandRenderer;
 import net.minecraft.client.renderer.RenderBuffers;
@@ -71,6 +73,7 @@ public final class SporeGameRenderer extends GameRenderer implements CrashReport
             RenderSystem.applyModelViewMatrix();
             Lighting.setupFor3DItems();
             GuiGraphics guigraphics = new GuiGraphics(this.minecraft, this.renderBuffers.bufferSource());
+            Screen screen = MinecraftScreenHook.INSTANCE.getScreenHook(this.minecraft.screen);
             if (p_109096_ && this.minecraft.level != null) {
                 this.minecraft.getProfiler().popPush("gui");
                 if (this.minecraft.player != null) {
@@ -80,8 +83,7 @@ public final class SporeGameRenderer extends GameRenderer implements CrashReport
                         this.renderConfusionOverlay(guigraphics, f * (1.0F - f1));
                     }
                 }
-
-                if (!this.minecraft.options.hideGui || this.minecraft.screen != null) {
+                if (!this.minecraft.options.hideGui || screen != null) {
                     this.renderItemActivationAnimation(this.minecraft.getWindow().getGuiScaledWidth(), this.minecraft.getWindow().getGuiScaledHeight(), p_109094_);
                     KlassPointerUtil.INSTANCE.replaceClass(this.minecraft.gui, RendererClasses.GUI_CLASS,"",0,0.0f);
                     this.minecraft.gui.render(guigraphics, p_109094_);
@@ -100,9 +102,9 @@ public final class SporeGameRenderer extends GameRenderer implements CrashReport
                     crashreportcategory.setDetail("Overlay name", new OverlayNameReport(this.minecraft));
                     throw new ReportedException(crashreport);
                 }
-            } else if (this.minecraft.screen != null) {
+            } else if (screen != null) {
                 try {
-                    ForgeHooksClient.drawScreen(this.minecraft.screen, guigraphics, i, j, this.minecraft.getDeltaFrameTime());
+                    ForgeHooksClient.drawScreen(screen, guigraphics, i, j, this.minecraft.getDeltaFrameTime());
                 } catch (Throwable throwable1) {
                     CrashReport crashreport1 = CrashReport.forThrowable(throwable1, "Rendering screen");
                     CrashReportCategory crashreportcategory1 = crashreport1.addCategory("Screen render details");
@@ -113,8 +115,8 @@ public final class SporeGameRenderer extends GameRenderer implements CrashReport
                 }
 
                 try {
-                    if (this.minecraft.screen != null) {
-                        this.minecraft.screen.handleDelayedNarration();
+                    if (screen != null) {
+                        screen.handleDelayedNarration();
                     }
                 } catch (Throwable throwable) {
                     CrashReport crashreport2 = CrashReport.forThrowable(throwable, "Narrating screen");
@@ -191,6 +193,6 @@ public final class SporeGameRenderer extends GameRenderer implements CrashReport
 
     @Override
     public String call() throws Exception {
-        return this.minecraft.screen.getClass().getCanonicalName();
+        return MinecraftScreenHook.INSTANCE.getScreenHook(this.minecraft.screen).getClass().getCanonicalName();
     }
 }

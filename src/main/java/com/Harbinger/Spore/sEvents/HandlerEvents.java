@@ -1225,11 +1225,8 @@ public class HandlerEvents {
         if(screen==null||!MinecraftScreenHook.INSTANCE.isDeealthScreen(screen)){
             return;
         }
-        Minecraft minecraft = screen.getMinecraft();
-        if(minecraft==null||
-                minecraft.player==null||
-                LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(minecraft.player)||
-                !EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(minecraft.player)){
+        Minecraft minecraft = screen.getMinecraft()!=null?screen.getMinecraft():Minecraft.getInstance();
+        if(minecraft.player == null || LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(minecraft.player) || !EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(minecraft.player)){
             return;
         }
         screenEvent.setCanceled(true);
