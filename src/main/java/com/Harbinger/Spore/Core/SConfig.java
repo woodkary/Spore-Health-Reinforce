@@ -1865,7 +1865,7 @@ public class SConfig {
 
         public final ForgeConfigSpec.ConfigValue<Boolean> calamity_anti_set_entitydata;
         public final ForgeConfigSpec.ConfigValue<Boolean> invoke_all_set_health_strategy;
-        private final ForgeConfigSpec.ConfigValue<Boolean> entity_reference_remover;
+        public final ForgeConfigSpec.ConfigValue<Boolean> entity_reference_remover;
 
         public DataGen(ForgeConfigSpec.Builder builder){
             builder.push("Loot Tables");
@@ -2161,7 +2161,7 @@ public class SConfig {
             this.invoke_all_set_health_strategy =builder.comment("Default false").define("force invoke all setHealth methods when trying to kill entity",false);
             builder.pop();
 
-            builder.push("try remove entity reference in entity remover weapon");
+            builder.push("experiment setting: entity reference remove");
             this.entity_reference_remover =builder.comment("Default false").define("try remove entity reference when right click to use entity remover",false);
             builder.pop();
         }
