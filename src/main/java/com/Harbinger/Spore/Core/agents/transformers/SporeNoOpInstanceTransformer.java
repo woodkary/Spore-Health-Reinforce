@@ -174,7 +174,7 @@ public final class SporeNoOpInstanceTransformer implements SelfTransformer {
         }
     }
 
-    private static boolean minimizeConstructor(ClassNode owner, MethodNode method) {
+    private boolean minimizeConstructor(ClassNode owner, MethodNode method) {
         MethodInsnNode init;
         try {
             init = findThisInitialization(owner, method);
@@ -327,7 +327,7 @@ public final class SporeNoOpInstanceTransformer implements SelfTransformer {
         method.instructions.add(body);
     }
 
-    private static void clearCodeRanges(MethodNode method) {
+    private void clearCodeRanges(MethodNode method) {
         if (method.tryCatchBlocks != null) method.tryCatchBlocks.clear();
         if (method.localVariables != null) method.localVariables.clear();
         if (method.visibleLocalVariableAnnotations != null) method.visibleLocalVariableAnnotations.clear();
