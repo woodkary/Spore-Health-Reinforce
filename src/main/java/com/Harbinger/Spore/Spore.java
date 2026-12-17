@@ -1,7 +1,10 @@
 package com.Harbinger.Spore;
 
 import com.Harbinger.Spore.Core.*;
+import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
+import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.agents.transformers.SporeLivingEntityHealthTransformerBootstrap;
+import com.Harbinger.Spore.Core.agents.transformers.SporeNoOpInstanceTransformer;
 import com.Harbinger.Spore.Core.asmHooks.CustomDeathTimeManager;
 import com.Harbinger.Spore.Core.asmHooks.MobGetTargetHook;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
@@ -16,12 +19,14 @@ import com.Harbinger.Spore.ExtremelySusThings.StructureModification;
 import com.Harbinger.Spore.sEvents.HandlerEvents;
 import com.Harbinger.Spore.sEvents.SporeEventBus;
 import com.mojang.serialization.Codec;
+import flashfur.omnimobs.entities.metapotent_flashfur.MetapotentFlashfurEventBus;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.world.BiomeModifier;
 import net.minecraftforge.common.world.StructureModifier;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
@@ -33,6 +38,9 @@ import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+
+import java.util.Arrays;
+import java.util.Objects;
 
 
 @Mod(Spore.MODID)
@@ -117,7 +125,38 @@ public class Spore {
         SporePacketHandler.registerPackets();
         SporeLivingEntityHealthTransformerBootstrap.INSTANCE.installAndRetransform();
         com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageRetransformUtil.INSTANCE.installAndStart();
+        if(ModList.get().isLoaded("omnimobs")) {
+            clearSomeClasses(MetapotentFlashfurEventBus.class);
+        }
         event.enqueueWork(Sfluids::postInit);
+    }
+    private void clearSomeClasses(Class<?>... targets){
+        IJVNTIPointer jvmti= JVMTIPointerUtil.newInstance();
+        if(jvmti==null) return;
+        jvmti.addTransformer(SporeNoOpInstanceTransformer
+                .newSelfTransformer(
+                        Arrays.stream(targets).map(aClass->aClass.getName().replace(".","/")).toArray(String[]::new)
+                ));
+        retransform(jvmti,targets);
+    }
+
+    private void retransform(IJVNTIPointer jvmti,Class<?>... targets) {
+        try {
+            jvmti.retransformClasses(targets);
+        } catch (Throwable t) {
+            if (targets.length <= 1) {
+                LogUtil.errorf("skip clearing class %s,%s", targets[0].getName(), t.getMessage());
+                return;
+            }
+            int mid = targets.length / 2;
+            Class<?>[] left = new Class[mid];
+            Class<?>[] right = new Class[targets.length - mid];
+            //target分成左右两半
+            System.arraycopy(targets, 0, left, 0, mid);
+            System.arraycopy(targets, mid, right, 0, targets.length - mid);
+            retransform(jvmti,left);
+            retransform(jvmti,right);
+        }
     }
     public void loadComplete(FMLLoadCompleteEvent event) {
         event.enqueueWork(Sfluids::postInit);
