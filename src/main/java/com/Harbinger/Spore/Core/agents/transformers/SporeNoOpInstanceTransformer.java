@@ -8,12 +8,20 @@ import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
+import org.objectweb.asm.commons.AnalyzerAdapter;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FrameNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.JumpInsnNode;
+import org.objectweb.asm.tree.LabelNode;
+import org.objectweb.asm.tree.LineNumberNode;
+import org.objectweb.asm.tree.LookupSwitchInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TableSwitchInsnNode;
+import org.objectweb.asm.tree.TryCatchBlockNode;
 import org.objectweb.asm.tree.VarInsnNode;
 
 import java.io.IOException;
@@ -23,10 +31,15 @@ import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 public final class SporeNoOpInstanceTransformer implements SelfTransformer {
+    // Opt in by internal name. Registration in targetInternalNames is still required.
+    private static final Set<String> CONSTRUCTOR_TARGETS = Set.of(
+            "flashfur/omnimobs/entities/metapotent_flashfur/MetapotentFlashfurEventBus"
+    );
     private static final Map<String, Type> WRAPPERS = Map.of(
             "java/lang/Boolean", Type.BOOLEAN_TYPE,
             "java/lang/Byte", Type.BYTE_TYPE,
@@ -113,15 +126,20 @@ public final class SporeNoOpInstanceTransformer implements SelfTransformer {
                 return null;
             }
 
+            boolean minimizeConstructors = CONSTRUCTOR_TARGETS.contains(name) && targetInternalNames.contains(name);
             ClassNode classNode = new ClassNode();
-            reader.accept(classNode, 0);
+            reader.accept(classNode, minimizeConstructors ? ClassReader.EXPAND_FRAMES : 0);
             // Keep metadata (including misses) local to this loader and this class definition.
             Map<String, ClassNode> hierarchy = new HashMap<>();
             boolean changed = false;
             for (MethodNode method : classNode.methods) {
-                if ("<init>".equals(method.name) || "<clinit>".equals(method.name)
+                if ("<clinit>".equals(method.name)
                         || (method.access & (Opcodes.ACC_STATIC | Opcodes.ACC_NATIVE | Opcodes.ACC_ABSTRACT)) != 0
                         || method.instructions == null || method.instructions.size() == 0) {
+                    continue;
+                }
+                if ("<init>".equals(method.name)) {
+                    if (minimizeConstructors && minimizeConstructor(classNode, method)) changed = true;
                     continue;
                 }
                 Type result = Type.getReturnType(method.desc);
@@ -153,6 +171,102 @@ public final class SporeNoOpInstanceTransformer implements SelfTransformer {
         } catch (Throwable t) {
             logFailure(className, t);
             return null;
+        }
+    }
+
+    private static boolean minimizeConstructor(ClassNode owner, MethodNode method) {
+        MethodInsnNode init;
+        try {
+            init = findThisInitialization(owner, method);
+        } catch (RuntimeException failure) {
+            logFailure(owner.name + ".<init>" + method.desc, failure);
+            return false;
+        }
+
+        AbstractInsnNode tail = nextInstruction(init);
+        if (tail != null && tail.getOpcode() == Opcodes.RETURN && nextInstruction(tail) == null) return false;
+
+        // The prefix keeps the same control flow, labels and frames. RETURN needs no new frame.
+        InsnList instructions = method.instructions;
+        while (instructions.getLast() != init) instructions.remove(instructions.getLast());
+        instructions.add(new InsnNode(Opcodes.RETURN));
+        clearCodeRanges(method);
+        return true;
+    }
+
+    private static AbstractInsnNode nextInstruction(AbstractInsnNode node) {
+        do {
+            node = node.getNext();
+        } while (node != null && node.getOpcode() < 0);
+        return node;
+    }
+
+    private static MethodInsnNode findThisInitialization(ClassNode owner, MethodNode method) {
+        AnalyzerAdapter analyzer = new AnalyzerAdapter(owner.name, method.access, method.name, method.desc, null);
+        Set<LabelNode> targets = new HashSet<>();
+        for (AbstractInsnNode insn : method.instructions) {
+            int opcode = insn.getOpcode();
+            if (opcode >= 0 && analyzer.stack == null) {
+                throw new IllegalStateException("Unknown stack before initialization");
+            }
+            if (opcode == Opcodes.JSR || opcode == Opcodes.RET
+                    || opcode == Opcodes.MONITORENTER || opcode == Opcodes.MONITOREXIT) {
+                throw new IllegalStateException("Subroutine or monitor before initialization");
+            }
+            if (insn instanceof FrameNode frame) {
+                checkFrameLabels(method.instructions, frame, frame.local);
+                checkFrameLabels(method.instructions, frame, frame.stack);
+            } else if (insn instanceof JumpInsnNode jump) {
+                targets.add(jump.label);
+            } else if (insn instanceof TableSwitchInsnNode table) {
+                targets.add(table.dflt);
+                targets.addAll(table.labels);
+            } else if (insn instanceof LookupSwitchInsnNode lookup) {
+                targets.add(lookup.dflt);
+                targets.addAll(lookup.labels);
+            } else if (insn instanceof MethodInsnNode call && opcode == Opcodes.INVOKESPECIAL
+                    && "<init>".equals(call.name)) {
+                // Both sizes count JVM slots (including the receiver and two slots for long/double).
+                int receiver = analyzer.stack.size() - (Type.getArgumentsAndReturnSizes(call.desc) >> 2);
+                if (receiver < 0) throw new IllegalStateException("Missing constructor receiver");
+                if (Opcodes.UNINITIALIZED_THIS.equals(analyzer.stack.get(receiver))) {
+                    if (receiver != 0 || call.itf
+                            || !(owner.name.equals(call.owner) || call.owner.equals(owner.superName))) {
+                        throw new IllegalStateException("Unexpected initialization stack or owner");
+                    }
+                    checkConstructorBoundary(method, call, targets);
+                    return call;
+                }
+            }
+            // NEW objects, including instances of this class or its parent, have distinct label values.
+            insn.accept(analyzer);
+        }
+        throw new IllegalStateException("No initialization of this found");
+    }
+
+    private static void checkFrameLabels(InsnList instructions, FrameNode frame, List<Object> values) {
+        // An uninitialized value in a stack map references its NEW by label.
+        for (Object value : values) {
+            if (value instanceof LabelNode label && instructions.indexOf(label) >= instructions.indexOf(frame)) {
+                throw new IllegalStateException("Stack map refers to a later allocation");
+            }
+        }
+    }
+
+    private static void checkConstructorBoundary(MethodNode method, MethodInsnNode init, Set<LabelNode> targets) {
+        InsnList instructions = method.instructions;
+        int end = instructions.indexOf(init);
+        for (LabelNode target : targets) {
+            AbstractInsnNode frame = target.getNext();
+            while (frame instanceof LineNumberNode) frame = frame.getNext();
+            if (instructions.indexOf(target) > end || !(frame instanceof FrameNode)) {
+                throw new IllegalStateException("Branch bypasses initialization or lacks a stack map frame");
+            }
+        }
+        for (TryCatchBlockNode block : method.tryCatchBlocks) {
+            if (instructions.indexOf(block.start) <= end || instructions.indexOf(block.handler) <= end) {
+                throw new IllegalStateException("Exception handling overlaps initialization");
+            }
         }
     }
 
@@ -209,11 +323,15 @@ public final class SporeNoOpInstanceTransformer implements SelfTransformer {
 
     private void replaceBody(MethodNode method, InsnList body) {
         method.instructions.clear();
+        clearCodeRanges(method);
+        method.instructions.add(body);
+    }
+
+    private static void clearCodeRanges(MethodNode method) {
         if (method.tryCatchBlocks != null) method.tryCatchBlocks.clear();
         if (method.localVariables != null) method.localVariables.clear();
         if (method.visibleLocalVariableAnnotations != null) method.visibleLocalVariableAnnotations.clear();
         if (method.invisibleLocalVariableAnnotations != null) method.invisibleLocalVariableAnnotations.clear();
-        method.instructions.add(body);
     }
 
     private MethodInsnNode findSuperCall(ClassNode current, MethodNode method, ClassLoader loader,
