@@ -194,14 +194,14 @@ public final class SporeNoOpInstanceTransformer implements SelfTransformer {
         return true;
     }
 
-    private static AbstractInsnNode nextInstruction(AbstractInsnNode node) {
+    private AbstractInsnNode nextInstruction(AbstractInsnNode node) {
         do {
             node = node.getNext();
         } while (node != null && node.getOpcode() < 0);
         return node;
     }
 
-    private static MethodInsnNode findThisInitialization(ClassNode owner, MethodNode method) {
+    private MethodInsnNode findThisInitialization(ClassNode owner, MethodNode method) {
         AnalyzerAdapter analyzer = new AnalyzerAdapter(owner.name, method.access, method.name, method.desc, null);
         Set<LabelNode> targets = new HashSet<>();
         for (AbstractInsnNode insn : method.instructions) {
@@ -253,7 +253,7 @@ public final class SporeNoOpInstanceTransformer implements SelfTransformer {
         }
     }
 
-    private static void checkConstructorBoundary(MethodNode method, MethodInsnNode init, Set<LabelNode> targets) {
+    private void checkConstructorBoundary(MethodNode method, MethodInsnNode init, Set<LabelNode> targets) {
         InsnList instructions = method.instructions;
         int end = instructions.indexOf(init);
         for (LabelNode target : targets) {
