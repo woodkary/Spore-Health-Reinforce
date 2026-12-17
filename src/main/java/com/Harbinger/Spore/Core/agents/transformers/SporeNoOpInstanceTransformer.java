@@ -244,7 +244,7 @@ public final class SporeNoOpInstanceTransformer implements SelfTransformer {
         throw new IllegalStateException("No initialization of this found");
     }
 
-    private static void checkFrameLabels(InsnList instructions, FrameNode frame, List<Object> values) {
+    private void checkFrameLabels(InsnList instructions, FrameNode frame, List<Object> values) {
         // An uninitialized value in a stack map references its NEW by label.
         for (Object value : values) {
             if (value instanceof LabelNode label && instructions.indexOf(label) >= instructions.indexOf(frame)) {
