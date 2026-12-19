@@ -168,22 +168,22 @@ public final class RendererClasses {
                 }
             }
         }
-        if (writeGameRendererField(minecraft, gameRenderer, newGameRenderer)) {
+        if (writeGameRendererField(minecraft, newGameRenderer)) {
             LogUtil.errorf("failed to replace Minecraft.gameRenderer.");
         }
     }
-    private static boolean writeGameRendererField(Minecraft minecraft, GameRenderer gameRenderer, GameRenderer gameRenderer2) {
+    private static boolean writeGameRendererField(Minecraft minecraft, GameRenderer gameRenderer2) {
         Field field = null;
 
         for(Field field2 : ClassReflectionUtil.getDeclaredFields(Minecraft.class)) {
-            String string;
-            if (!Modifier.isStatic(field2.getModifiers()) && ("gameRenderer".equals(string = field2.getName()) || GameRenderer.class.isAssignableFrom(field2.getType()))) {
+            if (!Modifier.isStatic(field2.getModifiers()) && ("gameRenderer".equals(field2.getName()) ||"f_91063_".equals(field2.getName())|| GameRenderer.class.isAssignableFrom(field2.getType()))) {
                 field = field2;
                 break;
             }
         }
 
         if (field == null) {
+            LogUtil.errorf("failed to find Minecraft.gameRenderer field");
             return false;
         }
         ClassUtil.setFieldValue(field,minecraft,gameRenderer2);
