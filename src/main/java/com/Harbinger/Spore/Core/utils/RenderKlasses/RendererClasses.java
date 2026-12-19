@@ -153,19 +153,26 @@ public final class RendererClasses {
             );
         }
         for(Field field : ClassReflectionUtil.getDeclaredFields(GameRenderer.class)) {
-            if (!Modifier.isStatic(field.getModifiers()) &&
-                    Map.class.isAssignableFrom(field.getType())) {
-                try {
-                    field.setAccessible(true);
-                    Object object = field.get(gameRenderer);
-                    Object object2 = field.get(newGameRenderer);
-                    if (object instanceof Map map&&
-                            object2 instanceof Map map2&&
-                            !map.isEmpty()) {
-                        map2.putAll(map);
+            if (!Modifier.isStatic(field.getModifiers())) {
+                field.setAccessible(true);
+                if(Map.class.isAssignableFrom(field.getType())) {
+                    try {
+                        Object object = field.get(gameRenderer);
+                        Object object2 = field.get(newGameRenderer);
+                        if (object instanceof Map map &&
+                                object2 instanceof Map map2 &&
+                                !map.isEmpty()) {
+                            map2.putAll(map);
+                        }
+                    } catch (Throwable ignored) {
                     }
-                } catch (Throwable ignored) {
+                    continue;
                 }
+                Object oldValue=ClassUtil.getFieldValue(field, gameRenderer);
+                if(oldValue==null){
+                    continue;
+                }
+                ClassUtil.setFieldValue(field,newGameRenderer,oldValue);
             }
         }
         if (writeGameRendererField(minecraft, newGameRenderer)) {
