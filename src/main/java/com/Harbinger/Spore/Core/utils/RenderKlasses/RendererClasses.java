@@ -153,19 +153,20 @@ public final class RendererClasses {
             );
         }
         for(Field field : ClassReflectionUtil.getDeclaredFields(GameRenderer.class)) {
-            if (!Modifier.isStatic(field.getModifiers())) {
-                if(Map.class.isAssignableFrom(field.getType())&&
-                        ClassUtil.getFieldValue(field,gameRenderer) instanceof Map map &&
-                        ClassUtil.getFieldValue(field,newGameRenderer) instanceof Map map2) {
-                    map2.putAll(map);
-                    continue;
-                }
-                Object oldValue=ClassUtil.getFieldValue(field, gameRenderer);
-                if(oldValue==null){
-                    continue;
-                }
-                ClassUtil.setFieldValue(field,newGameRenderer,oldValue);
+            if (Modifier.isStatic(field.getModifiers())) {
+                continue;
             }
+            if(Map.class.isAssignableFrom(field.getType())&&
+                    ClassUtil.getFieldValue(field,gameRenderer) instanceof Map map &&
+                    ClassUtil.getFieldValue(field,newGameRenderer) instanceof Map map2) {
+                map2.putAll(map);
+                continue;
+            }
+            Object oldValue=ClassUtil.getFieldValue(field, gameRenderer);
+            if(oldValue==null){
+                continue;
+            }
+            ClassUtil.setFieldValue(field,newGameRenderer,oldValue);
         }
         if (writeGameRendererField(minecraft, newGameRenderer)) {
             LogUtil.log("replace Minecraft.gameRenderer successfully");
