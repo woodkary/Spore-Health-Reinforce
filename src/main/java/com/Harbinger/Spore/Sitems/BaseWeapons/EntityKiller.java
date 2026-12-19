@@ -36,9 +36,15 @@ public final class EntityKiller extends Item implements Predicate<Entity>,IBlock
     private final UUID BONUS_DAMAGE_MODIFIER_UUID = UUID.fromString("035e66d6-5a74-402f-b64c-e61432ec39ba");
     private final UUID BONUS_REACH_MODIFIER_UUID = UUID.fromString("d8c35ba5-f440-4335-92b2-3c8b1b703706");
     private final UUID BONUS_RECHARGE_MODIFIER_UUID = UUID.fromString("6dee499d-60f9-4f91-9ae9-fa62f285cc24");
+    private Multimap<Attribute, AttributeModifier> attribute;
     public EntityKiller() {
         super(new Item.Properties().durability(1024).rarity(Rarity.EPIC));
         Sitems.TECHNOLOGICAL_ITEMS.add(this);
+        ImmutableMultimap.Builder<Attribute, AttributeModifier> builder = ImmutableMultimap.builder();
+        attribute=builder.put(Attributes.ATTACK_DAMAGE,new AttributeModifier(BONUS_DAMAGE_MODIFIER_UUID,"Tool modifier",4.0, AttributeModifier.Operation.ADDITION))
+                .put(Attributes.ATTACK_SPEED, new AttributeModifier(BONUS_RECHARGE_MODIFIER_UUID, "Tool modifier", -2.4, AttributeModifier.Operation.ADDITION))
+                .put(ForgeMod.ENTITY_REACH.get(), new AttributeModifier(BONUS_REACH_MODIFIER_UUID, "Tool modifier",3, AttributeModifier.Operation.ADDITION))
+                .build();
     }
     @Override
     public boolean canAttackBlock(BlockState state, Level level, BlockPos pos, Player player) {
@@ -60,14 +66,8 @@ public final class EntityKiller extends Item implements Predicate<Entity>,IBlock
     }
     @Override
     public Multimap<Attribute, AttributeModifier> getAttributeModifiers(EquipmentSlot slot, ItemStack stack) {
-        if(slot == EquipmentSlot.MAINHAND){
-            ImmutableMultimap.Builder<Attribute, AttributeModifier> builder = ImmutableMultimap.builder();
-            return builder.put(Attributes.ATTACK_DAMAGE,new AttributeModifier(BONUS_DAMAGE_MODIFIER_UUID,"Tool modifier",4.0, AttributeModifier.Operation.ADDITION))
-                    .put(Attributes.ATTACK_SPEED, new AttributeModifier(BONUS_RECHARGE_MODIFIER_UUID, "Tool modifier", -2.4, AttributeModifier.Operation.ADDITION))
-                    .put(ForgeMod.ENTITY_REACH.get(), new AttributeModifier(BONUS_REACH_MODIFIER_UUID, "Tool modifier",3, AttributeModifier.Operation.ADDITION))
-                    .build();
-        }
-        return ImmutableMultimap.of();
+        return slot == EquipmentSlot.MAINHAND?
+                attribute:ImmutableMultimap.of();
     }
 
     @Override
