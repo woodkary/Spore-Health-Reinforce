@@ -12,6 +12,7 @@ import com.Harbinger.Spore.sEvents.HandlerEvents;
 import com.google.common.collect.MapMaker;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.event.TickEvent;
 
 import java.util.Map;
@@ -27,7 +28,9 @@ public final class MobGetTargetHook implements IGetTargetHook {
             return cte.getCustomTarget();
         }
         if(SporeJudge.isSporeEntity(mob)||!isSelfTarrget(mob)){
-            return original;
+            return original instanceof Player player&&
+                    EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player)?
+                    null:original;
         }
         TargetSameModGoal goal = HandlerEvents.findGoal(mob, TargetSameModGoal.class);
         if(goal==null){
