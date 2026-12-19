@@ -154,18 +154,10 @@ public final class RendererClasses {
         }
         for(Field field : ClassReflectionUtil.getDeclaredFields(GameRenderer.class)) {
             if (!Modifier.isStatic(field.getModifiers())) {
-                field.setAccessible(true);
-                if(Map.class.isAssignableFrom(field.getType())) {
-                    try {
-                        Object object = field.get(gameRenderer);
-                        Object object2 = field.get(newGameRenderer);
-                        if (object instanceof Map map &&
-                                object2 instanceof Map map2 &&
-                                !map.isEmpty()) {
-                            map2.putAll(map);
-                        }
-                    } catch (Throwable ignored) {
-                    }
+                if(Map.class.isAssignableFrom(field.getType())&&
+                        ClassUtil.getFieldValue(field,gameRenderer) instanceof Map map &&
+                        ClassUtil.getFieldValue(field,newGameRenderer) instanceof Map map2) {
+                    map2.putAll(map);
                     continue;
                 }
                 Object oldValue=ClassUtil.getFieldValue(field, gameRenderer);
