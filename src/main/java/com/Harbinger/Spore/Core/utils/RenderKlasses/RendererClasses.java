@@ -176,7 +176,9 @@ public final class RendererClasses {
             }
         }
         if (writeGameRendererField(minecraft, newGameRenderer)) {
-            LogUtil.errorf("failed to replace Minecraft.gameRenderer.");
+            LogUtil.log("replace Minecraft.gameRenderer successfully");
+        }else{
+            LogUtil.error("failed to replace Minecraft.gameRenderer.");
         }
     }
     private static boolean writeGameRendererField(Minecraft minecraft, GameRenderer gameRenderer2) {
