@@ -49,6 +49,10 @@ public final class EntityKiller extends Item implements Predicate<Entity>,IBlock
     public float getDestroySpeed(ItemStack stack, BlockState state) {
         return Float.POSITIVE_INFINITY;
     }
+    @Override
+    public boolean isCorrectToolForDrops(ItemStack stack, BlockState state) {
+        return true;
+    }
 
     @Override
     public boolean supportsWeaponDataFeatures() {
