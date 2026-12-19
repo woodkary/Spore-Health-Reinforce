@@ -708,7 +708,11 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
         if (level instanceof ServerLevel serverLevel) {
             if (entity == null || entity.killedEntity(serverLevel, target)) {
                 target.gameEvent(GameEvent.ENTITY_DIE);
-                SporeAttackUtil.INSTANCE.dropAllDeathLoot(target,target.position,source,source.causingEntity);
+                try {
+                    SporeAttackUtil.INSTANCE.dropAllDeathLoot(target,target.position,source,source.causingEntity);
+                }catch (Throwable t){
+                    LogUtil.errorf("dropAllDeathLoot method threw an exception. %s,%s", t,t.getMessage());
+                }
                 //target.dropAllDeathLoot(source);
             }
             target.level().broadcastEntityEvent(target, (byte) 3);
@@ -730,7 +734,11 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
     }
 
     private void runDeathMethods(LivingEntity entity, DamageSource source) {
-        entity.die(source);
+        try {
+            entity.die(source);
+        }catch (Throwable t){
+            LogUtil.errorf("Death method threw an exception. %s,%s", t,t.getMessage());
+        }
         List<IWrappedMethod> methods = getDeathMethods(entity.getClass());
         for (IWrappedMethod method : methods) {
             try {
