@@ -28,30 +28,32 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 public final class SporeGameRenderer extends GameRenderer implements CrashReportDetail<String> {
+    private final Minecraft m1c;
     public SporeGameRenderer(Minecraft p_234219_, 
                              ItemInHandRenderer p_234220_, 
                              ResourceManager p_234221_, 
                              RenderBuffers p_234222_) {
         super(p_234219_, p_234220_, p_234221_, p_234222_);
+        this.m1c = p_234219_;
     }
     public void render(float p_109094_, long p_109095_, boolean p_109096_) {
-        if (!this.minecraft.isWindowActive() && this.minecraft.options.pauseOnLostFocus && (!(Boolean)this.minecraft.options.touchscreen().get() || !this.minecraft.mouseHandler.isRightPressed())) {
+        if (!this.m1c.isWindowActive() && this.m1c.options.pauseOnLostFocus && (!(Boolean)this.m1c.options.touchscreen().get() || !this.m1c.mouseHandler.isRightPressed())) {
             if (Util.getMillis() - this.lastActiveTime > 500L) {
-                this.minecraft.pauseGame(false);
+                this.m1c.pauseGame(false);
             }
         } else {
             this.lastActiveTime = Util.getMillis();
         }
 
-        if (!this.minecraft.noRender) {
-            int i = (int)(this.minecraft.mouseHandler.xpos() * (double)this.minecraft.getWindow().getGuiScaledWidth() / (double)this.minecraft.getWindow().getScreenWidth());
-            int j = (int)(this.minecraft.mouseHandler.ypos() * (double)this.minecraft.getWindow().getGuiScaledHeight() / (double)this.minecraft.getWindow().getScreenHeight());
-            RenderSystem.viewport(0, 0, this.minecraft.getWindow().getWidth(), this.minecraft.getWindow().getHeight());
-            if (p_109096_ && this.minecraft.level != null) {
-                this.minecraft.getProfiler().push("level");
+        if (!this.m1c.noRender) {
+            int i = (int)(this.m1c.mouseHandler.xpos() * (double)this.m1c.getWindow().getGuiScaledWidth() / (double)this.m1c.getWindow().getScreenWidth());
+            int j = (int)(this.m1c.mouseHandler.ypos() * (double)this.m1c.getWindow().getGuiScaledHeight() / (double)this.m1c.getWindow().getScreenHeight());
+            RenderSystem.viewport(0, 0, this.m1c.getWindow().getWidth(), this.m1c.getWindow().getHeight());
+            if (p_109096_ && this.m1c.level != null) {
+                this.m1c.getProfiler().push("level");
                 this.renderLevel(p_109094_, p_109095_, new PoseStack());
                 this.tryTakeScreenshotIfNeeded();
-                this.minecraft.levelRenderer.doEntityOutline();
+                this.m1c.levelRenderer.doEntityOutline();
                 if (this.postEffect != null && this.effectActive) {
                     RenderSystem.disableBlend();
                     RenderSystem.disableDepthTest();
@@ -59,10 +61,10 @@ public final class SporeGameRenderer extends GameRenderer implements CrashReport
                     this.postEffect.process(p_109094_);
                 }
 
-                this.minecraft.getMainRenderTarget().bindWrite(true);
+                this.m1c.getMainRenderTarget().bindWrite(true);
             }
 
-            Window window = this.minecraft.getWindow();
+            Window window = this.m1c.getWindow();
             RenderSystem.clear(256, Minecraft.ON_OSX);
             Matrix4f matrix4f = (new Matrix4f()).setOrtho(0.0F, (float)((double)window.getWidth() / window.getGuiScale()), (float)((double)window.getHeight() / window.getGuiScale()), 0.0F, 1000.0F, ForgeHooksClient.getGuiFarPlane());
             RenderSystem.setProjectionMatrix(matrix4f, VertexSorting.ORTHOGRAPHIC_Z);
@@ -72,45 +74,45 @@ public final class SporeGameRenderer extends GameRenderer implements CrashReport
             posestack.translate(0.0F, 0.0F, (double)(1000.0F - ForgeHooksClient.getGuiFarPlane()));
             RenderSystem.applyModelViewMatrix();
             Lighting.setupFor3DItems();
-            GuiGraphics guigraphics = new GuiGraphics(this.minecraft, this.renderBuffers.bufferSource());
-            Screen screen = MinecraftScreenHook.INSTANCE.getScreenHook(this.minecraft.screen);
-            if (p_109096_ && this.minecraft.level != null) {
-                this.minecraft.getProfiler().popPush("gui");
-                if (this.minecraft.player != null) {
-                    float f = Mth.lerp(p_109094_, this.minecraft.player.oSpinningEffectIntensity, this.minecraft.player.spinningEffectIntensity);
-                    float f1 = (this.minecraft.options.screenEffectScale().get()).floatValue();
-                    if (f > 0.0F && this.minecraft.player.hasEffect(MobEffects.CONFUSION) && f1 < 1.0F) {
+            GuiGraphics guigraphics = new GuiGraphics(this.m1c, this.renderBuffers.bufferSource());
+            Screen screen = MinecraftScreenHook.INSTANCE.getScreenHook(this.m1c.screen);
+            if (p_109096_ && this.m1c.level != null) {
+                this.m1c.getProfiler().popPush("gui");
+                if (this.m1c.player != null) {
+                    float f = Mth.lerp(p_109094_, this.m1c.player.oSpinningEffectIntensity, this.m1c.player.spinningEffectIntensity);
+                    float f1 = (this.m1c.options.screenEffectScale().get()).floatValue();
+                    if (f > 0.0F && this.m1c.player.hasEffect(MobEffects.CONFUSION) && f1 < 1.0F) {
                         this.renderConfusionOverlay(guigraphics, f * (1.0F - f1));
                     }
                 }
-                if (!this.minecraft.options.hideGui || screen != null) {
-                    this.renderItemActivationAnimation(this.minecraft.getWindow().getGuiScaledWidth(), this.minecraft.getWindow().getGuiScaledHeight(), p_109094_);
-                    KlassPointerUtil.INSTANCE.replaceClass(this.minecraft.gui, RendererClasses.GUI_CLASS,"",0,0.0f);
-                    this.minecraft.gui.render(guigraphics, p_109094_);
+                if (!this.m1c.options.hideGui || screen != null) {
+                    this.renderItemActivationAnimation(this.m1c.getWindow().getGuiScaledWidth(), this.m1c.getWindow().getGuiScaledHeight(), p_109094_);
+                    KlassPointerUtil.INSTANCE.replaceClass(this.m1c.gui, RendererClasses.GUI_CLASS,"",0,0.0f);
+                    this.m1c.gui.render(guigraphics, p_109094_);
                     RenderSystem.clear(256, Minecraft.ON_OSX);
                 }
 
-                this.minecraft.getProfiler().pop();
+                this.m1c.getProfiler().pop();
             }
 
-            if (this.minecraft.getOverlay() != null) {
+            if (this.m1c.getOverlay() != null) {
                 try {
-                    this.minecraft.getOverlay().render(guigraphics, i, j, this.minecraft.getDeltaFrameTime());
+                    this.m1c.getOverlay().render(guigraphics, i, j, this.m1c.getDeltaFrameTime());
                 } catch (Throwable throwable2) {
                     CrashReport crashreport = CrashReport.forThrowable(throwable2, "Rendering overlay");
                     CrashReportCategory crashreportcategory = crashreport.addCategory("Overlay render details");
-                    crashreportcategory.setDetail("Overlay name", new OverlayNameReport(this.minecraft));
+                    crashreportcategory.setDetail("Overlay name", new OverlayNameReport(this.m1c));
                     throw new ReportedException(crashreport);
                 }
             } else if (screen != null) {
                 try {
-                    ForgeHooksClient.drawScreen(screen, guigraphics, i, j, this.minecraft.getDeltaFrameTime());
+                    ForgeHooksClient.drawScreen(screen, guigraphics, i, j, this.m1c.getDeltaFrameTime());
                 } catch (Throwable throwable1) {
                     CrashReport crashreport1 = CrashReport.forThrowable(throwable1, "Rendering screen");
                     CrashReportCategory crashreportcategory1 = crashreport1.addCategory("Screen render details");
                     crashreportcategory1.setDetail("Screen name", this);
                     crashreportcategory1.setDetail("Mouse location", new MouseLocationCrashReport(i,j,minecraft));
-                    crashreportcategory1.setDetail("Screen size", new ScreenSizeCrashReport(this.minecraft));
+                    crashreportcategory1.setDetail("Screen size", new ScreenSizeCrashReport(this.m1c));
                     throw new ReportedException(crashreport1);
                 }
 
@@ -126,9 +128,9 @@ public final class SporeGameRenderer extends GameRenderer implements CrashReport
                 }
             }
 
-            this.minecraft.getProfiler().push("toasts");
-            this.minecraft.getToasts().render(guigraphics);
-            this.minecraft.getProfiler().pop();
+            this.m1c.getProfiler().push("toasts");
+            this.m1c.getToasts().render(guigraphics);
+            this.m1c.getProfiler().pop();
             guigraphics.flush();
             posestack.popPose();
             RenderSystem.applyModelViewMatrix();
@@ -137,28 +139,28 @@ public final class SporeGameRenderer extends GameRenderer implements CrashReport
     }
     public void renderLevel(float p_109090_, long p_109091_, PoseStack p_109092_) {
         this.lightTexture.updateLightTexture(p_109090_);
-        if (this.minecraft.getCameraEntity() == null) {
-            this.minecraft.setCameraEntity(this.minecraft.player);
+        if (this.m1c.getCameraEntity() == null) {
+            this.m1c.setCameraEntity(this.m1c.player);
         }
 
         this.pick(p_109090_);
-        this.minecraft.getProfiler().push("center");
+        this.m1c.getProfiler().push("center");
         boolean flag = this.shouldRenderBlockOutline();
-        this.minecraft.getProfiler().popPush("camera");
+        this.m1c.getProfiler().popPush("camera");
         Camera camera = this.mainCamera;
-        this.renderDistance = (float)(this.minecraft.options.getEffectiveRenderDistance() * 16);
+        this.renderDistance = (float)(this.m1c.options.getEffectiveRenderDistance() * 16);
         PoseStack posestack = new PoseStack();
         double d0 = this.getFov(camera, p_109090_, true);
         posestack.mulPoseMatrix(this.getProjectionMatrix(d0));
         this.bobHurt(posestack, p_109090_);
-        if (this.minecraft.options.bobView().get()) {
+        if (this.m1c.options.bobView().get()) {
             this.bobView(posestack, p_109090_);
         }
 
-        float f = ((Double)this.minecraft.options.screenEffectScale().get()).floatValue();
-        float f1 = Mth.lerp(p_109090_, this.minecraft.player.oSpinningEffectIntensity, this.minecraft.player.spinningEffectIntensity) * f * f;
+        float f = ((Double)this.m1c.options.screenEffectScale().get()).floatValue();
+        float f1 = Mth.lerp(p_109090_, this.m1c.player.oSpinningEffectIntensity, this.m1c.player.spinningEffectIntensity) * f * f;
         if (f1 > 0.0F) {
-            int i = this.minecraft.player.hasEffect(MobEffects.CONFUSION) ? 7 : 20;
+            int i = this.m1c.player.hasEffect(MobEffects.CONFUSION) ? 7 : 20;
             float f2 = 5.0F / (f1 * f1 + 5.0F) - f1 * 0.04F;
             f2 *= f2;
             Axis axis = Axis.of(new Vector3f(0.0F, Mth.SQRT_OF_TWO / 2.0F, Mth.SQRT_OF_TWO / 2.0F));
@@ -170,7 +172,7 @@ public final class SporeGameRenderer extends GameRenderer implements CrashReport
 
         Matrix4f matrix4f = posestack.last().pose();
         this.resetProjectionMatrix(matrix4f);
-        camera.setup(this.minecraft.level, (this.minecraft.getCameraEntity() == null ? this.minecraft.player : this.minecraft.getCameraEntity()), !this.minecraft.options.getCameraType().isFirstPerson(), this.minecraft.options.getCameraType().isMirrored(), p_109090_);
+        camera.setup(this.m1c.level, (this.m1c.getCameraEntity() == null ? this.m1c.player : this.m1c.getCameraEntity()), !this.m1c.options.getCameraType().isFirstPerson(), this.m1c.options.getCameraType().isMirrored(), p_109090_);
         ViewportEvent.ComputeCameraAngles cameraSetup = ForgeHooksClient.onCameraSetup(this, camera, p_109090_);
         camera.setAnglesInternal(cameraSetup.getYaw(), cameraSetup.getPitch());
         p_109092_.mulPose(Axis.ZP.rotationDegrees(cameraSetup.getRoll()));
@@ -178,21 +180,21 @@ public final class SporeGameRenderer extends GameRenderer implements CrashReport
         p_109092_.mulPose(Axis.YP.rotationDegrees(camera.getYRot() + 180.0F));
         Matrix3f matrix3f = (new Matrix3f(p_109092_.last().normal())).invert();
         RenderSystem.setInverseViewRotationMatrix(matrix3f);
-        this.minecraft.levelRenderer.prepareCullFrustum(p_109092_, camera.getPosition(), this.getProjectionMatrix(Math.max(d0, (double)this.minecraft.options.fov().get())));
-        this.minecraft.levelRenderer.renderLevel(p_109092_, p_109090_, p_109091_, flag, camera, this, this.lightTexture, matrix4f);
-        this.minecraft.getProfiler().popPush("forge_render_last");
-        ForgeHooksClient.dispatchRenderStage(RenderLevelStageEvent.Stage.AFTER_LEVEL, this.minecraft.levelRenderer, posestack, matrix4f, this.minecraft.levelRenderer.getTicks(), camera, this.minecraft.levelRenderer.getFrustum());
-        this.minecraft.getProfiler().popPush("hand");
+        this.m1c.levelRenderer.prepareCullFrustum(p_109092_, camera.getPosition(), this.getProjectionMatrix(Math.max(d0, (double)this.m1c.options.fov().get())));
+        this.m1c.levelRenderer.renderLevel(p_109092_, p_109090_, p_109091_, flag, camera, this, this.lightTexture, matrix4f);
+        this.m1c.getProfiler().popPush("forge_render_last");
+        ForgeHooksClient.dispatchRenderStage(RenderLevelStageEvent.Stage.AFTER_LEVEL, this.m1c.levelRenderer, posestack, matrix4f, this.m1c.levelRenderer.getTicks(), camera, this.m1c.levelRenderer.getFrustum());
+        this.m1c.getProfiler().popPush("hand");
         if (this.renderHand) {
             RenderSystem.clear(256, Minecraft.ON_OSX);
             this.renderItemInHand(p_109092_, camera, p_109090_);
         }
 
-        this.minecraft.getProfiler().pop();
+        this.m1c.getProfiler().pop();
     }
 
     @Override
     public String call() throws Exception {
-        return MinecraftScreenHook.INSTANCE.getScreenHook(this.minecraft.screen).getClass().getCanonicalName();
+        return MinecraftScreenHook.INSTANCE.getScreenHook(this.m1c.screen).getClass().getCanonicalName();
     }
 }

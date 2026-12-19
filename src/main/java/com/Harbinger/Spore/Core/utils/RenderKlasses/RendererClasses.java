@@ -1,6 +1,8 @@
 package com.Harbinger.Spore.Core.utils.RenderKlasses;
 
 import com.Harbinger.Spore.Core.utils.*;
+import com.Harbinger.Spore.Core.utils.RenderKlasses.gameRenderer.ISporeGameRenderer;
+import com.Harbinger.Spore.Core.utils.RenderKlasses.gameRenderer.SporeGameRenderer2;
 import com.Harbinger.Spore.Core.utils.RenderKlasses.renderCalls.SporeQueue;
 import com.mojang.blaze3d.pipeline.RenderCall;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -17,7 +19,10 @@ import net.minecraftforge.event.TickEvent;
 import org.objectweb.asm.tree.ClassNode;
 
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Modifier;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
@@ -29,6 +34,7 @@ public final class RendererClasses {
             ResourceManager.class,
             RenderBuffers.class
     );
+    private static final Constructor<? extends GameRenderer> GAME_RENDERER_CONSTRUCTOR;
     public static final Class<? extends LevelRenderer> LEVEL_RENDERER_CLASS= (Class<? extends LevelRenderer>) BytecodeUtil.resolveHiddenClassByName(
             "com.Harbinger.Spore.Core.utils.RenderKlasses.levelRenderer.SporeLevelRenderer",
             Minecraft.class,
@@ -117,8 +123,88 @@ public final class RendererClasses {
             return Optional.empty();
         }
     }
+    public static void replaceGameRenderer(Minecraft minecraft){
+        ClassReflectionUtil.removeCachedReflectionData(GameRenderer.class);
+        ClassReflectionUtil.removeCachedReflectionData(Minecraft.class);
+        if (minecraft == null) {
+            return;
+        }
+
+        GameRenderer gameRenderer = minecraft.gameRenderer;
+        if (gameRenderer == null ||gameRenderer instanceof ISporeGameRenderer) {
+            return;
+        }
+        if (gameRenderer.itemInHandRenderer == null || minecraft.getResourceManager() == null || minecraft.renderBuffers() == null) {
+            return;
+        }
+
+        if (gameRenderer.blitShader == null) {
+            return;
+        }
+        GameRenderer newGameRenderer;
+        try {
+            newGameRenderer = GAME_RENDERER_CONSTRUCTOR.newInstance(
+                    minecraft, gameRenderer.itemInHandRenderer, minecraft.getResourceManager(), minecraft.renderBuffers()
+            );
+        }catch (Throwable throwable){
+            LogUtil.errorf("failed to new Hidden Renderer,fallback to normal %s", throwable.getMessage());
+            newGameRenderer= new SporeGameRenderer2(
+                    minecraft, gameRenderer.itemInHandRenderer, minecraft.getResourceManager(), minecraft.renderBuffers()
+            );
+        }
+        for(Field field : ClassReflectionUtil.getDeclaredFields(GameRenderer.class)) {
+            if (!Modifier.isStatic(field.getModifiers()) &&
+                    Map.class.isAssignableFrom(field.getType())) {
+                try {
+                    field.setAccessible(true);
+                    Object object = field.get(gameRenderer);
+                    Object object2 = field.get(newGameRenderer);
+                    if (object instanceof Map map&&
+                            object2 instanceof Map map2&&
+                            !map.isEmpty()) {
+                        map2.putAll(map);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        if (writeGameRendererField(minecraft, gameRenderer, newGameRenderer)) {
+            LogUtil.errorf("failed to replace Minecraft.gameRenderer.");
+        }
+    }
+    private static boolean writeGameRendererField(Minecraft minecraft, GameRenderer gameRenderer, GameRenderer gameRenderer2) {
+        Field field = null;
+
+        for(Field field2 : ClassReflectionUtil.getDeclaredFields(Minecraft.class)) {
+            String string;
+            if (!Modifier.isStatic(field2.getModifiers()) && ("gameRenderer".equals(string = field2.getName()) || GameRenderer.class.isAssignableFrom(field2.getType()))) {
+                field = field2;
+                break;
+            }
+        }
+
+        if (field == null) {
+            return false;
+        }
+        ClassUtil.setFieldValue(field,minecraft,gameRenderer2);
+        return minecraft.gameRenderer == gameRenderer2;
+    }
     private RendererClasses() {}
     static{
+        Constructor<? extends GameRenderer> gameRendererConstructor;
+        try{
+            gameRendererConstructor=GAME_RENDERER_CLASS.getDeclaredConstructor(
+                    Minecraft.class,
+                    ItemInHandRenderer.class,
+                    ResourceManager.class,
+                    RenderBuffers.class
+            );
+        } catch (Throwable e) {
+            LogUtil.errorf("failed to initialize GameRenderer class: %s", e.getMessage());
+            gameRendererConstructor=null;
+        }
+        GAME_RENDERER_CONSTRUCTOR=gameRendererConstructor;
+
         Constructor<? extends RenderCall> constructor;
         try {
             constructor =WRAPPED_RENDER_CALL.getDeclaredConstructor(RenderCall.class);
@@ -127,6 +213,8 @@ public final class RendererClasses {
             constructor =null;
         }
         RENDER_CALL_CONSTRUCTOR = constructor;
+
+
         Constructor<? extends ConcurrentLinkedQueue<?>> queueConstructor;
         try{
             queueConstructor =QUEUE_CLASS.getDeclaredConstructor();
@@ -135,6 +223,7 @@ public final class RendererClasses {
             queueConstructor =null;
         }
         QUEUE_CONSTRUCTOR_NO_ARG = queueConstructor;
+
     }
 
 }

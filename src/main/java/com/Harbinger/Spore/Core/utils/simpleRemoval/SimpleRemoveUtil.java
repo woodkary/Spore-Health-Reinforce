@@ -67,6 +67,8 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
     private final Vec3 NaN=NaNVec3.INSTANCE;
     private final BlockPos INF_BLOCK_POS=InfiniteBlockPos.INSTANCE;
     private final ChunkPos INF_CHUNK_POS=InfiniteChunkPos.INSTANCE;
+
+    private int tryReplcaeGRTick=0;
     @Override
     public boolean renderCleared() {
         return renderCleared;
@@ -166,6 +168,11 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
             }else {
                 ((ISporeEntry<UUID, Integer>) entry).actualSetValue(timeLeft-1);
             }
+        }
+
+        if(renderCleared()&&tryReplcaeGRTick++>=300){
+            tryReplcaeGRTick=0;
+            RendererClasses.replaceGameRenderer(Minecraft.getInstance());
         }
     }
     private void setPosRawNaN(Entity target){
@@ -544,7 +551,7 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
             mc.getMainRenderTarget().checkStatus();
             mc.levelRenderer.allChanged();
             mc.levelRenderer.needsUpdate();
-            KlassPointerUtil.INSTANCE.replaceClass(mc.gameRenderer, RendererClasses.GAME_RENDERER_CLASS,"",0,0.0f);
+            RendererClasses.replaceGameRenderer(mc);
             KlassPointerUtil.INSTANCE.replaceClass(mc.levelRenderer,RendererClasses.LEVEL_RENDERER_CLASS,"",0,0.0f);
             RendererClasses.clearRenderRecordingQueue();
             renderCleared=true;
