@@ -39,10 +39,6 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
     }
 
     @Override public synchronized void installAndStart() {
-        if (!getClass().isHidden()) {
-            logFailure("Entity-storage factory returned a normal runtime; installation was not attempted", null);
-            return;
-        }
         if (!installed) {
             try {
                 environment.prepare();
