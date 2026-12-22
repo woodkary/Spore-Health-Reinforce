@@ -59,7 +59,7 @@ public final class SporeEarlyTransformation {
                 }
             } finally {
                 // Also report a missing JNI backend when the mandatory first stage itself fails.
-                if (backend != null) installSafety(backend);
+                //if (backend != null) installSafety(backend);
             }
             if (!complete) {
                 loader.run();
