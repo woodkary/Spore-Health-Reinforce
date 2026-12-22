@@ -1,6 +1,11 @@
 package com.Harbinger.Spore.Core.utils.transformation;
 
+import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
+import com.Harbinger.Spore.Core.utils.transformation.transBootStrap.ITransformationBootStrap;
+import com.Harbinger.Spore.Core.utils.transformation.transBootStrap.SporeTransformationBootStrap;
+import cpw.mods.modlauncher.LaunchPluginHandler;
+import cpw.mods.modlauncher.Launcher;
 
 import java.util.Optional;
 import java.util.function.*;
@@ -19,6 +24,17 @@ public final class SporeWindowProvider implements ISporeWP {
             // Optional provider: the transformation service must retry before publishing plugins.
             LogUtil.errorf("Early Spore protection is incomplete; service will retry: %s", failure);
         }
+        Launcher launcher = Launcher.INSTANCE;
+        if (launcher == null) {
+            return;
+        }
+        Object value = ClassUtil.getFieldValue(Launcher.class, launcher, "launchPlugins");
+        if (!(value instanceof LaunchPluginHandler handler)) {
+            return;
+        }
+        ITransformationBootStrap bootstrap = SporeTransformationBootStrap.INSTANCE;
+        bootstrap.initPluginsMap(handler);
+        bootstrap.wrapLaunchPluginHandler(handler);
     }
     @Override
     public String name() {
