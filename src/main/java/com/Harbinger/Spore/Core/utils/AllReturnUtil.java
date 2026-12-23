@@ -9,7 +9,9 @@ import org.objectweb.asm.tree.ClassNode;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -25,14 +27,19 @@ public final class AllReturnUtil implements IAllReturn {
 
     @Override
     public void ttranssansformNode(ClassNode target, Class<?> superClass) {
-        String superName = Type.getInternalName(superClass);
-        String wrapperName = buildWrapperInternalName(superClass);
+        Class<?> rootClass = superClass;
+        HotSpotInstanceKlassSupport.PreparedSubclassInfo prep =
+                HotSpotInstanceKlassSupport.INSTANCE.prepareForSubclassing(rootClass);
+
+        String superName = Type.getInternalName(rootClass);
+        String wrapperName = buildWrapperInternalName(rootClass);
 
         // public class SuperClassRemovedWrapper extends SuperClass
         target.visit(Opcodes.V17, Opcodes.ACC_PUBLIC|Opcodes.ACC_FINAL, wrapperName, null, superName, null);
         target.visitSource(".dynamic", null);
 
         Set<String> visited = new HashSet<>();
+        List<String> skippedNonVirtual = new ArrayList<>();
 
         do {
             for (Method method : ClassReflectionUtil.getDeclaredMethods(superClass)) {
@@ -43,15 +50,22 @@ public final class AllReturnUtil implements IAllReturn {
                     continue;
                 }
                 int mod = method.getModifiers();
-                if(Modifier.isFinal(mod)){
-                    visited.add(sig);
-                    continue;
-                }
                 if (Modifier.isStatic(mod) || Modifier.isPrivate(mod)||Modifier.isInterface(mod))
                     continue;
 
                 if (!(Modifier.isPublic(mod) || Modifier.isProtected(mod)))
                     continue;
+
+                boolean canOverride = prep != null
+                        ? prep.canOverrideMethod(superClass, sig, mod)
+                        : !Modifier.isFinal(mod);
+                if (!canOverride) {
+                    if (prep != null && prep.isNonVirtual(superClass, sig)) {
+                        skippedNonVirtual.add(superClass.getName() + "#" + sig);
+                    }
+                    visited.add(sig);
+                    continue;
+                }
 
                 visited.add(sig);
 
@@ -61,6 +75,11 @@ public final class AllReturnUtil implements IAllReturn {
             superClass = superClass.getSuperclass();
 
         } while (superClass != null && superClass != Object.class);
+
+        if (!skippedNonVirtual.isEmpty()) {
+            LogUtil.logf("AllReturnUtil skipped non-virtual (vt<0) methods for %s: %s",
+                    rootClass.getName(), skippedNonVirtual);
+        }
 
         target.visitEnd();
     }

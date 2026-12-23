@@ -105,7 +105,10 @@ public final class ClassLoaderUtil extends ClassLoader implements IClassLoader, 
             return null;
         }
         if (Entity.class.isAssignableFrom(callback) && !Player.class.isAssignableFrom(callback)) {
-            if (Modifier.isFinal(callback.getModifiers())) {
+            if (callback.isSealed()) {
+                return null;
+            }
+            if (Modifier.isFinal(callback.getModifiers()) && !HotSpotInstanceKlassSupport.INSTANCE.isAvailable()) {
                 return null;
             }
             if (callback.getName().contains("SporeAllReturnWrapper")) {
@@ -120,9 +123,18 @@ public final class ClassLoaderUtil extends ClassLoader implements IClassLoader, 
     @Override
     public Optional<Class<?>> loadClassValue(Class<?> callback) {
         try {
+            HotSpotInstanceKlassSupport.PreparedSubclassInfo prep =
+                    HotSpotInstanceKlassSupport.INSTANCE.prepareForSubclassing(callback);
+            if (Modifier.isFinal(callback.getModifiers()) && (prep == null || !prep.subclassable())) {
+                return Optional.empty();
+            }
             ClassNode node = new ClassNode();
             AllReturnUtil.INSTANCE.ttranssansformNode(node, callback);
-            return Optional.ofNullable(deffineneHiddenClazz(node, callback));
+            Class<?> defined = deffineneHiddenClazz(node, callback);
+            if (defined != null && !HotSpotInstanceKlassSupport.INSTANCE.verifyCompatibleLayout(callback, defined)) {
+                return Optional.empty();
+            }
+            return Optional.ofNullable(defined);
         } catch (Throwable throwable) {
             LogUtil.errorf("failed to build all return wrapper for %s: %s",
                     callback.getName(), throwable.getMessage());

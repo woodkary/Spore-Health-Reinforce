@@ -38,11 +38,21 @@ public final class KlassPointerUtil implements IKlassPointer {
     private volatile Function<Class<?>,Number> klassPointerComputeFunction;
     private final boolean compressedClassPointers;
     public KlassPointerUtil() {
-        HotSpotDiagnosticMXBean bean =
-                ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class);
-        compressedClassPointers = Boolean.parseBoolean(
-                bean.getVMOption("UseCompressedClassPointers").getValue()
-        );
+        compressedClassPointers = detectCompressedClassPointers();
+    }
+
+    private static boolean detectCompressedClassPointers() {
+        try {
+            HotSpotDiagnosticMXBean bean =
+                    ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class);
+            if (bean != null && bean.getVMOption("UseCompressedClassPointers") != null) {
+                return Boolean.parseBoolean(
+                        bean.getVMOption("UseCompressedClassPointers").getValue()
+                );
+            }
+        } catch (Throwable ignored) {
+        }
+        return HotSpotInstanceKlassSupport.INSTANCE.isCompressedClassPointers();
     }
 
     private int addressSize(){

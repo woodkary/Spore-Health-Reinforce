@@ -173,6 +173,16 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         return null;
     }
 
+    private boolean canSupportTargetClass(Class<?> callback) {
+        if (callback == null || Modifier.isAbstract(callback.getModifiers()) || callback.isSealed()) {
+            return false;
+        }
+        if (Modifier.isFinal(callback.getModifiers())) {
+            return HotSpotInstanceKlassSupport.INSTANCE.isAvailable();
+        }
+        return true;
+    }
+
     private Class<?> createWrapper(Class<?> callback) {
         callback = getOrginalClass(callback);
         if (callback == null) {
@@ -184,7 +194,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         if (callback.getName().contains(WRAPPER_SUFFIX)) {
             return callback;
         }
-        if (Modifier.isFinal(callback.getModifiers()) || Modifier.isAbstract(callback.getModifiers())) {
+        if (!canSupportTargetClass(callback)) {
             return null;
         }
 
@@ -201,7 +211,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         if (callback.getName().contains(DEATH_WRAPPER_SUFFIX)) {
             return callback;
         }
-        if (Modifier.isFinal(callback.getModifiers()) || Modifier.isAbstract(callback.getModifiers())) {
+        if (!canSupportTargetClass(callback)) {
             return null;
         }
 
@@ -218,7 +228,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         if (callback.getName().contains(DEATH_WRAPPER_SUFFIX)) {
             return callback;
         }
-        if (Modifier.isFinal(callback.getModifiers()) || Modifier.isAbstract(callback.getModifiers())) {
+        if (!canSupportTargetClass(callback)) {
             return null;
         }
 
@@ -228,6 +238,12 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
     @Override
     public Class<?> buildWrapperClass(Class<?> callback) {
         try {
+            HotSpotInstanceKlassSupport.PreparedSubclassInfo prep =
+                    HotSpotInstanceKlassSupport.INSTANCE.prepareForSubclassing(callback);
+            if (Modifier.isFinal(callback.getModifiers()) && (prep == null || !prep.subclassable())) {
+                return null;
+            }
+
             ClassNode node = new ClassNode();
             String superName = Type.getInternalName(callback);
             String wrapperName = buildWrapperInternalName(callback, WRAPPER_SUFFIX);
@@ -235,15 +251,16 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
             node.visit(Opcodes.V17, Opcodes.ACC_PUBLIC|Opcodes.ACC_FINAL, wrapperName, null, superName, null);
             node.visitSource(".dynamic", null);
 
-            boolean hasCtor = emitConstructors(node, callback, superName);
-            if (!hasCtor) {
-                return null;
-            }
+            emitConstructors(node, callback, superName);
 
-            emitHookedMethods(node, callback, superName);
+            emitHookedMethods(node, callback, superName, prep);
             node.visitEnd();
 
-            return ClassLoaderUtil.INSTANCE.deffineneHiddenClazz(node,callback);
+            Class<?> defined = ClassLoaderUtil.INSTANCE.deffineneHiddenClazz(node, callback);
+            if (defined != null && !HotSpotInstanceKlassSupport.INSTANCE.verifyCompatibleLayout(callback, defined)) {
+                return null;
+            }
+            return defined;
         } catch (Throwable t) {
             LogUtil.errorf("failed to build health wrapper class %s", t.getMessage());
             LogUtil.printStackTrace(t);
@@ -278,6 +295,12 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
     @Override
     public Class<?> buildDeathWrapperClass(Class<?> callback) {
         try {
+            HotSpotInstanceKlassSupport.PreparedSubclassInfo prep =
+                    HotSpotInstanceKlassSupport.INSTANCE.prepareForSubclassing(callback);
+            if (Modifier.isFinal(callback.getModifiers()) && (prep == null || !prep.subclassable())) {
+                return null;
+            }
+
             ClassNode node = new ClassNode();
             String superName = Type.getInternalName(callback);
             String wrapperName = buildWrapperInternalName(callback, DEATH_WRAPPER_SUFFIX);
@@ -285,21 +308,22 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
             node.visit(Opcodes.V17, Opcodes.ACC_PUBLIC|Opcodes.ACC_FINAL, wrapperName, null, superName, null);
             node.visitSource(".dynamic", null);
 
-            boolean hasCtor = emitConstructors(node, callback, superName);
-            if (!hasCtor) {
-                return null;
-            }
+            emitConstructors(node, callback, superName);
 
-            emitDeathStateMethods(node, callback);
+            emitDeathStateMethods(node, callback, prep);
             if(Player.class.isAssignableFrom(callback)){
-                emitPlayerRespawnNoopMethods(node, callback);
+                emitPlayerRespawnNoopMethods(node, callback, prep);
             }
 //            if(callback.getName().startsWith("com.jerotes.jerotesvillage.entity.Boss.Biome.VariantZsieinEntity")){
 //                forceDeathTimeIncreasing(node, superName);
 //            }
             node.visitEnd();
 
-            return ClassLoaderUtil.INSTANCE.deffineneHiddenClazz(node,callback);
+            Class<?> defined = ClassLoaderUtil.INSTANCE.deffineneHiddenClazz(node, callback);
+            if (defined != null && !HotSpotInstanceKlassSupport.INSTANCE.verifyCompatibleLayout(callback, defined)) {
+                return null;
+            }
+            return defined;
         } catch (Throwable t) {
             LogUtil.errorf("failed to build death wrapper class %s", t.getMessage());
             LogUtil.printStackTrace(t);
@@ -365,8 +389,22 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         return added;
     }
 
-    private void emitHookedMethods(ClassNode node, Class<?> callback, String superName) {
+    private boolean canOverrideMethod(HotSpotInstanceKlassSupport.PreparedSubclassInfo prep,
+                                      Class<?> owner,
+                                      String sig,
+                                      int mod) {
+        if (prep != null) {
+            return prep.canOverrideMethod(owner, sig, mod);
+        }
+        return !Modifier.isFinal(mod);
+    }
+
+    private void emitHookedMethods(ClassNode node,
+                                   Class<?> callback,
+                                   String superName,
+                                   HotSpotInstanceKlassSupport.PreparedSubclassInfo prep) {
         Set<String> visited = new HashSet<>();
+        List<String> skippedNonVirtual = new ArrayList<>();
         for (Class<?> cursor = callback; cursor != null && cursor != Object.class; cursor = cursor.getSuperclass()) {
             for (Method method : ClassReflectionUtil.getDeclaredMethods(cursor)) {
                 int mod = method.getModifiers();
@@ -387,7 +425,10 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
 
                 String desc = Type.getMethodDescriptor(method);
                 String sig = method.getName() + desc;
-                if(Modifier.isFinal(mod)){
+                if (!canOverrideMethod(prep, cursor, sig, mod)) {
+                    if (prep != null && prep.isNonVirtual(cursor, sig)) {
+                        skippedNonVirtual.add(cursor.getName() + "#" + sig);
+                    }
                     visited.add(sig);
                     continue;
                 }
@@ -435,9 +476,16 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
                 mv.visitEnd();
             }
         }
+        if (!skippedNonVirtual.isEmpty()) {
+            LogUtil.logf("LivingEntityHealthLifecycleWrapperUtil skipped non-virtual (vt<0) health hook methods for %s: %s",
+                    callback.getName(), skippedNonVirtual);
+        }
     }
-    private void emitDeathStateMethods(ClassNode node, Class<?> callback) {
+    private void emitDeathStateMethods(ClassNode node,
+                                       Class<?> callback,
+                                       HotSpotInstanceKlassSupport.PreparedSubclassInfo prep) {
         Set<String> visited = new HashSet<>();
+        List<String> skippedNonVirtual = new ArrayList<>();
         for (Class<?> cursor = callback; cursor != null && cursor != Object.class; cursor = cursor.getSuperclass()) {
             for (Method method : ClassReflectionUtil.getDeclaredMethods(cursor)) {
                 int mod = method.getModifiers();
@@ -453,7 +501,17 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
 
                 String desc = Type.getMethodDescriptor(method);
                 String sig = method.getName() + desc;
-                if(Modifier.isFinal(mod)){
+                if (!canOverrideMethod(prep, cursor, sig, mod)) {
+                    if (prep != null && prep.isNonVirtual(cursor, sig)) {
+                        Type retCheck = Type.getType(method.getReturnType());
+                        String nCheck = method.getName();
+                        if (isFloatDoubleOrBoolean(retCheck) && (nameLooksLikeHealth(nCheck)
+                                || nameLooksLikeMaxHealth(nCheck)
+                                || nameLooksLikeIsDeadOrDying(nCheck)
+                                || nameLooksLikeIsAlive(nCheck))) {
+                            skippedNonVirtual.add(cursor.getName() + "#" + sig);
+                        }
+                    }
                     visited.add(sig);
                     continue;
                 }
@@ -512,37 +570,52 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
                 mv.visitEnd();
             }
         }
+        if (!skippedNonVirtual.isEmpty()) {
+            LogUtil.logf("LivingEntityHealthLifecycleWrapperUtil skipped non-virtual (vt<0) death state methods for %s: %s",
+                    callback.getName(), skippedNonVirtual);
+        }
     }
 
-    private void emitPlayerRespawnNoopMethods(ClassNode node, Class<?> callback) {
+    private void emitPlayerRespawnNoopMethods(ClassNode node,
+                                              Class<?> callback,
+                                              HotSpotInstanceKlassSupport.PreparedSubclassInfo prep) {
         Set<String> emitted = new HashSet<>();
-        emitPlayerNoopMethodPair(node, callback, emitted, RESPAWN_NAME, RESPAWN_OBF_NAME);
-        emitPlayerNoopMethodPair(node, callback, emitted, TICK_NAME, TICK_OBF_NAME);
-        emitPlayerNoopMethodPair(node, callback, emitted, DO_TICK_NAME, DO_TICK_OBF_NAME);
-        emitPlayerNoopMethodPair(node, callback, emitted, AI_STEP_NAME, AI_STEP_OBF_NAME);
-        emitPlayerNoopMethodPair(node, callback, emitted, SERVER_AI_STEP_NAME, SERVER_AI_STEP_OBF_NAME);
-        emitPlayerNoopMethodPair(node, callback, emitted, RIDE_TICK_NAME, RIDE_TICK_OBF_NAME);
-        emitPlayerNoopMethodPair(node, callback, emitted, BASE_TICK_NAME, BASE_TICK_OBF_NAME);
-        emitPlayerInventoryMethodPair(node, callback, emitted, GET_INVENTORY_NAME, GET_INVENTORY_OBF_NAME);
+        emitPlayerNoopMethodPair(node, callback, prep, emitted, RESPAWN_NAME, RESPAWN_OBF_NAME);
+        emitPlayerNoopMethodPair(node, callback, prep, emitted, TICK_NAME, TICK_OBF_NAME);
+        emitPlayerNoopMethodPair(node, callback, prep, emitted, DO_TICK_NAME, DO_TICK_OBF_NAME);
+        emitPlayerNoopMethodPair(node, callback, prep, emitted, AI_STEP_NAME, AI_STEP_OBF_NAME);
+        emitPlayerNoopMethodPair(node, callback, prep, emitted, SERVER_AI_STEP_NAME, SERVER_AI_STEP_OBF_NAME);
+        emitPlayerNoopMethodPair(node, callback, prep, emitted, RIDE_TICK_NAME, RIDE_TICK_OBF_NAME);
+        emitPlayerNoopMethodPair(node, callback, prep, emitted, BASE_TICK_NAME, BASE_TICK_OBF_NAME);
+        emitPlayerInventoryMethodPair(node, callback, prep, emitted, GET_INVENTORY_NAME, GET_INVENTORY_OBF_NAME);
     }
 
-    private void emitPlayerNoopMethodPair(ClassNode node, Class<?> callback, Set<String> emitted, String readableName, String obfName) {
+    private void emitPlayerNoopMethodPair(ClassNode node,
+                                          Class<?> callback,
+                                          HotSpotInstanceKlassSupport.PreparedSubclassInfo prep,
+                                          Set<String> emitted,
+                                          String readableName,
+                                          String obfName) {
         boolean overridden = false;
-        overridden |= emitNoopOverrideIfFound(node, callback, emitted, readableName);
+        overridden |= emitNoopOverrideIfFound(node, callback, prep, emitted, readableName);
         if (!Objects.equals(obfName, readableName)) {
-            overridden |= emitNoopOverrideIfFound(node, callback, emitted, obfName);
+            overridden |= emitNoopOverrideIfFound(node, callback, prep, emitted, obfName);
         }
         if (overridden) {
             return;
         }
 
-        addNoopMethodIfSafe(node, callback, emitted, readableName);
+        addNoopMethodIfSafe(node, callback, prep, emitted, readableName);
         if (!Objects.equals(obfName, readableName)) {
-            addNoopMethodIfSafe(node, callback, emitted, obfName);
+            addNoopMethodIfSafe(node, callback, prep, emitted, obfName);
         }
     }
 
-    private boolean emitNoopOverrideIfFound(ClassNode node, Class<?> callback, Set<String> emitted, String targetName) {
+    private boolean emitNoopOverrideIfFound(ClassNode node,
+                                            Class<?> callback,
+                                            HotSpotInstanceKlassSupport.PreparedSubclassInfo prep,
+                                            Set<String> emitted,
+                                            String targetName) {
         for (Class<?> cursor = callback; cursor != null && cursor != Object.class; cursor = cursor.getSuperclass()) {
             for (Method method : ClassReflectionUtil.getDeclaredMethods(cursor)) {
                 int mod = method.getModifiers();
@@ -563,7 +636,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
                     continue;
                 }
                 String sig = method.getName() + desc;
-                if(Modifier.isFinal(mod)){
+                if (!canOverrideMethod(prep, cursor, sig, mod)) {
                     emitted.add(sig);
                     continue;
                 }
@@ -578,19 +651,27 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         return false;
     }
 
-    private void addNoopMethodIfSafe(ClassNode node, Class<?> callback, Set<String> emitted, String methodName) {
+    private void addNoopMethodIfSafe(ClassNode node,
+                                     Class<?> callback,
+                                     HotSpotInstanceKlassSupport.PreparedSubclassInfo prep,
+                                     Set<String> emitted,
+                                     String methodName) {
         String sig = methodName + RESPAWN_DESC;
         if (!emitted.add(sig)) {
             return;
         }
-        if (!canDeclarePlayerNoopMethod(callback, methodName, RESPAWN_DESC)) {
+        if (!canDeclarePlayerNoopMethod(callback, prep, methodName, RESPAWN_DESC)) {
             emitted.remove(sig);
             return;
         }
         emitNoopVoidMethod(node, Opcodes.ACC_PUBLIC, methodName, RESPAWN_DESC);
     }
 
-    private boolean canDeclarePlayerNoopMethod(Class<?> callback, String methodName, String desc) {
+    private boolean canDeclarePlayerNoopMethod(Class<?> callback,
+                                               HotSpotInstanceKlassSupport.PreparedSubclassInfo prep,
+                                               String methodName,
+                                               String desc) {
+        String sig = methodName + desc;
         for (Class<?> cursor = callback; cursor != null && cursor != Object.class; cursor = cursor.getSuperclass()) {
             for (Method method : ClassReflectionUtil.getDeclaredMethods(cursor)) {
                 if (!methodName.equals(method.getName())) {
@@ -603,7 +684,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
                 if (Modifier.isPrivate(mod)) {
                     continue;
                 }
-                if (Modifier.isStatic(mod) || Modifier.isFinal(mod)) {
+                if (Modifier.isStatic(mod) || !canOverrideMethod(prep, cursor, sig, mod)) {
                     return false;
                 }
                 return true;
@@ -612,23 +693,32 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         return true;
     }
 
-    private void emitPlayerInventoryMethodPair(ClassNode node, Class<?> callback, Set<String> emitted, String readableName, String obfName) {
+    private void emitPlayerInventoryMethodPair(ClassNode node,
+                                               Class<?> callback,
+                                               HotSpotInstanceKlassSupport.PreparedSubclassInfo prep,
+                                               Set<String> emitted,
+                                               String readableName,
+                                               String obfName) {
         boolean overridden = false;
-        overridden |= emitInventoryOverrideIfFound(node, callback, emitted, readableName);
+        overridden |= emitInventoryOverrideIfFound(node, callback, prep, emitted, readableName);
         if (!Objects.equals(obfName, readableName)) {
-            overridden |= emitInventoryOverrideIfFound(node, callback, emitted, obfName);
+            overridden |= emitInventoryOverrideIfFound(node, callback, prep, emitted, obfName);
         }
         if (overridden) {
             return;
         }
 
-        addInventoryMethodIfSafe(node, callback, emitted, readableName);
+        addInventoryMethodIfSafe(node, callback, prep, emitted, readableName);
         if (!Objects.equals(obfName, readableName)) {
-            addInventoryMethodIfSafe(node, callback, emitted, obfName);
+            addInventoryMethodIfSafe(node, callback, prep, emitted, obfName);
         }
     }
 
-    private boolean emitInventoryOverrideIfFound(ClassNode node, Class<?> callback, Set<String> emitted, String targetName) {
+    private boolean emitInventoryOverrideIfFound(ClassNode node,
+                                                 Class<?> callback,
+                                                 HotSpotInstanceKlassSupport.PreparedSubclassInfo prep,
+                                                 Set<String> emitted,
+                                                 String targetName) {
         for (Class<?> cursor = callback; cursor != null && cursor != Object.class; cursor = cursor.getSuperclass()) {
             for (Method method : ClassReflectionUtil.getDeclaredMethods(cursor)) {
                 int mod = method.getModifiers();
@@ -649,7 +739,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
                     continue;
                 }
                 String sig = method.getName() + desc;
-                if(Modifier.isFinal(mod)){
+                if (!canOverrideMethod(prep, cursor, sig, mod)) {
                     emitted.add(sig);
                     continue;
                 }
@@ -664,12 +754,16 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         return false;
     }
 
-    private void addInventoryMethodIfSafe(ClassNode node, Class<?> callback, Set<String> emitted, String methodName) {
+    private void addInventoryMethodIfSafe(ClassNode node,
+                                          Class<?> callback,
+                                          HotSpotInstanceKlassSupport.PreparedSubclassInfo prep,
+                                          Set<String> emitted,
+                                          String methodName) {
         String sig = methodName + PLAYER_INVENTORY_DESC;
         if (!emitted.add(sig)) {
             return;
         }
-        if (!canDeclarePlayerNoopMethod(callback, methodName, PLAYER_INVENTORY_DESC)) {
+        if (!canDeclarePlayerNoopMethod(callback, prep, methodName, PLAYER_INVENTORY_DESC)) {
             emitted.remove(sig);
             return;
         }
