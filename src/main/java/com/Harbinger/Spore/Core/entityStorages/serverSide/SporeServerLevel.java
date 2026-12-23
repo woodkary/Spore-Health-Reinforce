@@ -156,7 +156,9 @@ public final class SporeServerLevel extends ServerLevel {
         if (SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(p_8648_)) {
             return;
         }
-        super.tickNonPassenger(p_8648_);
+        try {
+            super.tickNonPassenger(p_8648_);
+        }catch (Throwable ignored) {}
     }
     @Override
     public boolean addFreshEntity(Entity p_8837_) {

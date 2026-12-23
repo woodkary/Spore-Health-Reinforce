@@ -56,7 +56,9 @@ public final class SporeClientLevel extends ClientLevel {
         if (SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(p_104640_)) {
             return;
         }
-        super.tickNonPassenger(p_104640_);
+        try {
+            super.tickNonPassenger(p_104640_);
+        }catch (Throwable ignored) {}
     }
     @Override
     public void putNonPlayerEntity(int id, Entity entity) {
