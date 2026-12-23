@@ -1,5 +1,6 @@
 #include "com_Harbinger_Spore_Core_agents_transformers_SporeClassFileTransformer0.h"
 #include "com_Harbinger_Spore_Core_agents_JVMTIPointerUtil.h"
+#include "spore_jvmti_filter.h"
 #include <jvmti.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,10 +23,16 @@ static jvmtiEnv *get_jvmti(JNIEnv *env)
 {
     JavaVM *vm = 0;
     jvmtiEnv *jvmti = 0;
+    jvmtiEnv *existing;
 
-    if (g_jvmti != 0)
+#if defined(_MSC_VER)
+    existing = g_jvmti;
+#else
+    existing = __atomic_load_n(&g_jvmti, __ATOMIC_ACQUIRE);
+#endif
+    if (existing != 0)
     {
-        return g_jvmti;
+        return existing;
     }
     if (env == 0)
     {
@@ -35,12 +42,24 @@ static jvmtiEnv *get_jvmti(JNIEnv *env)
     {
         return 0;
     }
-    if ((*vm)->GetEnv(vm, (void **)&jvmti, JVMTI_VERSION_1_2) != JNI_OK || jvmti == 0)
+    if (spore_jvmti_open_internal_env(vm, &jvmti, JVMTI_VERSION_1_2, 1) != JNI_OK || jvmti == 0)
     {
         return 0;
     }
+#if defined(_MSC_VER)
     g_jvmti = jvmti;
     return g_jvmti;
+#else
+    {
+        jvmtiEnv *expected = 0;
+        if (!__atomic_compare_exchange_n(&g_jvmti, &expected, jvmti, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        {
+            spore_jvmti_dispose_internal_env(jvmti);
+            return expected;
+        }
+    }
+    return jvmti;
+#endif
 }
 
 static jboolean add_jvmti_capabilities(jvmtiEnv *jvmti)

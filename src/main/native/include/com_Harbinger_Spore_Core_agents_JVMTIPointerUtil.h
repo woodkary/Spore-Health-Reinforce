@@ -135,6 +135,22 @@ JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_ret
 JNIEXPORT jstring JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_getJvmtiErrorName0
   (JNIEnv *, jclass, jint);
 
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    installJvmtiFilter0
+ * Signature: ([Ljava/lang/String;I)Z
+ */
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_installJvmtiFilter0
+  (JNIEnv *, jclass, jobjectArray, jint);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    isJvmtiFilterInstalled0
+ * Signature: ()Z
+ */
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_isJvmtiFilterInstalled0
+  (JNIEnv *, jclass);
+
 #ifdef __cplusplus
 }
 #endif

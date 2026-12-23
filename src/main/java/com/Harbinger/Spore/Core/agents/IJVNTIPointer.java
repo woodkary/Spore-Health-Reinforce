@@ -31,6 +31,11 @@ public interface IJVNTIPointer {
     /** Native post-submission repair of HotSpot's hidden self constant-pool entry. */
     default boolean canRepairHiddenClassSelfReferences() { return false; }
 
+    /** Installs the native JVMTI per-class bytecode filter for the supplied internal package prefixes. */
+    default boolean installJvmtiFilter(String[] protectedPrefixes) { return false; }
+
+    default boolean isJvmtiFilterInstalled() { return false; }
+
     /** Called only inside the shared coordinator's verified, single-class window. */
     default IJVNTIPointer retransformHiddenClass(Class<?> target, long klass, long[] layout) {
         throw new UnsupportedOperationException("Native hidden self-reference repair is unavailable");

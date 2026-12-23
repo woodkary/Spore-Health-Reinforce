@@ -6,6 +6,7 @@ import com.Harbinger.Spore.Core.agents.transformers.InstrumentationImplTransform
 import com.Harbinger.Spore.Core.agents.transformers.SporeNoExitTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeNoProcessStartTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeTransformingClassLoaderFilterTransformer;
+import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.SporeClassFilter;
 import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookResolver;
 import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookSpec;
@@ -32,6 +33,14 @@ public final class SporeEarlyTransformation {
     }
 
     private static void installInstrumentation() {
+        try {
+            IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
+            if (jvmti == null || !jvmti.installJvmtiFilter(InstrumentationImplTransformUtil.protectedPackagePrefixes())) {
+                LogUtil.error("Native JVMTI filter was not installed; continuing with InstrumentationImpl filter.");
+            }
+        } catch (Throwable failure) {
+            LogUtil.errorf("Native JVMTI filter installation failed: %s", failure.getMessage());
+        }
         InstrumentationImplTransformUtil.INSTANCE.ensureInstrumentationImpl();
     }
 

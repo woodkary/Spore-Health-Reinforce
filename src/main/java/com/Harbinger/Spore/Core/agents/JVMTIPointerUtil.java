@@ -127,6 +127,60 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
     }
 
     @Override
+    public boolean installJvmtiFilter(String[] protectedPrefixes) {
+        if (!nativeBackend) {
+            return false;
+        }
+        if (protectedPrefixes == null || protectedPrefixes.length == 0) {
+            LogUtil.error("Native JVMTI filter requires at least one protected package prefix.");
+            return false;
+        }
+        String[] normalized = new String[protectedPrefixes.length];
+        for (int i = 0; i < protectedPrefixes.length; i++) {
+            String prefix = protectedPrefixes[i];
+            if (prefix == null || prefix.isEmpty()) {
+                LogUtil.errorf("Native JVMTI filter prefix[%d] must be non-empty; skipping installation.", i);
+                return false;
+            }
+            normalized[i] = prefix.replace('.', '/');
+        }
+        try {
+            // Ensure Spore's own native jvmtiEnv is initialized and registered in the shared whitelist first.
+            if (!isNativeJvmtiAvailable0()) {
+                LogUtil.error("Native JVMTI environment is unavailable; skipping native JVMTI filter.");
+                return false;
+            }
+            boolean installed = installJvmtiFilter0(normalized, 0);
+            if (!installed) {
+                LogUtil.error("Native JVMTI filter probe or installation failed; falling back to InstrumentationImpl filter.");
+            }
+            return installed;
+        } catch (UnsatisfiedLinkError missing) {
+            LogUtil.errorf("Native JVMTI filter is unavailable in installed bridge: %s", missing.getMessage());
+            return false;
+        } catch (Throwable failure) {
+            LogUtil.errorf("Native JVMTI filter installation failed: %s", failure.getMessage());
+            LogUtil.printStackTrace(failure);
+            return false;
+        }
+    }
+
+    @Override
+    public boolean isJvmtiFilterInstalled() {
+        if (!nativeBackend) {
+            return false;
+        }
+        try {
+            return isJvmtiFilterInstalled0();
+        } catch (UnsatisfiedLinkError missing) {
+            return false;
+        } catch (Throwable failure) {
+            LogUtil.errorf("Failed to query native JVMTI filter status: %s", failure.getMessage());
+            return false;
+        }
+    }
+
+    @Override
     public IJVNTIPointer retransformHiddenClass(Class<?> target, long klass, long[] layout) {
         if (target == null || layout == null || layout.length != 14) {
             throw new IllegalArgumentException("A verified single hidden-class repair plan is required");
@@ -635,6 +689,10 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
     private static native int retransformClasses0(Class<?>[] classes);
 
     private static native String getJvmtiErrorName0(int error);
+
+    private static native boolean installJvmtiFilter0(String[] protectedPrefixes, int mode);
+
+    private static native boolean isJvmtiFilterInstalled0();
 
     private JvmtiCapabilities getCapabilities() {
         Function getCapabilities = getFunction(JvmtiMethod.GET_CAPABILITIES);

@@ -1,5 +1,7 @@
 package com.Harbinger.Spore.Core;
 
+import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
+import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.agents.transformers.InstrumentationImplTransformUtil;
 import com.Harbinger.Spore.Core.agents.transformers.SporeUnsafePutTransformer;
 import com.Harbinger.Spore.Core.asmHooks.HiddenDefineHook;
@@ -60,6 +62,21 @@ public final class SporeMixinPlugin implements IMixinConfigPlugin {
             Class.forName("java.lang.Throwable$WrappedPrintStream");
         }catch (ClassNotFoundException ignored){}
         ClassLoader classLoader = SporeMixinPlugin.class.getClassLoader();
+        if (classLoader != null) {
+            try {
+                BytecodeUtil.deffineneClazz(classLoader, "com.Harbinger.Spore.Core.agents.transformers.InstrumentationImplTransformUtil");
+            } catch (Throwable e) {
+                LogUtil.errorf("failed to load agents transformer class");
+            }
+        }
+        try {
+            IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
+            if (jvmti == null || !jvmti.installJvmtiFilter(InstrumentationImplTransformUtil.protectedPackagePrefixes())) {
+                LogUtil.error("Native JVMTI filter was not installed during SporeMixinPlugin.init; continuing with fallback.");
+            }
+        } catch (Throwable e) {
+            LogUtil.errorf("failed to install native JVMTI filter, %s", e.getMessage());
+        }
         if(classLoader!=null) {
             try {
                 BytecodeUtil.deffineneClazz(classLoader,"com.Harbinger.Spore.Core.asmHooks.HiddenDefineHook");
@@ -69,13 +86,6 @@ public final class SporeMixinPlugin implements IMixinConfigPlugin {
         }
         HiddenDefineHook.inspectHiddenDefine();
 
-        if(classLoader != null){
-            try {
-                BytecodeUtil.deffineneClazz(classLoader, "com.Harbinger.Spore.Core.agents.transformers.InstrumentationImplTransformUtil");
-            } catch (Throwable e) {
-                LogUtil.errorf("failed to load agents transformer class");
-            }
-        }
         InstrumentationImplTransformUtil.INSTANCE.inspectInstrumentationImpl();
 
         // Define the hook API/implementation before installing the class-load

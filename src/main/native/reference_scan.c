@@ -1,5 +1,6 @@
 /* Isolated JVMTI environment per scan. No JNI handles live in the native graph. */
 #include "com_Harbinger_Spore_Core_agents_JVMTIPointerUtil.h"
+#include "spore_jvmti_filter.h"
 #include <jvmti.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -99,12 +100,12 @@ static jvmtiEnv *open_environment(JNIEnv *env) {
     jvmtiEnv *ti = NULL;
     jvmtiCapabilities potential = {0}, request = {0}, active = {0};
     if ((*env)->GetJavaVM(env, &vm) != JNI_OK ||
-        (*vm)->GetEnv(vm, (void **)&ti, JVMTI_VERSION_1_2) != JNI_OK || !ti) return NULL;
+        spore_jvmti_open_internal_env(vm, &ti, JVMTI_VERSION_1_2, 0) != JNI_OK || !ti) return NULL;
     request.can_tag_objects = 1;
     if (!(*ti)->GetPotentialCapabilities(ti, &potential) && potential.can_tag_objects &&
         !(*ti)->AddCapabilities(ti, &request) && !(*ti)->GetCapabilities(ti, &active) &&
         active.can_tag_objects) return ti;
-    (*ti)->DisposeEnvironment(ti);
+    spore_jvmti_dispose_internal_env(ti);
     return NULL;
 }
 
@@ -112,13 +113,13 @@ JNIEXPORT jboolean JNICALL JNI_METHOD(canScanHeapReferences0)(JNIEnv *env, jclas
     (void)type;
     jvmtiEnv *ti = open_environment(env);
     if (!ti) return JNI_FALSE;
-    (*ti)->DisposeEnvironment(ti);
+    spore_jvmti_dispose_internal_env(ti);
     return JNI_TRUE;
 }
 
 static void release_scan(Scan *s) {
     if (!s) return;
-    if (s->ti) (*s->ti)->DisposeEnvironment(s->ti);
+    if (s->ti) spore_jvmti_dispose_internal_env(s->ti);
     for (unsigned i = 0; i < TOTAL_PAGES && s->nodes[i]; i++) free(s->nodes[i]);
     if (s->sources) {
         for (unsigned i = 0; i < TOTAL_PAGES; i++) free(s->sources->pages[i]);

@@ -83,6 +83,10 @@ public final class InstrumentationImplTransformUtil implements IInstrumentationI
         instImplClass = impl;
     }
 
+    public static String[] protectedPackagePrefixes() {
+        return PACKAGE_PREFIXES.clone();
+    }
+
     @Override
     public boolean isInstrumentationImplInstalled() {
         return jvmtiRetransformed;
