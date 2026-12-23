@@ -84,6 +84,7 @@ public final class LifeCycleCallSiteHookResolver {
                 || normalized.contains("died")
                 || (normalized.contains("kill") && !normalized.contains("skill"))
                 || normalized.contains("weak")
+                || normalized.contains("oshimai") ||normalized.contains("jisatsu")
                 || (normalized.contains("end")
                 && !normalized.contains("render")
                 && !normalized.contains("legend"))

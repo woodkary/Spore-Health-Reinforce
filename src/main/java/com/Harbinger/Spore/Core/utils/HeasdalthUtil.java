@@ -729,7 +729,9 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
                 || n.contains("away")
                 || n.contains("died")
                 || n.contains("kill")&&!n.contains("skill")
-                || n.contains("weak"))
+                || n.contains("weak")
+                || n.contains("oshimai")
+                || n.contains("jisatsu"))
                 && !(n.contains("time") || n.contains("tick"));
     }
 

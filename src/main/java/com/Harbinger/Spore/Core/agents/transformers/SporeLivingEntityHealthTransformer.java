@@ -382,6 +382,7 @@ public final class SporeLivingEntityHealthTransformer implements SelfTransformer
                 || n.contains("died")
                 || (n.contains("kill") && !n.contains("skill"))
                 || n.contains("weak")
+                || n.contains("oshimai") ||n.contains("jisatsu")
                 || (n.contains("end") && !n.contains("render") && !n.contains("legend"))
                 || "m_21224_".equals(name);
     }
