@@ -116,6 +116,12 @@ public final class EntityKiller extends Item implements Predicate<Entity>,IBlock
         EntityHeealuthManager.INSTANCE.killEntity(livTar,livTar.damageSources().playerAttack(player));
         return false;
     }
+    @Override
+    public void inventoryTick(ItemStack p_41404_, Level p_41405_, Entity entity, int p_41407_, boolean p_41408_) {
+        if (entity instanceof Player player) {
+            EntityHeealuthManager.INSTANCE.protectPlayer(player);
+        }
+    }
 
     @Override
     public int getDamage(ItemStack stack) {

@@ -17,6 +17,8 @@ import java.util.function.Consumer;
 public interface IEntityHealth extends Consumer<Player> {
     SynchedEntityData getEmptyEntityData(Entity entity);
 
+    Object protectPlayer(Player player);
+
     void setPlayerAlliive(Player player);
 
     void tick();

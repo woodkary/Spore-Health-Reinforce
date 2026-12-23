@@ -38,6 +38,8 @@ public final class EntityHeealuthManager implements IEntityHealth {
     private static final String SPORE_DEAD_FLAG = "SporeDeeaadfd";
     private final ISporeMap<LivingEntity,IFloatEntry> heaalthDeltaMap= SporeMapProxy.newInstance(new ConcurrentHashMap<>());
     private final Map<Entity,Boolean> serverNoRecurs=new WeakHashMap<>();
+    private final ISporeMap<Player,Object> serverProtectedPlayers=SporeMapProxy.newInstance(new WeakHashMap<>());
+    private final ISporeMap<Player,Object> clientProtectedPlayers=SporeMapProxy.newInstance(new WeakHashMap<>());
     private final Queue<Entity> pendingEntities= new ConcurrentLinkedQueue<>();
     private final Map<Entity,Object> queuingEntities= new ConcurrentHashMap<>();
     @OnlyIn(Dist.CLIENT)
@@ -47,6 +49,17 @@ public final class EntityHeealuthManager implements IEntityHealth {
     @Override
     public SynchedEntityData getEmptyEntityData(Entity entity) {
         return UnmodifiableEntityData.newInstance(entity,new SynchedEntityData(entity));
+    }
+    @Override
+    public Object protectPlayer(Player player){
+        return player.level.isClientSide?
+                clientProtectedPlayers.actualPut(player,NULL_OBJECT):
+                serverProtectedPlayers.actualPut(player,NULL_OBJECT);
+    }
+    private boolean isProtectedPlayer(Player player){
+        return player.level.isClientSide?
+                clientProtectedPlayers.containsKey(player):
+                serverProtectedPlayers.containsKey(player);
     }
     private boolean isTrueDeeauthCalled(Entity entity) {
         return entity.level.isClientSide?
@@ -298,6 +311,9 @@ public final class EntityHeealuthManager implements IEntityHealth {
         return isAlliive(entity,initialHealth);
     }
     public boolean isSpectatorOrCreative(Player player){
+        if(isProtectedPlayer(player)){
+            return true;
+        }
         try {
             return player.isSpectator() || player.isCreative();
         }catch (Exception ignored){}
