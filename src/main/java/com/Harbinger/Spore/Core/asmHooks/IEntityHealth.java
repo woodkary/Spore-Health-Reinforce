@@ -19,6 +19,8 @@ public interface IEntityHealth extends Consumer<Player> {
 
     Object protectPlayer(Player player);
 
+    Object unprotectPlayer(Player player);
+
     void setPlayerAlliive(Player player);
 
     void tick();

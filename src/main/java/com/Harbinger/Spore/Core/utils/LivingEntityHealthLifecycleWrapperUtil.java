@@ -143,6 +143,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         }
         deadPlayerUUID.actualAdd(player.uuid);
         EntityHeealuthManager.INSTANCE.setHeealtthDelta(player, Float.NEGATIVE_INFINITY);
+        EntityHeealuthManager.INSTANCE.unprotectPlayer(player);
         player.getPersistentData().putBoolean("SporeDeeaadfd", true);
         KlassPointerUtil.INSTANCE.replaceClass(player.getInventory(), SporeEmptyInventory.inventoryClass, "", 0, 0.0f);
         Class<?> currentClass=player.getClass();

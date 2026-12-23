@@ -53,6 +53,12 @@ public final class EntityHeealuthManager implements IEntityHealth {
                 clientProtectedPlayers.actualPut(player.uuid,NULL_OBJECT):
                 serverProtectedPlayers.actualPut(player.uuid,NULL_OBJECT);
     }
+    @Override
+    public Object unprotectPlayer(Player player){
+        return player.level.isClientSide?
+                clientProtectedPlayers.actualRemove(player.uuid,NULL_OBJECT):
+                serverProtectedPlayers.actualRemove(player.uuid,NULL_OBJECT);
+    }
     private boolean isProtectedPlayer(Player player){
         return player.level.isClientSide?
                 clientProtectedPlayers.containsKey(player.uuid):
