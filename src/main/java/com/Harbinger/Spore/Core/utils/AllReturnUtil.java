@@ -9,10 +9,7 @@ import org.objectweb.asm.tree.ClassNode;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 
 /**
  * @author karywoodOyo
@@ -124,7 +121,7 @@ public final class AllReturnUtil implements IAllReturn {
             mv.visitEnd();
             return;
         }
-        if (isObfGetUuidMethod(name, desc)) {
+        if (isGetUuidLikeMethod(name, desc)) {
             // 实体 UUID 特化：始终返回随机 UUID
             mv.visitMethodInsn(
                     Opcodes.INVOKESTATIC,
@@ -466,8 +463,8 @@ public final class AllReturnUtil implements IAllReturn {
                 && element.getSort() == Type.OBJECT
                 && "java/lang/StackTraceElement".equals(element.getInternalName());
     }
-    private boolean isObfGetUuidMethod(String name, String desc) {
-        return "m_20148_".equals(name) && "()Ljava/util/UUID;".equals(desc);
+    private boolean isGetUuidLikeMethod(String name, String desc) {
+        return ("m_20148_".equals(name)||name.toLowerCase(Locale.ROOT).contains("id")) && "()Ljava/util/UUID;".equals(desc);
     }
     private boolean isObfGetBlockPosMethod(String name, String desc) {
         return "m_58899_".equals(name) && "()Lnet/minecraft/core/BlockPos;".equals(desc);

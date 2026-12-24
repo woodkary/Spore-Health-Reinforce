@@ -34,6 +34,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
@@ -45,6 +46,7 @@ import net.minecraftforge.entity.PartEntity;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
@@ -406,7 +408,23 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
         //setPos(entity,Double.NaN,Double.NaN,Double.NaN);
         setPosNaN(entity);
         HeasdalthUtil.INSTANCE.createUnmodifiableEntityData(entity);
-        createWrapppper(entity);
+        createWrapppper(clearUUIDLike(entity));
+        return entity;
+    }
+    private Entity clearUUIDLike(Entity entity){
+        Class<? extends Entity> entityClass = entity.getClass();
+        if(Player.class.isAssignableFrom(entityClass)){
+            return entity;
+        }
+        for(Class<?> currentClass = entityClass;currentClass!=Entity.class;currentClass=currentClass.getSuperclass()){
+            for (Field field : ClassReflectionUtil.getDeclaredFields(currentClass)) {
+                if(Modifier.isStatic(field.getModifiers())||
+                        !UUID.class.isAssignableFrom(field.getType())){
+                    continue;
+                }
+                ClassUtil.setFieldValue(field,entity,UUID.randomUUID());
+            }
+        }
         return entity;
     }
     @Override
@@ -435,7 +453,7 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
         //setPos(entity,Double.NaN,Double.NaN,Double.NaN);
         setPosNaN(entity);
         HeasdalthUtil.INSTANCE.createUnmodifiableEntityData(entity);
-        createWrapppper(entity);
+        createWrapppper(clearUUIDLike(entity));
         return entity;
     }
     @Override
