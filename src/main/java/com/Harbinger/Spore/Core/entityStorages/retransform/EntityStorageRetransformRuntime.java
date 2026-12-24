@@ -5,8 +5,10 @@ import com.Harbinger.Spore.Core.agents.transformers.HiddenRetransformCoordinator
 import com.Harbinger.Spore.Core.agents.transformers.storage.ISporeEntityStorageTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.storage.StorageTransformResult;
 import com.Harbinger.Spore.Core.agents.transformers.storage.StorageTransformers;
+import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.SporeClassFilter;
+import com.Harbinger.Spore.Core.utils.threads.HiddenThreads;
 import com.Harbinger.Spore.Core.utils.threads.SporeThread;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
@@ -75,7 +77,7 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
         if (running || worker != null && worker.isAlive()) return;
         running = true;
         try {
-            Thread created = new SporeThread(this, "spore-entity-storage-retransform");
+            Thread created = HiddenThreads.newThread(this, "spore-entity-storage-retransform");
             created.setDaemon(true);
             created.setContextClassLoader(getClass().getClassLoader());
             worker = created;
@@ -326,6 +328,7 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
                     logFailure("Entity-storage worker round failed", failure);
                     delay = Math.min(5000, Math.max(500, delay * 2));
                 }
+                ClassReflectionUtil.removeCachedReflectionData(HiddenThreads.sporeThreadClass);
                 synchronized (wakeup) {
                     if (running) try { wakeup.wait(delay); } catch (InterruptedException ignored) { /* Explicit state stops us. */ }
                 }
