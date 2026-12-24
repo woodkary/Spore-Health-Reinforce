@@ -9,7 +9,6 @@ import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.SporeClassFilter;
 import com.Harbinger.Spore.Core.utils.threads.HiddenThreads;
-import com.Harbinger.Spore.Core.utils.threads.SporeThread;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
