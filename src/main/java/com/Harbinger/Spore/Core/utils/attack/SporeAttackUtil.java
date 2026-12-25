@@ -8,6 +8,7 @@ import com.Harbinger.Spore.Core.utils.*;
 import com.Harbinger.Spore.Core.utils.invulCheck.EntityInvulCheckTaskManager;
 import com.Harbinger.Spore.Sentities.ArmorPersentageBypass;
 import com.Harbinger.Spore.Sentities.BaseEntities.Calamity;
+import com.Harbinger.Spore.Sentities.Matriarch.Matriarch;
 import com.Harbinger.Spore.Sentities.BaseEntities.IFakeDataHealthEntity;
 import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Sentities.BaseEntities.UtilityEntity;
@@ -280,9 +281,9 @@ public final class SporeAttackUtil implements IAttack {
             }
         }
         EntityHeealuthManager.INSTANCE.killEntity(target,damageSource);
-        if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(target)<=0.0f&&attacker instanceof Calamity calamity&&!(target instanceof Player)&& SConfig.SERVER.revive_inhibit.get()){
+        if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(target)<=0.0f&&(attacker instanceof Calamity || attacker instanceof Matriarch)&&!(target instanceof Player)&& SConfig.SERVER.revive_inhibit.get()){
             //清除赖着不死的实体
-            AttributeInstance penetration = calamity.getAttribute(SAttributes.LACERATION.get());
+            AttributeInstance penetration = attacker.getAttribute(SAttributes.LACERATION.get());
             if (penetration == null){
                 EntityInvulCheckTaskManager.INSTANCE.add(target);
                 return;

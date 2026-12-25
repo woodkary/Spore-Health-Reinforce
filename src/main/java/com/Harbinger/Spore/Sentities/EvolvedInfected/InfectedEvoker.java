@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Sentities.EvolvedInfected;
 
+import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Sentities;
 import com.Harbinger.Spore.Core.Ssounds;
@@ -42,7 +43,7 @@ import java.util.Objects;
 
 public class InfectedEvoker extends EvolvedInfected implements EvolvingInfected {
     private static final EntityDataAccessor<Boolean> HAS_ARM = SynchedEntityData.defineId(InfectedEvoker.class, EntityDataSerializers.BOOLEAN);
-    public InfectedEvoker(EntityType<? extends Monster> type, Level level) {
+    public InfectedEvoker(EntityType<? extends Infected> type, Level level) {
         super(type, level);
     }
 

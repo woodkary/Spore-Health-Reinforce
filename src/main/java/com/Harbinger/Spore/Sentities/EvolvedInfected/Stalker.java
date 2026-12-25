@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Sentities.EvolvedInfected;
 
+import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Sentities;
@@ -42,7 +43,7 @@ import java.util.List;
 public class Stalker extends EvolvedInfected implements EvolvingInfected {
     public static final EntityDataAccessor<Integer> CAMO = SynchedEntityData.defineId(Stalker.class, EntityDataSerializers.INT);
     private int camo;
-    public Stalker(EntityType<? extends Monster> type, Level level) {
+    public Stalker(EntityType<? extends Infected> type, Level level) {
         super(type, level);
         this.navigation = new WallClimberNavigation(this,level);
         this.moveControl = new InfectedWallMovementControl(this);

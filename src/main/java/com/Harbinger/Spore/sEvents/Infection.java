@@ -145,6 +145,9 @@ public class Infection {
                             if (entity instanceof Pillager pillager && pillager.isPatrolLeader() && result instanceof InfectedPillager infectedPillager){
                                 infectedPillager.setVariant(InfPillagerSkins.CAPTAIN.getId());
                             }
+                            if (event.getSource().getEntity() instanceof LivingEntity livingEntity){
+                                livingEntity.awardKillScore(entity,1,event.getSource());
+                            }
                             serverLevel.addFreshEntity(result);
                             entity.discard();
                             break;
@@ -218,7 +221,7 @@ public class Infection {
         List<Proto> protos = SporeSavedData.getHiveminds(serverLevel);
         if (!protos.isEmpty()) {
             for (Proto proto : protos){
-                if (proto.distanceTo(entity) <= SConfig.SERVER.proto_range.get()){
+                if (proto.distanceTo(entity) <= SConfig.SERVER.proto_range.get() && !proto.getDormant()){
                     proto.setSignal(new Signal(true, BlockPos.containing(entity.position())));
                     break;
                 }}

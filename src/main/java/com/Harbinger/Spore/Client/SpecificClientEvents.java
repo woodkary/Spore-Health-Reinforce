@@ -2,8 +2,10 @@ package com.Harbinger.Spore.Client;
 
 import com.Harbinger.Spore.Client.AnimationTrackers.*;
 import com.Harbinger.Spore.Client.ArmorParts.ComplexHandModelItem;
+import com.Harbinger.Spore.Client.MusicManager.MatriarchMusicHandler;
 import com.Harbinger.Spore.Client.MusicManager.MenuMusicPlayer;
 import com.Harbinger.Spore.Client.MusicManager.SporeMusicPlayer;
+import com.Harbinger.Spore.Core.MatriarchConfig;
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Seffects;
 import com.Harbinger.Spore.Core.Sitems;
@@ -57,6 +59,9 @@ public class SpecificClientEvents {
             }
             if (mc.screen instanceof TitleScreen && SConfig.SERVER.menu_song.get()) {
                 MenuMusicPlayer.tick();
+            }
+            if (MatriarchConfig.SERVER.matriarch_battle_music.get()){
+                MatriarchMusicHandler.tickMusic();
             }
         }
     }
@@ -123,6 +128,12 @@ public class SpecificClientEvents {
     public static final ResourceLocation MADNESS_OVERLAY =new ResourceLocation(Spore.MODID,"textures/gui/icons/madness_overlay.png");
     public static final ResourceLocation MYCELIUM_INFECTION_OVERLAY =new ResourceLocation(Spore.MODID,"textures/gui/icons/mycelium_infection_overlay.png");
     public static final ResourceLocation TAR_OVERLAY =new ResourceLocation(Spore.MODID,"textures/gui/icons/tar_overlay.png");
+
+    public static final ResourceLocation SPECTER =new ResourceLocation(Spore.MODID,"textures/gui/icons/specter.png");
+    private static int specterTicks = 0;
+    public static void setSpecterTicks(){
+        specterTicks = 20;
+    }
     @SubscribeEvent
     public static void onRenderOverlay(RenderGuiEvent.Pre event) {
         Minecraft mc = Minecraft.getInstance();
@@ -139,6 +150,10 @@ public class SpecificClientEvents {
             if (player.isShiftKeyDown()) {
                 renderOverlay(event,screenWidth,screenHeight,ASSASIN_SCOPE,false,0);
             }
+        }
+        if (specterTicks > 0){
+            renderOverlay(event,screenWidth,screenHeight,SPECTER,false,0);
+            specterTicks--;
         }
         MobEffectInstance biled = player.getEffect(Seffects.BILED.get());
         MobEffectInstance corroded = player.getEffect(Seffects.CORROSION.get());

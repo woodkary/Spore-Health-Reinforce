@@ -4,6 +4,7 @@ import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Seffects;
 import com.Harbinger.Spore.Core.Ssounds;
 import com.Harbinger.Spore.Sentities.BaseEntities.EvolvedInfected;
+import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Sentities.Projectile.AcidBall;
 import com.Harbinger.Spore.Sentities.Projectile.BileProjectile;
 import com.Harbinger.Spore.Sentities.Projectile.ThrownTumor;
@@ -39,7 +40,7 @@ public class Spitter extends EvolvedInfected implements RangedAttackMob, Variant
     private static final EntityDataAccessor<Integer> DATA_ID_TYPE_VARIANT =
             SynchedEntityData.defineId(Spitter.class, EntityDataSerializers.INT);
 
-    public Spitter(EntityType<? extends Monster> type, Level level) {
+    public Spitter(EntityType<? extends Infected> type, Level level) {
         super(type, level);
     }
 
@@ -198,7 +199,8 @@ public class Spitter extends EvolvedInfected implements RangedAttackMob, Variant
     public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance difficulty,
                                         MobSpawnType type, @Nullable SpawnGroupData group,
                                         @Nullable CompoundTag tag) {
-        setVariant(Util.getRandom(SpitterVariants.values(), random));
+        SpitterVariants variants = ProtoAround(level()) ? Util.getRandom(SpitterVariants.values(), random) : SpitterVariants.DEFAULT;
+        setVariant(variants);
         return super.finalizeSpawn(level, difficulty, type, group, tag);
     }
 

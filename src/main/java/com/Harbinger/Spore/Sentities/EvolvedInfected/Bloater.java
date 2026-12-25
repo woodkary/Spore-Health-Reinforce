@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Sentities.EvolvedInfected;
 
+import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Seffects;
 import com.Harbinger.Spore.Core.Sparticles;
@@ -40,7 +41,7 @@ import java.util.List;
 public class Bloater extends EvolvedInfected implements WaterInfected {
     public static final EntityDataAccessor<Integer> TUMORS = SynchedEntityData.defineId(Bloater.class, EntityDataSerializers.INT);
     private int explosionTicks = 0;
-    public Bloater(EntityType<? extends Monster> type, Level level) {
+    public Bloater(EntityType<? extends Infected> type, Level level) {
         super(type, level);
         this.setPathfindingMalus(BlockPathTypes.WATER, 0.0F);
         this.moveControl = new WaterXlandMovement(this);

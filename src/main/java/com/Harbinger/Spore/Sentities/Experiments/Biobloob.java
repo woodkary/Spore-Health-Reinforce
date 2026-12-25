@@ -6,6 +6,7 @@ import com.Harbinger.Spore.Core.Ssounds;
 import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
 import com.Harbinger.Spore.Sentities.AI.CustomMeleeAttackGoal;
 import com.Harbinger.Spore.Sentities.BaseEntities.Experiment;
+import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Sentities.Projectile.AcidBall;
 import com.Harbinger.Spore.Sentities.Projectile.BileProjectile;
 import net.minecraft.nbt.CompoundTag;
@@ -34,10 +35,10 @@ public class Biobloob extends Experiment implements RangedAttackMob {
     public static final EntityDataAccessor<Float> SCALE = SynchedEntityData.defineId(Biobloob.class, EntityDataSerializers.FLOAT);
     private final float maxScale = 2.0f;
     private final float minScale = 0.5f;
-    private static double health = SConfig.SERVER.biobloob_hp.get() * SConfig.SERVER.global_health.get();
-    private static double damage = SConfig.SERVER.biobloob_damage.get() * SConfig.SERVER.global_damage.get();
-    private static double armor = SConfig.SERVER.biobloob_armor.get() * SConfig.SERVER.global_armor.get();
-    public Biobloob(EntityType<? extends Monster> type, Level level) {
+    private static final double health = SConfig.SERVER.biobloob_hp.get() * SConfig.SERVER.global_health.get();
+    private static final double damage = SConfig.SERVER.biobloob_damage.get() * SConfig.SERVER.global_damage.get();
+    private static final double armor = SConfig.SERVER.biobloob_armor.get() * SConfig.SERVER.global_armor.get();
+    public Biobloob(EntityType<? extends Infected> type, Level level) {
         super(type, level);
 
     }
@@ -69,7 +70,9 @@ public class Biobloob extends Experiment implements RangedAttackMob {
     @Override
     public void awardKillScore(Entity entity, int i, DamageSource damageSource) {
         super.awardKillScore(entity, i, damageSource);
-        grow();
+        if (getScale() < 2){
+            grow();
+        }
     }
     private void grow() {
         if (getScale() < maxScale) {

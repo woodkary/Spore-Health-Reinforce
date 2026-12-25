@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Sentities.EvolvedInfected;
 
+import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Seffects;
@@ -45,7 +46,7 @@ public class Mephetic extends EvolvedInfected implements RangedAttackMob {
     private int throwAnimationTick;
     private int mouthAnimationTick;
     private int ticksBeforeThrown;
-    public Mephetic(EntityType<? extends Monster> type, Level level) {
+    public Mephetic(EntityType<? extends Infected> type, Level level) {
         super(type, level);
     }
     @Override

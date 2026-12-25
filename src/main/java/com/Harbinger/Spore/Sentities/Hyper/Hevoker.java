@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Sentities.Hyper;
 
+import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Sentities;
@@ -56,7 +57,7 @@ public class Hevoker extends Hyper {
     private int attackAnimationTick;
     private boolean value = true;
 
-    public Hevoker(EntityType<? extends Monster> type, Level level) {
+    public Hevoker(EntityType<? extends Infected> type, Level level) {
         super(type, level);
         this.totem = new HevokerPart(this,"totem",0.5f,0.5f);
         this.arm1 = new HevokerPart(this,"right_arm1",0.5f,0.5f);

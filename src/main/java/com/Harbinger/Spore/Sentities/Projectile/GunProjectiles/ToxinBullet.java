@@ -37,7 +37,7 @@ public class ToxinBullet extends AbstractGunProjectile {
 
     @Override
     public float getMaxBlockRange() {
-        return 32;
+        return 64;
     }
 
     @Override

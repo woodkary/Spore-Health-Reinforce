@@ -56,7 +56,7 @@ import java.util.List;
 public class Howler extends EvolvedInfected implements VariantKeeper, ArmorPersentageBypass {
     private static final EntityDataAccessor<Integer> DATA_ID_TYPE_VARIANT = SynchedEntityData.defineId(Spitter.class, EntityDataSerializers.INT);
     private static final List<String> sculkSummon = List.of("sculkhorde:sculk_mite", "sculkhorde:sculk_mite_aggressor");
-    public Howler(EntityType<? extends Monster> type, Level level) {
+    public Howler(EntityType<? extends Infected> type, Level level) {
         super(type, level);
     }
 
@@ -140,14 +140,14 @@ public class Howler extends EvolvedInfected implements VariantKeeper, ArmorPerse
         for (Entity target : targets) {
             if (target instanceof LivingEntity player && Utilities.TARGET_SELECTOR.Test(player)) {
                 if (getVariant() == HowlerVariants.FORLORN) {
-                    player.addEffect(new MobEffectInstance(Seffects.UNEASY.get(), 3600, 0));
-                    player.addEffect(new MobEffectInstance(Seffects.MADNESS.get(), 3600, 1));
+                    player.addEffect(new MobEffectInstance(Seffects.UNEASY.get(), 3600, 0,false,false));
+                    player.addEffect(new MobEffectInstance(Seffects.MADNESS.get(), 3600, 1,false,false));
                 } else if (getVariant() == HowlerVariants.SWARMER) {
-                    player.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 100, 0));
-                    player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 200, 1));
+                    player.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 100, 0,false,false));
+                    player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 200, 1,false,false));
                 } else {
-                    player.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 100, 0));
-                    player.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 200, 0));
+                    player.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 100, 0,false,false));
+                    player.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 200, 0,false,false));
                 }
             }
         }
@@ -172,7 +172,7 @@ public class Howler extends EvolvedInfected implements VariantKeeper, ArmorPerse
         if (effect != null) {
             for (Entity ally : allies) {
                 if (ally instanceof Infected infected) {
-                    infected.addEffect(new MobEffectInstance(effect, duration, amplifier));
+                    infected.addEffect(new MobEffectInstance(effect, duration, amplifier,false,false));
                 }
             }
         }
@@ -266,7 +266,7 @@ public class Howler extends EvolvedInfected implements VariantKeeper, ArmorPerse
         List<Entity> nearby = origin.level().getEntities(origin, area, EntitySelector.NO_CREATIVE_OR_SPECTATOR);
 
         for (Entity entity : nearby) {
-            if (entity instanceof Infected && !(SConfig.SERVER.support.get().contains(entity.getEncodeId()) || entity instanceof Carrier)) {
+            if (entity instanceof Infected && !(entity instanceof Howler || entity instanceof Carrier)) {
                 return true;
             }
             if (entity instanceof Illusion && this.getVariant() == HowlerVariants.FORLORN){
@@ -439,7 +439,7 @@ public class Howler extends EvolvedInfected implements VariantKeeper, ArmorPerse
     public SpawnGroupData finalizeSpawn(ServerLevelAccessor p_146746_, DifficultyInstance p_146747_,
                                         MobSpawnType p_146748_, @Nullable SpawnGroupData p_146749_,
                                         @Nullable CompoundTag p_146750_) {
-        HowlerVariants variant = Util.getRandom(HowlerVariants.values(), this.random);
+        HowlerVariants variant = ProtoAround(level()) ? Util.getRandom(HowlerVariants.values(), this.random) : HowlerVariants.DEFAULT;
         setVariant(variant);
         return super.finalizeSpawn(p_146746_, p_146747_, p_146748_, p_146749_, p_146750_);
     }

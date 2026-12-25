@@ -15,6 +15,8 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 
+import static com.Harbinger.Spore.Core.Ssounds.*;
+
 @OnlyIn(Dist.CLIENT)
 public class SporeMusicPlayer {
 
@@ -28,52 +30,24 @@ public class SporeMusicPlayer {
     private static int battleMusicTicks;
     private static int worldUpdateDelay;
     private static final RandomSource random = RandomSource.create();
+    private static int timeOutTicks;
 
-    // ===== AMBIENT PLAYLISTS =====
-    private static final List<SoundEvent> DEFAULT_PLAYLIST = List.of(
-            Ssounds.BICENTENNIAL.get(),
-            Ssounds.CYCLE_OF_EVOLUTION.get(),
-            Ssounds.DESOLATION.get(),
-            Ssounds.FALL_OF_MAN.get(),
-            Ssounds.MANMADE_HORRORS.get(),
-            Ssounds.MYCONOCLAST.get(),
-            Ssounds.NOURISHMENT.get(),
-            Ssounds.PROJECT_REGENESIS.get(),
-            Ssounds.RECLAIMATION.get(),
-            Ssounds.RESTLESS_REACH.get(),
-            Ssounds.ROADS_ONCE_TRAVELLED.get(),
-            Ssounds.SLEEPLESS_DREAMING.get(),
-            Ssounds.START_ANEW.get(),
-            Ssounds.THE_SOIL_TALKS.get(),
-            Ssounds.THEY_AWAKEN.get(),
-            Ssounds.THEY_GROW_BELOW.get(),
-            Ssounds.MYCONOCLAST.get()
 
-    );
-
-    private static final List<SoundEvent> POST_PLAYLIST = List.of(
-            Ssounds.BROKEN_REFLECTION.get(),
-            Ssounds.DECAY.get(),
-            Ssounds.ENDLESS_FEAST.get(),
-            Ssounds.MYCONAUT.get(),
-            Ssounds.NATURAL_OCCURANCE.get(),
-            Ssounds.NEUROGENESIS.get(),
-            Ssounds.PROTOTYPE.get(),
-            Ssounds.REPURPOSED.get(),
-            Ssounds.ROT.get(),
-            Ssounds.SPORE_BURST_SONG.get(),
-            Ssounds.SYNAPTIC_RELAPSE.get(),
-            Ssounds.THEY_LISTEN.get(),
-            Ssounds.WHAT_WE_BECOME.get(),
-            Ssounds.WHISPERS.get(),
-            Ssounds.MENTAL_MUTILATION.get()
-    );
-
+    public static void setTimeOutTicks(int e){
+        timeOutTicks = e * 2;
+    }
     // =========================================================
     // ===================== TICK LOOP ==========================
     // =========================================================
 
     public static void tickMusic() {
+        if (timeOutTicks > 0){
+            if (currentMusic != null){
+                stopMusic();
+            }
+            timeOutTicks--;
+            return;
+        }
 
         // Tick currently playing music
         if (currentMusic != null) {
@@ -81,7 +55,11 @@ public class SporeMusicPlayer {
         }
 
         if (worldUpdateDelay > 0) {
+            if (worldUpdateDelay == 1){
+                playMusic(MAKING_CLAIM.get());
+            }
             worldUpdateDelay--;
+            return;
         }
         if (battleMusicTicks > 0) {
             battleMusicTicks--;
@@ -100,7 +78,7 @@ public class SporeMusicPlayer {
     // =========================================================
 
     private static void playRandomDefault() {
-        List<SoundEvent> music = new java.util.ArrayList<>(DEFAULT_PLAYLIST);
+        List<SoundEvent> music = new java.util.ArrayList<>(getDefaultPlaylist());
         if (oldMusic != null){
             music.remove(oldMusic);
         }
@@ -109,12 +87,24 @@ public class SporeMusicPlayer {
     }
 
     private static void playRandomPost() {
-        List<SoundEvent> music = new java.util.ArrayList<>(POST_PLAYLIST);
+        List<SoundEvent> music = new java.util.ArrayList<>(getPostPlaylist());
         if (oldMusic != null){
             music.remove(oldMusic);
         }
         SoundEvent pick = music.get(random.nextInt(music.size()));
         playMusic(pick);
+    }
+
+    private static void playRandomPostMatriarch() {
+        List<SoundEvent> music = new java.util.ArrayList<>(getMatriarchPostPlaylist());
+        if (oldMusic != null){
+            music.remove(oldMusic);
+        }
+        SoundEvent pick = music.get(random.nextInt(music.size()));
+        playMusic(pick);
+    }
+    public static void setWorldUpdateDelay(int delay){
+        worldUpdateDelay = delay;
     }
 
     private static void playMusic(SoundEvent music) {
@@ -144,11 +134,12 @@ public class SporeMusicPlayer {
     // ===================== NETWORK PACKET =====================
     // =========================================================
 
-    public static void handlePacket(boolean pro, int id, boolean inCombat) {
-        if (pro && id == 3){
-            if (currentMusic != null){
-                currentMusic.fadeOut();
-            }
+    public static void handlePacket(int pro, int id, boolean inCombat) {
+        if (id == 10){
+            setWorldUpdateDelay(1200);
+        }
+        if (pro == 1 && id == 3){
+            stopMusic();
             playMusic(Ssounds.SOMETHING_ONCE_GREAT.get());
             return;
         }
@@ -168,8 +159,10 @@ public class SporeMusicPlayer {
         battleMusicTicks = 0;
         battleMusic = null;
         if (currentMusic == null || !SoundManager.isActive(currentMusic)) {
-            if (pro) {
+            if (pro == 1) {
                 playRandomPost();
+            }else if(pro == 2){
+                playRandomPostMatriarch();
             } else {
                 playRandomDefault();
             }

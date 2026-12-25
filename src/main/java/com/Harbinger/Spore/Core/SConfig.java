@@ -39,6 +39,7 @@ public class SConfig {
         public final ForgeConfigSpec.ConfigValue<Integer> max_hyper_cap;
         public final ForgeConfigSpec.ConfigValue<Integer> max_organoid_cap;
         public final ForgeConfigSpec.ConfigValue<Integer> max_scent_cap;
+        public final ForgeConfigSpec.ConfigValue<Integer> max_fungoid_cap;
         public final ForgeConfigSpec.ConfigValue<Boolean> dissableDespawnSystem;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> despawn_blacklist;
 
@@ -211,6 +212,14 @@ public class SConfig {
         public final ForgeConfigSpec.ConfigValue<Double> knight_damage;
         public final ForgeConfigSpec.ConfigValue<Double> knight_armor;
 
+        public final ForgeConfigSpec.ConfigValue<Double> charger_hp;
+        public final ForgeConfigSpec.ConfigValue<Double> charger_damage;
+        public final ForgeConfigSpec.ConfigValue<Double> charger_armor;
+
+        public final ForgeConfigSpec.ConfigValue<Double> berserker_hp;
+        public final ForgeConfigSpec.ConfigValue<Double> berserker_damage;
+        public final ForgeConfigSpec.ConfigValue<Double> berserker_armor;
+
         public final ForgeConfigSpec.ConfigValue<Double> sau_hp;
         public final ForgeConfigSpec.ConfigValue<Double> sau_damage;
         public final ForgeConfigSpec.ConfigValue<Double> sau_armor;
@@ -237,9 +246,20 @@ public class SConfig {
         public final ForgeConfigSpec.ConfigValue<Double> hollen_ranged_damage;
         public final ForgeConfigSpec.ConfigValue<Double> hollen_armor;
 
+        public final ForgeConfigSpec.ConfigValue<Double> uber_hp;
+        public final ForgeConfigSpec.ConfigValue<Double> uber_damage;
+        public final ForgeConfigSpec.ConfigValue<Double> uber_armor;
+        public final ForgeConfigSpec.ConfigValue<List<? extends String>> uber_effects;
+        public final ForgeConfigSpec.ConfigValue<List<? extends String>> uber_blacklist;
+
         public final ForgeConfigSpec.ConfigValue<Double> thorn_hp;
         public final ForgeConfigSpec.ConfigValue<Double> thorn_damage;
         public final ForgeConfigSpec.ConfigValue<Double> thorn_armor;
+
+        public final ForgeConfigSpec.ConfigValue<Double> ptero_hp;
+        public final ForgeConfigSpec.ConfigValue<Double> ptero_damage;
+        public final ForgeConfigSpec.ConfigValue<Double> ptero_ranged_damage;
+        public final ForgeConfigSpec.ConfigValue<Double> ptero_armor;
 
         public final ForgeConfigSpec.ConfigValue<Double> gastgeber_hp;
         public final ForgeConfigSpec.ConfigValue<Double> gastgeber_damage;
@@ -671,18 +691,14 @@ public class SConfig {
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> scent_effects_buff;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> inf_human_conv;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> braio_effects;
-        public final ForgeConfigSpec.ConfigValue<List<? extends String>> support;
-        public final ForgeConfigSpec.ConfigValue<List<? extends String>> ranged;
-        public final ForgeConfigSpec.ConfigValue<List<? extends String>> can_be_carried;
-        public final ForgeConfigSpec.ConfigValue<List<? extends String>> basic;
-        public final ForgeConfigSpec.ConfigValue<List<? extends String>> evolved;
 
         public final ForgeConfigSpec.ConfigValue<Integer> calamity_bd;
         public final ForgeConfigSpec.ConfigValue<Integer> hyper_bd;
         public final ForgeConfigSpec.ConfigValue<Integer> experiment_bd;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> gas_masks;
-
         public final ForgeConfigSpec.ConfigValue<Boolean> revive_inhibit;
+        public final ForgeConfigSpec.ConfigValue<List<? extends String>> mental_masks;
+
         public Server(ForgeConfigSpec.Builder builder) {
             builder.push("Despawning system");
             this.max_infected_cap = builder.define("Maximum number of regular infected",60);
@@ -690,9 +706,10 @@ public class SConfig {
             this.max_hyper_cap = builder.define("Maximum number of hyper infected",20);
             this.max_organoid_cap = builder.define("Maximum number of organoids",40);
             this.max_scent_cap = builder.define("Maximum number of scents",30);
+            this.max_fungoid_cap = builder.define("Maximum number of fungoids",20);
             this.dissableDespawnSystem = builder.define("Dissable despawn system?",false);
             this.despawn_blacklist = builder.defineList("Mobs that will not be despawned by the system",
-                    Lists.newArrayList("spore:proto","spore:reconstructor","spore:gastgaber","spore:vanguard","spore:reaper","spore:specter","spore:inf_construct","spore:scamper") , o -> o instanceof String);
+                    Lists.newArrayList("spore:proto","spore:cradle","spore:reconstructor","spore:gastgaber","spore:vanguard","spore:reaper","spore:specter","spore:inf_construct","spore:scamper") , o -> o instanceof String);
             builder.pop();
             builder.push("Compatibilities");
             this.faw_target = builder.comment("Default true").define("Should there be a compatibility with FAW?",true);
@@ -744,31 +761,13 @@ public class SConfig {
             this.attack = builder.defineList("Mobs that will target infected",
                     Lists.newArrayList(
                             "minecraft:iron_golem", "minecraft:snow_golem",
-                            "guardvillagers:guard" , "roamers:roamer") , o -> o instanceof String);
+                            "guardvillagers:guard" , "roamers:roamer", "minecraft:pillager", "minecraft:vindicator", "minecraft:evoker") , o -> o instanceof String);
 
             this.flee = builder.defineList("Mobs that will run from infected",
                     Lists.newArrayList(
                             "minecraft:villager",
                             "minecraft:wandering_trader" , "roamers:bandit") , o -> o instanceof String);
 
-            builder.pop();
-
-            builder.push("Mob Roles, decides some of the interactions between the infected mobs");
-            this.basic = builder.defineList("Basic Infecteds",
-                    Lists.newArrayList("spore:inf_human","spore:inf_villager","spore:inf_wanderer","spore:inf_witch","spore:inf_pillager","spore:inf_player") , o -> o instanceof String);
-
-            this.evolved = builder.defineList("Evolved Infecteds",
-                    Lists.newArrayList("spore:braiomil","spore:knight","spore:griefer","spore:busser","spore:spitter","spore:leaper","spore:slasher",
-                            "spore:howler","spore:stalker","spore:brute" , "spore:inf_evoker", "spore:inf_vindicator") , o -> o instanceof String);
-
-            this.support = builder.defineList("Support",
-                    Lists.newArrayList("spore:inf_witch","spore:braiomil","spore:howler","spore:busser") , o -> o instanceof String);
-
-            this.can_be_carried = builder.defineList("Disposable",
-                    Lists.newArrayList("spore:inf_human","spore:inf_villager","spore:inf_wanderer","spore:knight","spore:griefer","spore:slasher","spore:volatile","spore:inf_vindicator","minecraft:creeper") , o -> o instanceof String);
-
-            this.ranged = builder.defineList("Ranged",
-                    Lists.newArrayList("spore:spitter","spore:inf_pillager","spore:braiomil","spore:inf_evoker") , o -> o instanceof String);
             builder.pop();
 
 
@@ -804,7 +803,7 @@ public class SConfig {
                             "spore:bloater","spore:naiad") , o -> o instanceof String);
             this.player_ev = builder.defineList("Infected Adventurer Evolutions",
                     Lists.newArrayList(
-                            "spore:nuclea","spore:protector","spore:gargoyle") , o -> o instanceof String);
+                            "spore:nuclea","spore:protector","spore:gargoyle","spore:charger") , o -> o instanceof String);
 
             this.evolution_age_human = builder.comment("Default 300").define("Evolution Timer in seconds",300);
             this.evolution_age_hyper = builder.comment("Default 600").define("Evolution Timer in seconds for hyper",600);
@@ -998,7 +997,7 @@ public class SConfig {
                     Lists.newArrayList("spore:inf_vindicator", "spore:busser", "spore:inf_witch", "spore:brute",
                             "spore:knight", "spore:griefer", "spore:thorn", "spore:jagd", "spore:leaper", "spore:inf_evoker", "spore:spitter", "spore:stalker",
                             "spore:howler", "spore:braiomil", "spore:wendigo","spore:hollen","spore:hevoker", "spore:scavenger", "spore:bloater","spore:ogre","spore:slasher", "spore:inquisitor", "spore:brot"
-                            , "spore:volatile","spore:mephitic","spore:gorgon", "spore:gargoyle", "spore:hvindicator", "spore:grober") , o -> o instanceof String);
+                            , "spore:volatile","spore:mephitic","spore:gorgon","spore:uber","spore:ptero", "spore:gargoyle", "spore:hvindicator", "spore:grober") , o -> o instanceof String);
 
             builder.pop();
 
@@ -1367,6 +1366,33 @@ public class SConfig {
             this.knight_damage = builder.comment("Default 7").defineInRange("Sets Knight Damage", 7, 1, Double.MAX_VALUE);
             this.knight_armor = builder.comment("Default 7").defineInRange("Sets Knight Armor", 7, 1, Double.MAX_VALUE);
             builder.pop();
+            builder.push("Charger");
+            this.charger_hp = builder.comment("Default 55").defineInRange("Sets Charger Max health", 55, 1, Double.MAX_VALUE);
+            this.charger_damage = builder.comment("Default 8").defineInRange("Sets Charger Damage", 8, 1, Double.MAX_VALUE);
+            this.charger_armor = builder.comment("Default 6").defineInRange("Sets Charger Armor", 6, 1, Double.MAX_VALUE);
+            builder.pop();
+            builder.push("Berserker");
+            this.berserker_hp = builder.comment("Default 110").defineInRange("Sets Berserker Max health", 110, 1, Double.MAX_VALUE);
+            this.berserker_damage = builder.comment("Default 20").defineInRange("Sets Berserker Damage", 20, 1, Double.MAX_VALUE);
+            this.berserker_armor = builder.comment("Default 10").defineInRange("Sets Berserker Armor", 10, 1, Double.MAX_VALUE);
+            builder.pop();
+
+            builder.push("Uberdosis");
+            this.uber_hp = builder.comment("Default 80").defineInRange("Sets Uberdosis Max health", 80, 1, Double.MAX_VALUE);
+            this.uber_damage = builder.comment("Default 10").defineInRange("Sets Uberdosis Damage", 10, 1, Double.MAX_VALUE);
+            this.uber_armor = builder.comment("Default 3").defineInRange("Sets Uberdosis Armor", 3, 1, Double.MAX_VALUE);
+            this.uber_effects = builder.defineList("Buffs the Uberdosis might give to its patient",
+                    Lists.newArrayList("minecraft:regeneration|300|1","minecraft:resistance|400|1","minecraft:speed|200|1") , o -> o instanceof String);
+            this.uber_blacklist = builder.defineList("Effects the Uberdosis cannot steal",
+                    Lists.newArrayList("spore:symbiosis","spore:frostbite") , o -> o instanceof String);
+            builder.pop();
+
+            builder.push("Pterovore");
+            this.ptero_hp = builder.comment("Default 75").defineInRange("Pterovore Max health", 75, 1, Double.MAX_VALUE);
+            this.ptero_damage = builder.comment("Default 10").defineInRange("Pterovore Damage", 10, 1, Double.MAX_VALUE);
+            this.ptero_ranged_damage = builder.comment("Default 5").defineInRange("Pterovore Ranged Damage", 5, 1, Double.MAX_VALUE);
+            this.ptero_armor = builder.comment("Default 5").defineInRange("Pterovore Armor", 5, 1, Double.MAX_VALUE);
+            builder.pop();
 
             builder.push("Saugling");
             this.sau_hp = builder.comment("Default 25").defineInRange("Sets Saugling Max health", 25, 1, Double.MAX_VALUE);
@@ -1533,9 +1559,11 @@ public class SConfig {
             builder.pop();
 
             builder.push("Weapons and Tools OwO");
-            builder.push("Gas Masks");
+            builder.push("Masks");
             this.gas_masks = builder.defineList("Gas masks",
                     Lists.newArrayList("spore:gas_mask","spore:inf_up_helmet") , o -> o instanceof String);
+            this.mental_masks = builder.defineList("Mental Protection",
+                    Lists.newArrayList("spore:inf_up_helmet") , o -> o instanceof String);
             builder.pop();
             builder.push("Weapon Agents data");
             this.agent_durability = builder.comment("Durability increase 60%").defineInRange("Durability increase 60%",60,2, Integer.MAX_VALUE);
@@ -1764,6 +1792,7 @@ public class SConfig {
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> inf_evoker_loot;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> inf_braio_loot;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> inf_knight_loot;
+        public final ForgeConfigSpec.ConfigValue<List<? extends String>> charger_loot;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> naiad_loot;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> inf_griefer_loot;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> inf_leap_loot;
@@ -1789,6 +1818,8 @@ public class SConfig {
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> gazen_loot;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> hindie_loot;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> howit_loot;
+        public final ForgeConfigSpec.ConfigValue<List<? extends String>> ptero_loot;
+        public final ForgeConfigSpec.ConfigValue<List<? extends String>> uber_loot;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> hohl_loot;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> sta_loot;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> howit_foot_loot;
@@ -1809,6 +1840,7 @@ public class SConfig {
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> braurei_loot;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> inquisitor_loot;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> grober_loot;
+        public final ForgeConfigSpec.ConfigValue<List<? extends String>> berserker_loot;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> brot_loot;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> ogre_loot;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> lacerator_loot;
@@ -1835,6 +1867,9 @@ public class SConfig {
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> conductor_loot;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> saugling_loot;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> vanguard_loot;
+        public final ForgeConfigSpec.ConfigValue<List<? extends String>> cradle_loot;
+        public final ForgeConfigSpec.ConfigValue<List<? extends String>> sinker_loot;
+
 
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> name;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> player_h;
@@ -1866,7 +1901,6 @@ public class SConfig {
         public final ForgeConfigSpec.ConfigValue<Boolean> calamity_anti_set_entitydata;
         public final ForgeConfigSpec.ConfigValue<Boolean> invoke_all_set_health_strategy;
         public final ForgeConfigSpec.ConfigValue<Boolean> entity_reference_remover;
-
         public DataGen(ForgeConfigSpec.Builder builder){
             builder.push("Loot Tables");
             builder.comment("item|chance to drop(1-100)|minimum amount|maximum amount. Only values above 0 will be taken in consideration.");
@@ -1930,6 +1964,8 @@ public class SConfig {
                     Lists.newArrayList("spore:mutated_fiber|70|1|5","spore:armor_fragment|80|2|6","spore:mutated_heart|10|1|1","spore:claw_fragment|80|6|9","spore:innards|50|1|1","spore:tumor|100|2|4") , o -> o instanceof String);
             this.inf_gorgon_loot = builder.defineList("Gorgon",
                     Lists.newArrayList("spore:mutated_fiber|70|1|5","spore:armor_fragment|80|2|6","spore:mutated_heart|10|1|1","spore:claw_fragment|80|6|9","spore:innards|50|1|1","spore:tumor|100|2|4") , o -> o instanceof String);
+            this.charger_loot = builder.defineList("Charger",
+                    Lists.newArrayList("spore:mutated_fiber|70|1|5","spore:armor_fragment|80|4|9","spore:mutated_heart|10|1|1","spore:claw_fragment|80|6|9") , o -> o instanceof String);
 
 
             this.jagd_loot = builder.defineList("Jagdhund",
@@ -2052,6 +2088,11 @@ public class SConfig {
             this.braurei_loot = builder.defineList("Braurei",
                     Lists.newArrayList("spore:mutated_fiber|100|12|23","spore:organoid_membrane|80|1|4","spore:mutated_heart|50|1|3","spore:cerebrum|50|1|4","spore:spine_fragment|15|1|3","spore:altered_spleen|70|1|2") , o -> o instanceof String);
 
+            this.cradle_loot = builder.defineList("Cradle",
+                    Lists.newArrayList("spore:mutated_fiber|100|4|12","spore:corrosive_sack|100|1|1","spore:organoid_membrane|80|1|5") , o -> o instanceof String);
+
+            this.sinker_loot = builder.defineList("Sinker",
+                    Lists.newArrayList("spore:mutated_fiber|70|2|8","spore:organoid_membrane|80|1|5") , o -> o instanceof String);
 
             this.wendigo_loot = builder.defineList("Wendigo",
                     Lists.newArrayList("spore:mutated_fiber|70|5|9","spore:fang|50|1|3","spore:armor_fragment|80|7|12","spore:mutated_heart|50|1|1","spore:claw_fragment|80|5|15","spore:cerebrum|20|1|1","spore:spine_fragment|15|1|3","spore:altered_spleen|70|1|2") , o -> o instanceof String);
@@ -2064,6 +2105,9 @@ public class SConfig {
 
             this.grober_loot = builder.defineList("Groberfub",
                     Lists.newArrayList("spore:mutated_fiber|70|5|16","spore:armor_fragment|80|6|12","spore:mutated_heart|50|1|1","spore:claw_fragment|80|5|15","spore:tendons|60|3|7") , o -> o instanceof String);
+
+            this.berserker_loot = builder.defineList("Berserker",
+                    Lists.newArrayList("spore:mutated_fiber|70|5|16","spore:armor_fragment|80|6|12","spore:mutated_heart|50|1|1","spore:claw_fragment|80|5|15","spore:spine_fragment|15|1|3") , o -> o instanceof String);
 
 
             this.ogre_loot = builder.defineList("Inquisitor",
@@ -2078,6 +2122,11 @@ public class SConfig {
             this.hollen_loot = builder.defineList("HollenHound",
                     Lists.newArrayList("spore:mutated_fiber|70|3|12","minecraft:bone|70|3|6","spore:armor_fragment|80|4|9","spore:mutated_heart|10|1|1","spore:claw_fragment|80|6|16") , o -> o instanceof String);
 
+            this.ptero_loot = builder.defineList("Pterovore",
+                    Lists.newArrayList("spore:mutated_fiber|80|3|12","minecraft:bone|70|3|13","spore:armor_fragment|50|2|5","spore:claw_fragment|80|2|7","spore:mutated_heart|10|1|1","spore:wing_membrane|60|4|12") , o -> o instanceof String);
+
+            this.uber_loot = builder.defineList("Uberdosis",
+                    Lists.newArrayList("spore:mutated_fiber|80|3|6","spore:mutated_heart|10|1|1","spore:tumor|100|4|16") , o -> o instanceof String);
 
             this.organite_loot = builder.defineList("Organite Block",
                     Lists.newArrayList("spore:mutated_fiber|50|1|4","spore:spine|80|1|3","spore:innards|70|1|5", "spore:altered_spleen|70|1|2", "spore:mutated_heart|85|1|3","spore:alveolic_sack|80|2|4") , o -> o instanceof String);
@@ -2147,7 +2196,7 @@ public class SConfig {
             this.raid_level_3= builder.defineList("Raid level 3 spawns",
                     Lists.newArrayList("spore:griefer","spore:howler","spore:mephitic","spore:nuclea","spore:thorn","spore:busser", "spore:scavenger", "spore:bloater","spore:knight","spore:brute","spore:slasher","spore:volatile","spore:braiomil" , "spore:leaper", "spore:spitter","spore:jagd","spore:inf_pillager","spore:stalker","spore:inf_vindicator","spore:inf_evoker") , o -> o instanceof String);
             this.special= builder.defineList("Special Spawns",
-                    Lists.newArrayList("spore:brot","spore:grober","spore:hollen","spore:reaper","spore:saugling","spore:inquisitor","spore:hevoker","spore:gastgaber","spore:hvendicator","spore:biobloob" ,"spore:wendigo","spore:ogre" , "spore:specter","spore:plagued","spore:lacerator","spore:inf_construct") , o -> o instanceof String);
+                    Lists.newArrayList("spore:brot","spore:grober","spore:hollen","spore:uber","spore:ptero","spore:reaper","spore:saugling","spore:inquisitor","spore:hevoker","spore:gastgaber","spore:hvendicator","spore:biobloob" ,"spore:wendigo","spore:ogre" , "spore:specter","spore:plagued","spore:lacerator","spore:inf_construct") , o -> o instanceof String);
             this.drops= builder.defineList("Items that may drop at the end of the raid",
                     Lists.newArrayList("spore:fleshy_bone","spore:hardened_bind","spore:fleshy_claw" ,"spore:living_core" , "spore:spine","spore:armor_plate","spore:plated_muscle","spore:altered_spleen","spore:corrosive_sack","spore:sickle_fragment","spore:vigil_eye","spore:symbiotic_reagent"
                             ,"spore:cryogenic_reagent","spore:flesh_horse_armor","spore:plated_horse_armor","spore:living_horse_armor","spore:gastric_reagent","spore:corrosive_reagent","spore:serrated_reagent","spore:voracious_reagent","spore:calcified_tumor","spore:frozen_tumor","spore:sicken_tumor","spore:bile_tumor") , o -> o instanceof String);

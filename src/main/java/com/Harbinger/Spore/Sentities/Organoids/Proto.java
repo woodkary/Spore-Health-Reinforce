@@ -9,9 +9,7 @@ import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
 import com.Harbinger.Spore.Core.utils.HeasdalthUtil;
 import com.Harbinger.Spore.Core.utils.StackTraceUtil;
 import com.Harbinger.Spore.Core.utils.effects.NoSRPEffectMapProxy;
-import com.Harbinger.Spore.ExtremelySusThings.ChunkLoadRequest;
-import com.Harbinger.Spore.ExtremelySusThings.ChunkLoaderHelper;
-import com.Harbinger.Spore.ExtremelySusThings.Utilities;
+import com.Harbinger.Spore.ExtremelySusThings.*;
 import com.Harbinger.Spore.Sentities.AI.TargetSameModGoal;
 import com.Harbinger.Spore.network.AdaptableHurtColor;
 import com.Harbinger.Spore.Sblocks.BrainRemnants;
@@ -21,6 +19,7 @@ import com.Harbinger.Spore.Sentities.AI.AOEMeleeAttackGoal;
 import com.Harbinger.Spore.Sentities.AI.NeuralProcessing.ProtoAIs.ProtoTargeting;
 import com.Harbinger.Spore.Sentities.BaseEntities.*;
 import com.Harbinger.Spore.Sentities.EvolvedInfected.Scamper;
+import com.Harbinger.Spore.Sentities.Matriarch.Matriarch;
 import com.Harbinger.Spore.Sentities.Utility.GastGeber;
 import com.Harbinger.Spore.Sentities.Utility.ScentEntity;
 import net.minecraft.core.BlockPos;
@@ -55,6 +54,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
@@ -69,6 +69,7 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
     private static final EntityDataAccessor<Integer> BIOMASS = SynchedEntityData.defineId(Proto.class, EntityDataSerializers.INT);
     public static final EntityDataAccessor<BlockPos> NODE = SynchedEntityData.defineId(Proto.class, EntityDataSerializers.BLOCK_POS);
     public static final EntityDataAccessor<Float> DATA_HEALTH = SynchedEntityData.defineId(Proto.class, EntityDataSerializers.FLOAT);
+    public static final EntityDataAccessor<Boolean> DORMANT = SynchedEntityData.defineId(Proto.class, EntityDataSerializers.BOOLEAN);
     private final List<BlockState> casingBlocks = List.of(
             Sblocks.BIOMASS_BLOCK.get().defaultBlockState(),
             Sblocks.BIOMASS_BLOCK.get().defaultBlockState(),
@@ -89,7 +90,7 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
     private final Map<String, Integer> itemTracker=new HashMap<>();
     private final Map<UUID, Integer> targetTracker=new HashMap<>();
     private final AdaptableHurtFeedbackState hurtFeedbackState = new AdaptableHurtFeedbackState();
-    private final List<String> hypers = new ArrayList<>(){{add("spore:inquisitor");add("spore:hollen");add("spore:grober");add("spore:wendigo");add("spore:hvindicator");add("spore:brot");add("spore:ogre");add("spore:hevoker");}};
+    private final List<String> hypers = new ArrayList<>(){{add("spore:inquisitor");add("spore:uber");add("spore:ptero");add("spore:hollen");add("spore:grober");add("spore:wendigo");add("spore:hvindicator");add("spore:brot");add("spore:ogre");add("spore:hevoker");}};
     private int summonDefense = 0;
     private static final int INPUT_SIZE = 4;
     private static final int OUTPUT_SIZE = 4;
@@ -114,6 +115,20 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
         this.setLegalPosition(Vec3.ZERO);
         this.initDATA_HEALTH_IDToZero();
         ClassReflectionUtil.removeSpecialFieldsCache(Proto.class,"isSpecialDeaf","lastLegalPosition");
+    }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> dataAccessor) {
+        if (DORMANT.equals(dataAccessor)){
+            refreshDimensions();
+        }
+        super.onSyncedDataUpdated(dataAccessor);
+    }
+
+    @Override
+    public EntityDimensions getDimensions(Pose pose) {
+        boolean dormant = getDormant();
+        return super.getDimensions(pose).scale(dormant ? 6.0F : 1.0F,dormant ? 3F : 1.0F);
     }
 
     @Override
@@ -198,6 +213,7 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
     }
 
     private void generateCasing(){
+        boolean val = getDormant();
         if (this.distanceToSqr(this.entityData.get(NODE).getX(),this.entityData.get(NODE).getY(),this.entityData.get(NODE).getZ()) > 100){
             if (Math.random() < 0.1){
                 this.entityData.set(NODE,this.getOnPos());
@@ -206,10 +222,64 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
             if (getBiomass() > 40){
                 this.generateChasing(entityData.get(NODE),this,32,2);
                 this.generateChasing(entityData.get(NODE),this,16);
-                eatBiomass(5);
+                if (!val){
+                    eatBiomass(5);
+                }
             }
 
         }
+        if (val && getBiomass() >= MatriarchConfig.SERVER.protoGrow.get()){
+            tickBurrowing();
+        }
+    }
+
+    @Override
+    public void tickBurrowing() {
+        int burrowing = this.entityData.get(BORROW);
+        if (burrowing > this.getBorrow_tick()) {
+            burrowing = -1;
+            summonMatriarch();
+        }
+        this.entityData.set(BORROW, burrowing + 1);
+    }
+
+    private static BlockPos centroid(List<BlockPos> positions) {
+        long sx = 0, sy = 0, sz = 0;
+        for (BlockPos p : positions) {
+            sx += p.getX();
+            sy += p.getY();
+            sz += p.getZ();
+        }
+        int n = positions.size();
+        return new BlockPos((int) (sx / n), (int) (sy / n), (int) (sz / n));
+    }
+    public void summonMatriarch(){
+        List<Proto> protos = SporeSavedData.getHiveminds();
+        if (protos.isEmpty() || protos.size() < 2){
+            createMatriarch(this.getOnPos().above());
+            return;
+        }
+        List<BlockPos> positions = new ArrayList<>();
+        for (Proto proto : protos) {
+            BlockPos p = proto.getOnPos();
+            positions.add(p);
+        }
+        if (positions.size() < 2) {
+            createMatriarch(this.getOnPos().above());
+            return;
+        }
+        BlockPos center = centroid(positions);
+        createMatriarch(center);
+    }
+    public void createMatriarch(BlockPos pos){
+        remove(RemovalReason.DISCARDED);
+        if (!(level() instanceof ServerLevelAccessor serverLevelAccessor)){
+            return;
+        }
+        Matriarch matriarch = new Matriarch(Sentities.MATRIARCH.get(),level());
+        matriarch.moveTo(pos.getX(),pos.getY(),pos.getZ());
+        matriarch.finalizeSpawn(serverLevelAccessor,serverLevelAccessor.getCurrentDifficultyAt(pos),MobSpawnType.MOB_SUMMONED,null,null);
+        level().addFreshEntity(matriarch);
     }
 
     private void scanForHosts(){
@@ -267,7 +337,7 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
             living.setKills(0);
             return true;
         }
-        if (living instanceof Hyper && Math.random() < 0.0001){
+        if (living instanceof Hyper && Math.random() < 0.001){
             addBiomass(30);
             living.discard();
             return false;
@@ -331,6 +401,12 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
             if (this.tickCount % 200 == 0 && SConfig.SERVER.proto_casing.get()){
                 generateCasing();
             }
+            if (this.tickCount % 200 == 0){
+                addBiomass(1);
+            }
+            if (getDormant()){
+                return;
+            }
             if (this.tickCount % 1200 == 0){
                 scanForHosts();
                 moraleBoost();
@@ -341,9 +417,6 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
                 if (target != null && checkForScent()){
                     SummonScent();
                 }
-            }
-            if (this.tickCount % 200 == 0){
-                addBiomass(1);
             }
 
             if (getSignal() != null && Boolean.TRUE.equals(getSignal().active())) {
@@ -527,6 +600,7 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
     @Override
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
+        tag.putBoolean("dormant",getDormant());
         tag.putInt("biomass",entityData.get(BIOMASS));
         tag.putInt("hosts",entityData.get(HOSTS));
         tag.putInt("nodeX",entityData.get(NODE).getX());
@@ -553,6 +627,7 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
     @Override
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
+        setDormant(tag.getBoolean("dormant"));
         entityData.set(BIOMASS, tag.getInt("biomass"));
         entityData.set(HOSTS, tag.getInt("hosts"));
         int x = tag.getInt("nodeX");
@@ -588,6 +663,7 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
         this.entityData.define(HOSTS,0);
         this.entityData.define(NODE,this.getOnPos());
         this.entityData.define(DATA_HEALTH, 0.0f);
+        this.entityData.define(DORMANT,false);
     }
     public int getHosts(){
         return entityData.get(HOSTS);
@@ -595,6 +671,8 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
     public void setHosts(int i){
         entityData.set(HOSTS,i);
     }
+    public void setDormant(boolean val){entityData.set(DORMANT,val);}
+    public boolean getDormant(){return entityData.get(DORMANT);}
     private String getItemKey(ItemStack stack) {
         return stack.getItem().builtInRegistryHolder().key().location().toString();
     }
@@ -956,8 +1034,8 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
         AABB aabb = AABB.ofSize(new Vec3(blockPos.getX(), blockPos.getY(), blockPos.getZ()), 14, 14, 14);
         int liquidCount = 0;
         for(BlockPos blockpos : BlockPos.betweenClosed(Mth.floor(aabb.minX), Mth.floor(aabb.minY), Mth.floor(aabb.minZ), Mth.floor(aabb.maxX), Mth.floor(aabb.maxY), Mth.floor(aabb.maxZ))) {
-            if (!level().getFluidState(blockpos).isEmpty() && ++liquidCount > 6){
-                return blockPos.getY() < 70;
+            if (level().getBlockState(blockpos).is(Blocks.WATER) && ++liquidCount > 6){
+                return true;
             }
         }
         return false;
@@ -991,8 +1069,28 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
 
     @Nullable
     public SpawnGroupData finalizeSpawn(ServerLevelAccessor serverLevelAccessor, DifficultyInstance p_33283_, MobSpawnType p_33284_, @Nullable SpawnGroupData p_33285_, @Nullable CompoundTag p_33286_) {
-        if (serverLevelAccessor instanceof ServerLevel serverLevel && SConfig.SERVER.teleport_hive.get()) {
-            teleportToSurface(serverLevel, this);
+        if (serverLevelAccessor instanceof ServerLevel serverLevel) {
+            MatriarchDataStorage dataStorage = MatriarchDataStorage.getDataLocation(serverLevel);
+            dataStorage.setGlobalCull(false);
+            SporeSavedData data = SporeSavedData.getDataLocation(serverLevel);
+            if (SConfig.SERVER.teleport_hive.get()){
+                teleportToSurface(serverLevel, this);
+            }
+            boolean worldMod = data.getAmountOfHiveminds() >= SConfig.SERVER.proto_spawn_world_mod.get();
+            if (!MatriarchDataStorage.MATRIARCH_LIST.isEmpty()){
+                return super.finalizeSpawn(serverLevelAccessor, p_33283_, p_33284_, p_33285_, p_33286_);
+            }
+            List<Proto> protos = SporeSavedData.getHiveminds();
+            boolean isNoDormant = true;
+            for (Proto proto : protos){
+                if (proto.getDormant()){
+                    isNoDormant = false;
+                    break;
+                }
+            }
+            if (worldMod && isNoDormant){
+                setDormant(true);
+            }
         }
         this.entityData.set(NODE,this.getOnPos());
         this.syncAtFinalizeSpawn();

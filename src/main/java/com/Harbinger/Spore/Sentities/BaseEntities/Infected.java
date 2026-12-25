@@ -1,13 +1,9 @@
 package com.Harbinger.Spore.Sentities.BaseEntities;
 
-import com.Harbinger.Spore.Compat.srps.SRPJudge;
 import com.Harbinger.Spore.Core.*;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
-import com.Harbinger.Spore.Core.customEntityData.SporeEntityData;
-import com.Harbinger.Spore.Core.utils.SporeJudge;
-import com.Harbinger.Spore.Core.utils.StackTraceUtil;
-import com.Harbinger.Spore.Core.utils.effects.NoSRPEffectMapProxy;
 import com.Harbinger.Spore.Damage.SdamageTypes;
+import com.Harbinger.Spore.ExtremelySusThings.MatriarchDataStorage;
 import com.Harbinger.Spore.ExtremelySusThings.SporeSavedData;
 import com.Harbinger.Spore.ExtremelySusThings.Utilities;
 import com.Harbinger.Spore.Sblocks.WallRemainsBlock;
@@ -54,6 +50,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.OpenDoorGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.AxeItem;
@@ -82,8 +79,9 @@ import java.util.Objects;
 import java.util.function.Predicate;
 
 import static com.Harbinger.Spore.ExtremelySusThings.Utilities.biomass;
+import static net.minecraft.world.entity.monster.Monster.isDarkEnoughToSpawn;
 
-public class Infected extends Monster implements ColdWeakness, ICustomLifeCycleEntity, IEventTickable,CustomTargetEntity {
+public class Infected extends UtilityEntity implements ColdWeakness, Enemy {
     public static final EntityDataAccessor<Integer> HUNGER = SynchedEntityData.defineId(Infected.class, EntityDataSerializers.INT);
     public static final EntityDataAccessor<Integer> KILLS = SynchedEntityData.defineId(Infected.class, EntityDataSerializers.INT);
     public static final EntityDataAccessor<Integer> EVOLUTION_POINTS = SynchedEntityData.defineId(Infected.class, EntityDataSerializers.INT);
@@ -91,51 +89,19 @@ public class Infected extends Monster implements ColdWeakness, ICustomLifeCycleE
     public static final EntityDataAccessor<Boolean> LINKED = SynchedEntityData.defineId(Infected.class, EntityDataSerializers.BOOLEAN);
     public static final EntityDataAccessor<Boolean> PERSISTENT = SynchedEntityData.defineId(Infected.class, EntityDataSerializers.BOOLEAN);
     public static final EntityDataAccessor<String> ORIGIN = SynchedEntityData.defineId(Infected.class, EntityDataSerializers.STRING);
-    private static final EntityDataAccessor<Pose> POOSE= SynchedEntityData.defineId(Infected.class, EntityDataSerializers.POSE);
     @Nullable private BlockPos searchPos;
     @Nullable private LivingEntity partner;
-    @Nullable private LivingEntity sporeTarget;
-    public Infected(EntityType<? extends Monster> type, Level level) {
+    public Infected(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
-        this.activeEffects = NoSRPEffectMapProxy.newInstance(this.activeEffects);
         this.setPathfindingMalus(BlockPathTypes.DANGER_FIRE, 16.0F);
         this.setPathfindingMalus(BlockPathTypes.DAMAGE_FIRE, -1.0F);
         this.setPathfindingMalus(BlockPathTypes.DANGER_OTHER, 16.0F);
         this.setPathfindingMalus(BlockPathTypes.DANGER_POWDER_SNOW, -1.0F);
         this.xpReward = 5;
-        initCustom();
     }
+    @Override
     public List<? extends String> getDropList(){
-        return null;
-    }
-
-    @Override
-    @Nullable
-    public LivingEntity getTarget() {
-        return this.sporeTarget;
-    }
-    @Override
-    @Nullable
-    public LivingEntity getCustomTarget() {
-        return this.sporeTarget;
-    }
-    @Override
-    public boolean canAttack(LivingEntity target) {
-        if(target instanceof Player player){
-            return player.isAlive()&&!EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player)&&level().getDifficulty() != Difficulty.PEACEFUL;
-        }
-        if(SporeJudge.isSporeEntity(target)){
-            return false;
-        }
-        return StackTraceUtil.isBadModName(target.getClass().getName())&& EntityHeealuthManager.INSTANCE.rawIsAlliive(target)
-                || target.canBeSeenAsEnemy();
-    }
-    @Override
-    public void setTarget(@Nullable LivingEntity target) {
-        if (SporeJudge.isSporeEntity(target)) {
-            return;
-        }
-        this.sporeTarget = target;
+        return List.of();
     }
 
 
@@ -228,35 +194,6 @@ public class Infected extends Monster implements ColdWeakness, ICustomLifeCycleE
         }
         return this.damageSources().mobAttack(this);
     }
-
-    @Override
-    public LivingEntity entity() {
-        return this;
-    }
-
-    @Override
-    public void actuallyHurt(DamageSource source, float amount) {
-        actualHurt(source, amount);
-    }
-    @Override
-    public float livingEntityActuallyHurt(DamageSource source, float amount) {
-        return actualHurt(source, amount);
-    }
-
-    @Override
-    public void heal(float amount) {
-        healSelf(amount);
-    }
-
-    @Override
-    public void onRemovedFromWorld() {
-        onRemoved();
-    }
-
-
-    public Predicate<LivingEntity> TARGET_SELECTOR = (entity) -> {
-       return Utilities.TARGET_SELECTOR.Test(entity);
-    };
 
     protected void addTargettingGoals(){
         this.goalSelector.addGoal(2, new HurtTargetGoal(this ,livingEntity -> {return TARGET_SELECTOR.test(livingEntity);}, Infected.class).setAlertOthers(Infected.class));
@@ -352,7 +289,7 @@ public class Infected extends Monster implements ColdWeakness, ICustomLifeCycleE
         return net.minecraftforge.event.ForgeEventFactory.getMobGriefingEvent(level(), this);
     }
 
-    private void breakNearbyBlocks() {
+    protected void breakNearbyBlocks() {
         boolean brokeAny = false;
         AABB aabb = getBoundingBox().inflate(0.2D).move(0, 0.5, 0);
 
@@ -437,7 +374,6 @@ public class Infected extends Monster implements ColdWeakness, ICustomLifeCycleE
         tag.putBoolean("linked",entityData.get(LINKED));
         tag.putBoolean("persistent",entityData.get(PERSISTENT));
         tag.putString("origin",entityData.get(ORIGIN));
-        addSaveData(tag);
     }
 
 
@@ -451,11 +387,9 @@ public class Infected extends Monster implements ColdWeakness, ICustomLifeCycleE
         entityData.set(LINKED, tag.getBoolean("linked"));
         entityData.set(PERSISTENT, tag.getBoolean("persistent"));
         entityData.set(ORIGIN, tag.getString("origin"));
-        readSaveData(tag);
     }
     protected void defineSynchedData() {
         super.defineSynchedData();
-        this.entityData= SporeEntityData.newInstance(this,this.entityData);
         this.entityData.define(HUNGER, 0);
         this.entityData.define(KILLS, 0);
         this.entityData.define(EVOLUTION_POINTS, 0);
@@ -463,28 +397,6 @@ public class Infected extends Monster implements ColdWeakness, ICustomLifeCycleE
         this.entityData.define(PERSISTENT,false);
         this.entityData.define(EVOLUTION,0);
         this.entityData.define(ORIGIN,origin());
-        this.entityData.define(POOSE, Pose.STANDING);
-    }
-    @Override
-    public void setPose(Pose p_20125_) {
-        if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this)>0.0f&&
-            p_20125_==Pose.DYING){
-            return;
-        }
-        this.entityData.set(POOSE, p_20125_);
-    }
-    @Override
-    public Pose getPose() {
-        Pose res=this.entityData.get(POOSE);
-        if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this)>0.0f&&
-                res==Pose.DYING){
-            return Pose.STANDING;
-        }
-        return res;
-    }
-    @Override
-    public boolean hasPose(Pose p_217004_) {
-        return this.getPose() == p_217004_;
     }
 
     public String origin(){return "";}
@@ -510,12 +422,22 @@ public class Infected extends Monster implements ColdWeakness, ICustomLifeCycleE
         if (source.getDirectEntity() != null){
             this.setSearchPos(new BlockPos((int)source.getDirectEntity().getX(),(int)source.getDirectEntity().getY(),(int)source.getDirectEntity().getZ()));
         }
-        return livingEntityHurt(source, amount);
+        return super.hurt(source, amount);
     }
 
-    public static boolean checkMonsterInfectedRules(EntityType<? extends Infected> p_219014_, ServerLevelAccessor levelAccessor, MobSpawnType type, BlockPos pos, RandomSource source) {
+    public static boolean checkMonsterInfectedRules(EntityType<? extends Infected> entityType, ServerLevelAccessor levelAccessor, MobSpawnType type, BlockPos pos, RandomSource source) {
+        if (levelAccessor instanceof ServerLevel serverLevel){
+            MatriarchDataStorage dataStorage = MatriarchDataStorage.getDataLocation(serverLevel);
+            if (dataStorage.getGlobalCull()){
+                return false;
+            }
+        }
+
         if (levelAccessor.getDifficulty() != Difficulty.PEACEFUL){
-            return furtherSpawnParameters(p_219014_,levelAccessor,type,pos,source);
+            if (SConfig.SERVER.daytime_spawn.get() && entityType.getCategory() != Sentities.EXPERIMENTS && levelAccessor.canSeeSky(pos)){
+                return true;
+            }
+            return furtherSpawnParameters(entityType,levelAccessor,type,pos,source);
         }
         return false;
     }
@@ -538,63 +460,7 @@ public class Infected extends Monster implements ColdWeakness, ICustomLifeCycleE
         if (entityData.get(HUNGER) >= SConfig.SERVER.hunger.get() && (effectInstance.getEffect() == MobEffects.HEAL || effectInstance.getEffect() == MobEffects.REGENERATION)){
            setHunger(0);
         }
-        return !SRPJudge.isSRPEffect(effectInstance.getEffect())&&super.addEffect(effectInstance, entity);
-    }
-    @Override
-    public boolean canBeAffected(MobEffectInstance eff) {
-        return !SRPJudge.isSRPEffect(eff.getEffect())&&super.canBeAffected(eff);
-    }
-    @Override
-    public boolean hasEffect(MobEffect eff) {
-        return !SRPJudge.isSRPEffect(eff)&&this.activeEffects.containsKey(eff);
-    }
-    @Override
-    @javax.annotation.Nullable
-    public MobEffectInstance getEffect(MobEffect eff) {
-        return SRPJudge.isSRPEffect(eff)?null:this.activeEffects.get(eff);
-    }
-    @Override
-    public void forceAddEffect(MobEffectInstance p_147216_, @javax.annotation.Nullable Entity p_147217_) {
-        if(SRPJudge.isSRPEffect(p_147216_.getEffect())){
-            return;
-        }
-        super.forceAddEffect(p_147216_, p_147217_);
-    }
-    @Override
-    public void onEffectAdded(MobEffectInstance p_147190_, @javax.annotation.Nullable Entity p_147191_) {
-        if(SRPJudge.isSRPEffect(p_147190_.getEffect())){
-            return;
-        }
-        super.onEffectAdded(p_147190_, p_147191_);
-    }
-    @Override
-    public void sendEffectToPassengers(MobEffectInstance p_289695_) {
-        if(SRPJudge.isSRPEffect(p_289695_.getEffect())){
-            return;
-        }
-        super.sendEffectToPassengers(p_289695_);
-    }
-    @Override
-    public void onEffectUpdated(MobEffectInstance p_147192_, boolean p_147193_, @javax.annotation.Nullable Entity p_147194_) {
-        if(SRPJudge.isSRPEffect(p_147192_.getEffect())){
-            return;
-        }
-        super.onEffectUpdated(p_147192_, p_147193_, p_147194_);
-    }
-
-    @Override
-    public void tick() {
-        super.tick();
-        tickCustomLifeCycle();
-        tickEventBus();
-    }
-
-    @Override
-    public void tickDeath(){
-        if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this)>0.0f){
-            return;
-        }
-        super.tickDeath();
+        return super.addEffect(effectInstance, entity);
     }
 
 
@@ -679,17 +545,16 @@ public class Infected extends Monster implements ColdWeakness, ICustomLifeCycleE
     public SpawnGroupData finalizeSpawn(ServerLevelAccessor serverLevelAccessor, DifficultyInstance p_21435_, MobSpawnType p_21436_, @org.jetbrains.annotations.Nullable SpawnGroupData p_21437_, @org.jetbrains.annotations.Nullable CompoundTag p_21438_) {
         setDefaultLinkage(serverLevelAccessor);
         spawnWithPoints();
-        if (!(this instanceof Experiment) && SConfig.SERVER.daytime_spawn.get() && p_21436_ == MobSpawnType.NATURAL){
-            teleportToSurface(level(),this);
-        }
         return super.finalizeSpawn(serverLevelAccessor, p_21435_, p_21436_, p_21437_, p_21438_);
     }
     public void setDefaultLinkage(ServerLevelAccessor level){
         if (level instanceof ServerLevel serverLevel){
             SporeSavedData data = SporeSavedData.getDataLocation(serverLevel);
-            if (data != null && data.getAmountOfHiveminds() >= SConfig.SERVER.proto_spawn_world_mod.get()){
+            boolean protoWorld = data != null && data.getAmountOfHiveminds() >= SConfig.SERVER.proto_spawn_world_mod.get();
+            boolean matriarch = !MatriarchDataStorage.MATRIARCH_LIST.isEmpty();
+            if (matriarch || protoWorld){
                 this.setLinked(true);
-                if (Math.random() < 0.3 && this instanceof EvolvingInfected evolvingInfected){
+                if (Math.random() < (MatriarchConfig.SERVER.evo_chance_wd.get() * 0.01) && this instanceof EvolvingInfected evolvingInfected){
                     if (evolvingInfected instanceof EvolvedInfected){
                         this.setEvoPoints(this.getEvoPoints()+SConfig.SERVER.min_kills_hyper.get());
                         this.setEvolution(SConfig.SERVER.evolution_age_hyper.get());
@@ -698,7 +563,9 @@ public class Infected extends Monster implements ColdWeakness, ICustomLifeCycleE
                         this.setEvolution(SConfig.SERVER.evolution_age_human.get());
                     }
                 }
-                enchantEquipment(this);
+                if (MatriarchConfig.SERVER.enchantChance_wd.get()){
+                    enchantEquipment();
+                }
             }
         }
     }
@@ -707,29 +574,10 @@ public class Infected extends Monster implements ColdWeakness, ICustomLifeCycleE
             this.setEvoPoints(SConfig.SERVER.min_kills.get());
         }
     }
-    public void teleportToSurface(Level level, Mob entity) {
-        if (level.canSeeSky(entity.blockPosition())){
-            return;
-        }
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(
-                Mth.floor(entity.getX()),
-                level.getMaxBuildHeight(),
-                Mth.floor(entity.getZ())
-        );
 
-        while (pos.getY() > level.getMinBuildHeight()) {
-            pos.move(Direction.DOWN);
-            BlockState state = level.getBlockState(pos);
-            BlockState stateAbove = level.getBlockState(pos.above());
-            if (state.isSolidRender(level, pos) && stateAbove.isAir()) {
-                entity.teleportTo(pos.getX() + 0.5D, pos.getY() + 1.01D, pos.getZ() + 0.5D);
-                return;
-            }
-        }
-    }
-    public void enchantEquipment(LivingEntity living){
-        if (living instanceof ArmedInfected armedInfected){
-            armedInfected.enchantItems(living);
+    public void enchantEquipment(){
+        if (this instanceof ArmedInfected armedInfected){
+            armedInfected.enchantItems(this);
         }
     }
 
@@ -739,37 +587,6 @@ public class Infected extends Monster implements ColdWeakness, ICustomLifeCycleE
             return true;
         }
         return super.hasLineOfSight(entity);
-    }
-    @Override
-    public void dropCustomDeathLoot(DamageSource source, int val, boolean bool) {
-        super.dropCustomDeathLoot(source, val, bool);
-        if (getDropList() == null){return;}
-        if (!getDropList().isEmpty()){
-            for (String str : getDropList()){
-                String[] string = str.split("\\|" );
-                ItemStack itemStack = new ItemStack(Objects.requireNonNull(ForgeRegistries.ITEMS.getValue(new ResourceLocation(string[0]))));
-                int m = 1;
-                if (Integer.parseUnsignedInt(string[2]) == Integer.parseUnsignedInt(string[3])){
-                    int o = Integer.parseUnsignedInt(string[3]);
-                    m = val > 0 ? random.nextInt(o,o+val) : o;
-                } else {if (Integer.parseUnsignedInt(string[2]) >= 1 && Integer.parseUnsignedInt(string[2]) >= 1){
-                    int v1 = Integer.parseUnsignedInt(string[2]);
-                    int v2 = Integer.parseUnsignedInt(string[3]);
-                    float e = m * (0.15f * val);
-                    int i = e > val ? (int) e : val;
-                    m = random.nextInt(v1, v2+i);
-                }}
-                int value = Integer.parseUnsignedInt(string[1])+(val*10);
-                if (Math.random() < (value / 100F)) {
-                    itemStack.setCount(m);
-                    ItemEntity item = new ItemEntity(level(), this.getX() , this.getY(),this.getZ(),itemStack);
-                    item.setPickUpDelay(10);
-                    level().addFreshEntity(item);}}
-        }
-    }
-
-    public String getMutation(){
-        return null;
     }
 
     @Override

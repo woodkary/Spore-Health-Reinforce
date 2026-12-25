@@ -8,6 +8,7 @@ import com.Harbinger.Spore.Sentities.AI.AOEMeleeAttackGoal;
 import com.Harbinger.Spore.Sentities.AI.PullGoal;
 import com.Harbinger.Spore.Sentities.ArmorPersentageBypass;
 import com.Harbinger.Spore.Sentities.BaseEntities.EvolvedInfected;
+import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Sentities.VariantKeeper;
 import com.Harbinger.Spore.Sentities.Variants.SlasherVariants;
 import com.Harbinger.Spore.Sentities.Variants.ThornVariants;
@@ -51,7 +52,7 @@ import java.util.WeakHashMap;
 public class Slasher extends EvolvedInfected implements ArmorPersentageBypass, VariantKeeper {
     private static final EntityDataAccessor<Integer> DATA_ID_TYPE_VARIANT = SynchedEntityData.defineId(Slasher.class, EntityDataSerializers.INT);
     private final WeakHashMap<LivingEntity,Double> screwMap = new WeakHashMap<>();
-    public Slasher(EntityType<? extends Monster> type, Level level) {
+    public Slasher(EntityType<? extends Infected> type, Level level) {
         super(type, level);
     }
 
@@ -234,7 +235,7 @@ public class Slasher extends EvolvedInfected implements ArmorPersentageBypass, V
     public SpawnGroupData finalizeSpawn(ServerLevelAccessor p_146746_, DifficultyInstance p_146747_,
                                         MobSpawnType p_146748_, @Nullable SpawnGroupData p_146749_,
                                         @Nullable CompoundTag p_146750_) {
-        SlasherVariants variant = Util.getRandom(SlasherVariants.values(), this.random);
+        SlasherVariants variant = ProtoAround(level()) ? Util.getRandom(SlasherVariants.values(), this.random) : SlasherVariants.DEFAULT;
         setVariant(variant);
         return super.finalizeSpawn(p_146746_, p_146747_, p_146748_, p_146749_, p_146750_);
     }

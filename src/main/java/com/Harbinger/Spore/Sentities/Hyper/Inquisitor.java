@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Sentities.Hyper;
 
+import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Ssounds;
@@ -29,7 +30,7 @@ import java.util.List;
 public class Inquisitor extends Hyper {
    public static final EntityDataAccessor<Integer> DAMAGE_BONUS = SynchedEntityData.defineId(Inquisitor.class, EntityDataSerializers.INT);
    public static final double inquisitorMaxDamage = SConfig.SERVER.inquisitor_damage.get()*2*SConfig.SERVER.global_damage.get();
-    public Inquisitor(EntityType<? extends Monster> type, Level level) {
+    public Inquisitor(EntityType<? extends Infected> type, Level level) {
         super(type, level);
     }
 

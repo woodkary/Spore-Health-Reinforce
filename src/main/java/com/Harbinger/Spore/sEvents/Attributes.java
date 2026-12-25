@@ -9,8 +9,13 @@ import com.Harbinger.Spore.Sentities.Experiments.Lacerator;
 import com.Harbinger.Spore.Sentities.Experiments.Plagued;
 import com.Harbinger.Spore.Sentities.Experiments.Saugling;
 import com.Harbinger.Spore.Sentities.FallenMultipart.*;
+import com.Harbinger.Spore.Sentities.Fungoid.FungoidBlob;
+import com.Harbinger.Spore.Sentities.Fungoid.Worker;
 import com.Harbinger.Spore.Sentities.Hyper.Grober;
 import com.Harbinger.Spore.Sentities.Hyper.*;
+import com.Harbinger.Spore.Sentities.Matriarch.Matriarch;
+import com.Harbinger.Spore.Sentities.Matriarch.Others.Cradle;
+import com.Harbinger.Spore.Sentities.Matriarch.Others.Sinker;
 import com.Harbinger.Spore.Sentities.Organoids.*;
 import com.Harbinger.Spore.Sentities.Utility.*;
 import com.Harbinger.Spore.Spore;
@@ -112,6 +117,15 @@ public class Attributes {
         event.put(Sentities.VERFALL.get(), Verfalldrachen.createAttributes().build());
         event.put(Sentities.VERFALL_HEAD.get(), DragonHead.createAttributes().build());
         event.put(Sentities.HOLLEN.get(), Hollenhund.createAttributes().build());
+        event.put(Sentities.CHARGER.get(), Charger.createAttributes().build());
+        event.put(Sentities.BERSERKER.get(), Berserker.createAttributes().build());
+        event.put(Sentities.MATRIARCH.get(), Matriarch.createAttributes().build());
+        event.put(Sentities.SINKER.get(), Sinker.createAttributes().build());
+        event.put(Sentities.CRADLE.get(), Cradle.createAttributes().build());
+        event.put(Sentities.UBER.get(), Uber.createAttributes().build());
+        event.put(Sentities.PTERO.get(), Ptero.createAttributes().build());
+        event.put(Sentities.FUNGOID_BLOB.get(), FungoidBlob.createAttributes().build());
+        event.put(Sentities.WORKER.get(), Worker.createAttributes().build());
     }
 }
 

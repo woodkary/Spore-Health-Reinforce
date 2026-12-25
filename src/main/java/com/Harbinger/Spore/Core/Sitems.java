@@ -152,6 +152,8 @@ public class Sitems {
             () -> new OrganItem("spore.scanner.organ.fins","spore:anatomy_act_14"));
     public  static final RegistryObject<Item> HYPERBOLIZED_LIVER = ITEMS.register("hyperbolized_liver",
             () -> new OrganItem("spore.scanner.organ.hyperbolized_liver","spore:anatomy_act_15"));
+    public  static final RegistryObject<Item> MATRIARCH_NEOCORTEX_FRAGMENT = ITEMS.register("matriarch_neocortex_fragment",
+            () -> new BaseItem(new Item.Properties()));
     public  static final RegistryObject<Item> RESPIRATOR = ITEMS.register("respirator",
             () -> new BaseItem(new Item.Properties()));
     public  static final RegistryObject<Item> SAUSAGE = ITEMS.register("sausage",
@@ -159,7 +161,7 @@ public class Sitems {
                     .effect(()-> new MobEffectInstance(MobEffects.ABSORPTION,300,1),1f).meat().build())));
     public  static final RegistryObject<Item> FIBER_STEW = ITEMS.register("fiber_stew",
             () -> hiddenItem("com.Harbinger.Spore.Sitems.BowlItem", new Class<?>[]{Item.Properties.class},
-                    new Item.Properties().stacksTo(16).food(new FoodProperties.Builder().nutrition(6).saturationMod(1.5F).effect(()-> new MobEffectInstance(Seffects.MYCELIUM.get(),200,0),0.4f)
+                    new Item.Properties().stacksTo(16).food(new FoodProperties.Builder().nutrition(6).saturationMod(0.8F).effect(()-> new MobEffectInstance(Seffects.MYCELIUM.get(),200,0),0.4f)
                             .effect(()-> new MobEffectInstance(MobEffects.REGENERATION,300,0),1f).meat().build())));
     public  static final RegistryObject<Item> HEART_KEBAB = ITEMS.register("heart_kebab",
             () -> new BaseItem(new Item.Properties().stacksTo(16).food(new FoodProperties.Builder().nutrition(2).saturationMod(0.4F).effect(()-> new MobEffectInstance(Seffects.MYCELIUM.get(),200,0),0.4f)
@@ -168,7 +170,7 @@ public class Sitems {
             () -> new BaseItem(new Item.Properties().stacksTo(16).food(new FoodProperties.Builder().nutrition(8).saturationMod(1.2F).effect(()-> new MobEffectInstance(Seffects.MYCELIUM.get(),200,0),0.4f)
                     .effect(()-> new MobEffectInstance(MobEffects.HEALTH_BOOST,300,1),1f).meat().build())));
     public  static final RegistryObject<Item> ROASTED_TUMOR = ITEMS.register("roasted_tumor",
-            () -> new BaseItem(new Item.Properties().stacksTo(16).food(new FoodProperties.Builder().nutrition(10).saturationMod(1.8F).effect(()-> new MobEffectInstance(Seffects.MYCELIUM.get(),200,0),0.4f)
+            () -> new BaseItem(new Item.Properties().stacksTo(16).food(new FoodProperties.Builder().nutrition(10).saturationMod(1F).effect(()-> new MobEffectInstance(Seffects.MYCELIUM.get(),200,0),0.4f)
                     .effect(()-> new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE,300,1),1f).meat().build())));
     public  static final RegistryObject<Item> VIGIL_EYE_SOUP = ITEMS.register("vigil_eye_soup",
             () -> hiddenItem("com.Harbinger.Spore.Sitems.BowlItem", new Class<?>[]{Item.Properties.class},
@@ -178,10 +180,10 @@ public class Sitems {
             () -> new BaseItem(new Item.Properties().stacksTo(8).food(new FoodProperties.Builder().nutrition(4).saturationMod(1.2F).meat().alwaysEat().build())));
     public  static final RegistryObject<Item> BRAIN_NOODLES = ITEMS.register("brain_noodles",
             () -> hiddenItem("com.Harbinger.Spore.Sitems.BowlItem", new Class<?>[]{Item.Properties.class},
-                    new Item.Properties().stacksTo(16).food(new FoodProperties.Builder().nutrition(10).saturationMod(2F).effect(()-> new MobEffectInstance(Seffects.MYCELIUM.get(),200,0),0.4f)
+                    new Item.Properties().stacksTo(16).food(new FoodProperties.Builder().nutrition(5).saturationMod(1.2F).effect(()-> new MobEffectInstance(Seffects.MYCELIUM.get(),200,0),0.4f)
                             .effect(()-> new MobEffectInstance(MobEffects.DIG_SPEED,300,1),1f).meat().build())));
     public  static final RegistryObject<Item> FRIED_WING_MEMBRANE = ITEMS.register("fried_wing_membrane",
-            () -> new BaseItem(new Item.Properties().stacksTo(16).food(new FoodProperties.Builder().nutrition(10).saturationMod(3F).effect(()-> new MobEffectInstance(Seffects.MYCELIUM.get(),200,0),0.4f)
+            () -> new BaseItem(new Item.Properties().stacksTo(16).food(new FoodProperties.Builder().nutrition(6).saturationMod(0.75f).effect(()-> new MobEffectInstance(Seffects.MYCELIUM.get(),200,0),0.4f)
                     .effect(()-> new MobEffectInstance(MobEffects.SLOW_FALLING,300,1),1f).meat().build())));
     public  static final RegistryObject<Item> BIOMASS_BACON = ITEMS.register("biomass_bacon",
             () -> new BaseItem(new Item.Properties().food(new FoodProperties.Builder().nutrition(4).saturationMod(0.5F).effect(()-> new MobEffectInstance(Seffects.MYCELIUM.get(),200,0),0.4f)
@@ -195,10 +197,10 @@ public class Sitems {
                             .effect(()-> new MobEffectInstance(MobEffects.REGENERATION,400,2),1f).meat().build()).stacksTo(16)));
     public  static final RegistryObject<Item> FUNGAL_SAUCE = ITEMS.register("fungal_sauce",
             () -> hiddenItem("com.Harbinger.Spore.Sitems.BowlItem", new Class<?>[]{Item.Properties.class},
-                    new Item.Properties().food(new FoodProperties.Builder().nutrition(6).saturationMod(6F).effect(()-> new MobEffectInstance(Seffects.MYCELIUM.get(),400,0),1f)
+                    new Item.Properties().food(new FoodProperties.Builder().nutrition(6).saturationMod(2F).effect(()-> new MobEffectInstance(Seffects.MYCELIUM.get(),400,0),1f)
                             .meat().build()).stacksTo(16)));
     public  static final RegistryObject<Item> SLICE_OF_HEARTPIE = ITEMS.register("slice_of_heartpie",
-            () -> new BaseItem(new Item.Properties().food(new FoodProperties.Builder().nutrition(6).saturationMod(3F).effect(()-> new MobEffectInstance(Seffects.MYCELIUM.get(),200,0),0.4f)
+            () -> new BaseItem(new Item.Properties().food(new FoodProperties.Builder().nutrition(6).saturationMod(1.2f).effect(()-> new MobEffectInstance(Seffects.MYCELIUM.get(),200,0),0.4f)
                     .effect(()-> new MobEffectInstance(MobEffects.HEALTH_BOOST,100,1),1f)
                     .effect(()-> new MobEffectInstance(MobEffects.REGENERATION,200,1),1f).meat().build())));
     public  static final RegistryObject<Item> FUNGAL_BURGER = ITEMS.register("fungal_burger",
@@ -234,7 +236,7 @@ public class Sitems {
             () -> new BaseItem(new Item.Properties()));
     public  static final RegistryObject<Item> DECAYED_LIMBS = ITEMS.register("decayed_limbs",
             () -> hiddenItem("com.Harbinger.Spore.Sitems.DecayedLimbs", new Class<?>[]{Item.Properties.class},
-                    new Item.Properties().food(new FoodProperties.Builder().nutrition(4).saturationMod(1F).effect(()-> new MobEffectInstance(Seffects.MYCELIUM.get(),200,0),0.4f)
+                    new Item.Properties().food(new FoodProperties.Builder().nutrition(4).saturationMod(1F).effect(()-> new MobEffectInstance(Seffects.MYCELIUM.get(),200,1),0.4f)
                             .effect(()-> new MobEffectInstance(MobEffects.ABSORPTION,300,1),1f).meat().build())));
     public static final RegistryObject<Item> HEART_PIE = block(Sblocks.HEART_PIE);
 
@@ -328,6 +330,8 @@ public class Sitems {
             () -> hiddenSpawnEgg(Sentities.PROTECTOR,-965262544,SpawnEggType.EVOLVED));
     public  static final RegistryObject<Item> GARG_SPAWNEGG = ITEMS.register("garg_spawnegg",
             () -> hiddenSpawnEgg(Sentities.GARGOYLE,-923123323,SpawnEggType.EVOLVED));
+    public  static final RegistryObject<Item> CHARGER_SPAWNEGG = ITEMS.register("charger_spawnegg",
+            () -> hiddenSpawnEgg(Sentities.CHARGER,-235435433,SpawnEggType.EVOLVED));
 
     public  static final RegistryObject<Item> SCENT_SPAWNEGG = ITEMS.register("scent_spawnegg",
             () -> hiddenSpawnEgg(Sentities.SCENT,-1,SpawnEggType.UNKNOWN));
@@ -386,6 +390,12 @@ public class Sitems {
     public  static final RegistryObject<Item> HIVE_SPAWNEGG = ITEMS.register("hive_spawnegg",
             () -> hiddenSpawnEgg(Sentities.HIVETUMOR,321344,SpawnEggType.ORGANOID));
 
+    public  static final RegistryObject<Item> SINKER_SPAWNEGG = ITEMS.register("sinker_spawnegg",
+            () -> hiddenSpawnEgg(Sentities.SINKER,534534,SpawnEggType.ORGANOID));
+
+    public  static final RegistryObject<Item> CRADLE_SPAWNEGG = ITEMS.register("cradle_spawnegg",
+            () -> hiddenSpawnEgg(Sentities.CRADLE,4564564,SpawnEggType.ORGANOID));
+
     public  static final RegistryObject<Item> WENDIGO_SPAWNEGG = ITEMS.register("wendigo_spawnegg",
             () -> hiddenSpawnEgg(Sentities.WENDIGO,-354345818,SpawnEggType.HYPER));
 
@@ -409,6 +419,15 @@ public class Sitems {
 
     public  static final RegistryObject<Item> HOLLEN_SPAWNEGG = ITEMS.register("hollen_spawnegg",
             () -> hiddenSpawnEgg(Sentities.HOLLEN,-124354364,SpawnEggType.HYPER));
+
+    public  static final RegistryObject<Item> BERSERKER_SPAWNEGG = ITEMS.register("berserker_spawnegg",
+            () -> hiddenSpawnEgg(Sentities.BERSERKER,-765355,SpawnEggType.HYPER));
+
+    public  static final RegistryObject<Item> PTERO_SPAWNEGG = ITEMS.register("ptero_spawnegg",
+            () -> hiddenSpawnEgg(Sentities.PTERO,-1243123,SpawnEggType.HYPER));
+
+    public  static final RegistryObject<Item> UBER_SPAWNEGG = ITEMS.register("uber_spawnegg",
+            () -> hiddenSpawnEgg(Sentities.UBER,-5435345,SpawnEggType.HYPER));
 
     public  static final RegistryObject<Item> SIEGER_SPAWNEGG = ITEMS.register("sieger_spawnegg",
             () -> hiddenSpawnEgg(Sentities.SIEGER,244208,SpawnEggType.CALAMITY));
@@ -436,6 +455,12 @@ public class Sitems {
 
     public  static final RegistryObject<Item> VERFALL_SPAWNEGG = ITEMS.register("verfall_spawnegg",
             () -> hiddenSpawnEgg(Sentities.VERFALL,345346642,SpawnEggType.CALAMITY));
+
+    public  static final RegistryObject<Item> MATRIARCH_SPAWNEGG = ITEMS.register("matriarch_spawnegg",
+            () -> hiddenSpawnEgg(Sentities.MATRIARCH,-1,SpawnEggType.DIVINITY));
+
+    public  static final RegistryObject<Item> WORKER = ITEMS.register("worker_spawnegg",
+            () -> hiddenSpawnEgg(Sentities.WORKER,543634442,SpawnEggType.FUNGOID));
 
     public  static final RegistryObject<Item> ACID = ITEMS.register("acid",
             () -> new Item( new Item.Properties()));
@@ -703,6 +728,7 @@ public class Sitems {
     public static final RegistryObject<Item> ZOAHOLIC = Exceptions(Sblocks.ZOAHOLIC);
     public static final RegistryObject<Item> INCUBATOR = Exceptions(Sblocks.INCUBATOR);
     public static final RegistryObject<Item> SURGERY_TABLE = Exceptions(Sblocks.SURGERY_TABLE);
+    public static final RegistryObject<Item> TOD = Exceptions(Sblocks.TOD);
     public static final RegistryObject<Item> CABINET = Techblock(Sblocks.CABINET);
     public static final RegistryObject<Item> LAB_BLOCK = Techblock(Sblocks.LAB_BLOCK);
     public static final RegistryObject<Item> LAB_BLOCK1 = Techblock(Sblocks.LAB_BLOCK1);
@@ -745,6 +771,10 @@ public class Sitems {
     public static final RegistryObject<Item> ROTTEN_GRASS = block(Sblocks.ROTTEN_GRASS);
     public static final RegistryObject<Item> ROTTEN_FERN = block(Sblocks.ROTTEN_FERN);
     public static final RegistryObject<Item> ROTTEN_CROPS = block(Sblocks.ROTTEN_CROPS);
+    public static final RegistryObject<Item> ROTTEN_PUMPKIN = block(Sblocks.ROTTEN_PUMPKIN);
+    public static final RegistryObject<Item> ROTTEN_MELON = block(Sblocks.ROTTEN_MELON);
+    public static final RegistryObject<Item> DEPLETED_ORE = block(Sblocks.DEPLETED_ORE);
+    public static final RegistryObject<Item> DEPLETED_DEEPSLATE_ORE = block(Sblocks.DEPLETED_DEEPSLATE_ORE);
     public static final RegistryObject<Item> ROOTED_BIOMASS = block(Sblocks.ROOTED_BIOMASS);
     public static final RegistryObject<Item> BIOMASS_BLOCK = block(Sblocks.BIOMASS_BLOCK);
     public static final RegistryObject<Item> CALCIFIED_BIOMASS_BLOCK = block(Sblocks.CALCIFIED_BIOMASS_BLOCK);
@@ -795,6 +825,7 @@ public class Sitems {
     public static final RegistryObject<Item> LUNGS = block(Sblocks.LUNGS);
     public static final RegistryObject<Item> ACIDIC_SACK = block(Sblocks.ACIDIC_SACK);
     public static final RegistryObject<Item> GLOWSHROOM = block(Sblocks.GLOWSHROOM);
+    public static final RegistryObject<Item> DROWNED_LIGHT = block(Sblocks.DROWNED_LIGHT);
     public static final RegistryObject<Item> BILE_LUMP = block(Sblocks.BILE_LUMP);
 
 }

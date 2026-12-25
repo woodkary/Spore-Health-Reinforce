@@ -94,6 +94,7 @@ import net.minecraftforge.event.entity.*;
 import net.minecraftforge.event.entity.EntityEvent;
 import net.minecraftforge.event.entity.living.*;
 import net.minecraftforge.event.entity.player.*;
+import net.minecraftforge.event.level.ChunkEvent;
 import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.Event;
@@ -141,7 +142,8 @@ public class HandlerEvents {
                 for (Player player : players.getPlayers()){
                     if (player instanceof ServerPlayer serverPlayer){
                         boolean postProto = !SporeSavedData.getHiveminds().isEmpty();
-                        SporePacketHandler.sendToClient(new SongInitializingPacket(-1,false,postProto),serverPlayer);
+                        boolean matriarch = !MatriarchDataStorage.MATRIARCH_LIST.isEmpty();
+                        SporePacketHandler.sendToClient(new SongInitializingPacket(-1,false,matriarch ? 2 : postProto ? 1 : 0),serverPlayer);
                     }
                 }
             }
@@ -156,6 +158,7 @@ public class HandlerEvents {
         List<Hyper> hyper = new ArrayList<>();
         List<Organoid> organoid = new ArrayList<>();
         List<ScentEntity> scent = new ArrayList<>();
+        List<Fungoid> fungoid = new ArrayList<>();
 
         for (Entity entity : level.getAllEntities()) {
             if (!SConfig.SERVER.despawn_blacklist.get().contains(entity.getEncodeId()) &&
@@ -166,6 +169,7 @@ public class HandlerEvents {
                 else if (entity instanceof Hyper h) hyper.add(h);
                 else if (entity instanceof ScentEntity s) scent.add(s);
                 else if (entity instanceof Infected i) infected.add(i);
+                else if (entity instanceof Fungoid i) fungoid.add(i);
                 else if (entity instanceof AcidBall i) projectileExcess.add(i);
                 else if (entity instanceof BileProjectile i) projectileExcess.add(i);
                 else if (entity instanceof StingerProjectile i) projectileExcess.add(i);
@@ -181,6 +185,7 @@ public class HandlerEvents {
         despawnExcess(level, hyper, SConfig.SERVER.max_hyper_cap.get());
         despawnExcess(level, organoid, SConfig.SERVER.max_organoid_cap.get());
         despawnExcess(level, scent, SConfig.SERVER.max_scent_cap.get());
+        despawnExcess(level, fungoid, SConfig.SERVER.max_fungoid_cap.get());
         despawnExcess(level, projectileExcess, 100);
     }
 
@@ -212,11 +217,17 @@ public class HandlerEvents {
                 despawns++;
             }
         }
-        System.out.println("Despawned " + despawns + " mobs in level: " + level.dimension().location());
+        List<Proto> protos = SporeSavedData.getHiveminds();
+        for (Proto proto : protos){
+            if (proto.getDormant()){
+                proto.addBiomass(despawns);
+            }
+        }
     }
     @SubscribeEvent
     public static void onWorldLoad(LevelEvent.Load event) {
         if (event.getLevel() instanceof ServerLevel level) {
+            MatriarchDataStorage.getDataLocation(level);
             SporeSavedData data = SporeSavedData.get(level);
             for (ChunkLoadRequest request : data.getRequests()) {
                 if (request.isExpired() || !request.getDimensionKey().equals(level.dimension())) {
@@ -231,6 +242,38 @@ public class HandlerEvents {
                     ChunkLoaderHelper.forceChunk(level, pos);
                 }
             }
+        }
+    }
+
+    @SubscribeEvent
+    public static void onChunkLoad(ChunkEvent.Load event) {
+        if (!(event.getLevel() instanceof ServerLevel level)){
+            return;
+        }
+        MatriarchDataStorage dataStorage = MatriarchDataStorage.getDataLocation(level);
+        if (!dataStorage.getGlobalCull()){
+            return;
+        }
+        if (level.isClientSide()) return;
+        ChunkPos chunkPos = event.getChunk().getPos();
+        int minX = chunkPos.getMinBlockX();
+        int minZ = chunkPos.getMinBlockZ();
+        int maxX = minX + 15;
+        int maxZ = minZ + 15;
+
+        AABB box = new AABB(
+                minX, level.getMinBuildHeight(), minZ,
+                maxX + 1, level.getMaxBuildHeight(), maxZ + 1
+        );
+        List<UtilityEntity> entities = event.getLevel().getEntitiesOfClass(UtilityEntity.class,box);
+        for (UtilityEntity entity : entities){
+            if (entity.hasCustomName()){
+                continue;
+            }
+            if (Math.random() < 0.1 && entity instanceof Infected){
+                level.setBlock(entity.getOnPos().above(), Sblocks.REMAINS.get().defaultBlockState(),3);
+            }
+            entity.remove(Entity.RemovalReason.DISCARDED);
         }
     }
 
@@ -641,6 +684,7 @@ public class HandlerEvents {
                                 if (calamity instanceof Gazenbrecher sieger){
                                     player.displayClientMessage(Component.literal("Tongue health "+ sieger.getTongue()+"/"+sieger.getMaxTongue()),false);
                                     player.displayClientMessage(Component.literal("Is adapted to fire "+ sieger.isAdaptedToFire() + " fire points" + sieger.getAdaptationCount()),false);
+                                    player.displayClientMessage(Component.literal("Bile "+ sieger.getBile()),false);
                                 }
                                 if (calamity instanceof Hinderburg sieger){
                                     player.displayClientMessage(Component.literal("Is armed "+ sieger.isArmed()),false);
@@ -1132,13 +1176,13 @@ public class HandlerEvents {
         if (mob.tickCount % 20 != 0)
             return;
         if (mob instanceof Calamity){
-            SporePacketHandler.sendToClient(new SongInitializingPacket(0, true, true), player);
+            SporePacketHandler.sendToClient(new SongInitializingPacket(0, true, 1), player);
         }
         if (mob instanceof Vanguard){
-            SporePacketHandler.sendToClient(new SongInitializingPacket(1, true, true), player);
+            SporePacketHandler.sendToClient(new SongInitializingPacket(1, true, 1), player);
         }
         if (mob instanceof Vigil){
-            SporePacketHandler.sendToClient(new SongInitializingPacket(2, true, true), player);
+            SporePacketHandler.sendToClient(new SongInitializingPacket(2, true, 1), player);
         }
     }
     public static  <T extends Goal> T findGoal(Mob mob, Class<T> goalClass) {

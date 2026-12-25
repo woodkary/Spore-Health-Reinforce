@@ -1,10 +1,8 @@
 package com.Harbinger.Spore.Sentities.EvolvedInfected;
 
 import com.Harbinger.Spore.Compat.srps.SRPJudge;
+import com.Harbinger.Spore.Core.*;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
-import com.Harbinger.Spore.Core.SConfig;
-import com.Harbinger.Spore.Core.Seffects;
-import com.Harbinger.Spore.Core.Ssounds;
 import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
 import com.Harbinger.Spore.Damage.SdamageTypes;
 import com.Harbinger.Spore.ExtremelySusThings.Utilities;
@@ -12,8 +10,11 @@ import com.Harbinger.Spore.Sentities.AI.CalamitiesAI.NoLOSNearestAttackableTarge
 import com.Harbinger.Spore.Sentities.AI.CustomMeleeAttackGoal;
 import com.Harbinger.Spore.Sentities.AI.HurtTargetGoal;
 import com.Harbinger.Spore.Sentities.AI.HybridPathNavigation;
+import com.Harbinger.Spore.Sentities.AI.TransportInfected;
 import com.Harbinger.Spore.Sentities.BaseEntities.EvolvedInfected;
 import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
+import com.Harbinger.Spore.Sentities.BaseEntities.UtilityEntity;
+import com.Harbinger.Spore.Sentities.Carrier;
 import com.Harbinger.Spore.Sentities.VariantKeeper;
 import com.Harbinger.Spore.Sentities.Variants.NaiadVariants;
 import com.Harbinger.Spore.Sentities.WaterInfected;
@@ -32,7 +33,9 @@ import net.minecraft.tags.BiomeTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
@@ -55,13 +58,14 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 
-public class Naiad extends EvolvedInfected implements WaterInfected, VariantKeeper {
+public class Naiad extends EvolvedInfected implements WaterInfected, VariantKeeper, Carrier {
     public static final EntityDataAccessor<BlockPos> TERRITORY = SynchedEntityData.defineId(Naiad.class, EntityDataSerializers.BLOCK_POS);
     private static final EntityDataAccessor<Integer> DATA_ID_TYPE_VARIANT = SynchedEntityData.defineId(Naiad.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> TRIDENT_CHARGE = SynchedEntityData.defineId(Naiad.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> CHARGE_TICKS = SynchedEntityData.defineId(Naiad.class, EntityDataSerializers.INT);
     public int aggroTicks;
     private Vec3 chargeTarget;
+    private int singTicks = 0;
     public Naiad(EntityType<? extends EvolvedInfected> p_33002_, Level p_33003_) {
         super(p_33002_, p_33003_);
         this.moveControl = new NaiadSwimControl(this);
@@ -72,6 +76,12 @@ public class Naiad extends EvolvedInfected implements WaterInfected, VariantKeep
     @Override
     protected void addRegularGoals() {
         super.addRegularGoals();
+        this.goalSelector.addGoal(1,new TransportInfected<>(this,Mob.class, 1.1, List.of(MatriarchConfig.SERVER.basic.get())){
+            @Override
+            public boolean canUse() {
+                return getVariant() == NaiadVariants.HIPPO && super.canUse();
+            }
+        });
         this.goalSelector.addGoal(1, new NaiadChargeGoal(this));
         this.goalSelector.addGoal(3, new BreakBoatsGoal(this,1.2));
         this.goalSelector.addGoal(4, new CustomMeleeAttackGoal(this, 1, false) {
@@ -109,6 +119,10 @@ public class Naiad extends EvolvedInfected implements WaterInfected, VariantKeep
                 return this.mob.getBoundingBox().inflate(targetDistance);
             }
         });
+    }
+
+    public int getSingTicks(){
+        return singTicks;
     }
 
     @Override
@@ -208,6 +222,9 @@ public class Naiad extends EvolvedInfected implements WaterInfected, VariantKeep
         double val = getVariant() == NaiadVariants.TRITON ? 1.2 : 1;
         double health = SConfig.SERVER.naiad_hp.get() * val * SConfig.SERVER.global_health.get();
         double armor = SConfig.SERVER.naiad_armor.get() * val * SConfig.SERVER.global_armor.get();
+        if (getVariant() == NaiadVariants.TURTLE){
+            armor = armor * 2f;
+        }
 
         AttributeInstance healthAttr = this.getAttribute(Attributes.MAX_HEALTH);
         AttributeInstance armorAttr = this.getAttribute(Attributes.ARMOR);
@@ -245,7 +262,7 @@ public class Naiad extends EvolvedInfected implements WaterInfected, VariantKeep
 
     @Override
     public @Nullable SpawnGroupData finalizeSpawn(ServerLevelAccessor serverLevelAccessor, DifficultyInstance p_21435_, MobSpawnType p_21436_, @Nullable SpawnGroupData p_21437_, @Nullable CompoundTag p_21438_) {
-        NaiadVariants variant = Util.getRandom(NaiadVariants.values(), this.random);
+        NaiadVariants variant =ProtoAround(level()) ? Util.getRandom(NaiadVariants.values(), this.random) : NaiadVariants.DEFAULT;
         setVariant(variant);
         return super.finalizeSpawn(serverLevelAccessor, p_21435_, p_21436_, p_21437_, p_21438_);
     }
@@ -569,11 +586,72 @@ public class Naiad extends EvolvedInfected implements WaterInfected, VariantKeep
         }
     }
     @Override
+    public void aiStep() {
+        super.aiStep();
+        if (this.singTicks > 0) {
+            --this.singTicks;
+            for (int i = 0;i< random.nextInt(3,8);i++){
+                double val = (random.nextDouble() - random.nextDouble()) * 4;
+                Vec3 vec3 = this.position().add(val,0.5,val);
+                level().addParticle(
+                        ParticleTypes.NOTE,
+                        vec3.x, vec3.y, vec3.z, 0, 0.01, 0
+                );
+            }
+        }
+    }
+    public void handleEntityEvent(byte value) {
+        if (value == 4) {
+            this.singTicks = 10;
+        }else {
+            super.handleEntityEvent(value);
+        }
+    }
+
+    @Override
+    protected void positionRider(Entity entity, MoveFunction p_19958_) {
+        super.positionRider(entity, p_19958_);
+        if (tickCount % 200 == 0 && entity instanceof LivingEntity living){
+            living.addEffect(new MobEffectInstance(MobEffects.WATER_BREATHING,600,0,false,false));
+        }
+    }
+
+    void handleSirenNaiad(LivingEntity target, ServerLevel serverLevel){
+        this.singTicks = 10;
+        this.level().broadcastEntityEvent(this, (byte)4);
+        target.addEffect(new MobEffectInstance(Seffects.MYCELIUM.get(),100,1));
+        target.addEffect(new MobEffectInstance(MobEffects.CONFUSION,40,1));
+        Vec3 end = target.position().add(0, target.getEyeHeight() * 0.5, 0);
+        Vec3 vec3 = position();
+        Vec3 direction = end.subtract(vec3);
+        for (int i = 0; i <= 20; i++) {
+            double progress = i / 20.0;
+            double px = vec3.x + direction.x * progress;
+            double py = vec3.y + direction.y * progress;
+            double pz = vec3.z + direction.z * progress;
+
+            serverLevel.sendParticles(
+                    ParticleTypes.BUBBLE,
+                    px, py, pz,1,0, 0, 0, 0
+            );
+        }
+    }
+    @Override
     public void tick() {
         super.tick();
+        if (tickCount % 200 == 0 && getVariant() == NaiadVariants.TURTLE){
+            AABB aabb = getBoundingBox().inflate(8);
+            List<LivingEntity> entities  = level().getEntitiesOfClass(LivingEntity.class,aabb,entity -> entity instanceof Infected || entity instanceof UtilityEntity);
+            for (LivingEntity living : entities){
+                living.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE,200,0,false,false));
+            }
+        }
         LivingEntity target = this.getTarget();
         if (target != null) {
             aggroTicks = 300;
+            if (tickCount % 100 == 0 && getVariant() == NaiadVariants.BLOWING && hasLineOfSight(target) && !target.isBlocking() && level() instanceof ServerLevel serverLevel){
+                handleSirenNaiad(target,serverLevel);
+            }
         } else if (aggroTicks > 0) {
             aggroTicks--;
         }

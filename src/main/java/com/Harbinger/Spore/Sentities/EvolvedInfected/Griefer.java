@@ -55,7 +55,7 @@ public class Griefer extends EvolvedInfected implements VariantKeeper {
     private int swell;
     private final int maxSwell = 30;
 
-    public Griefer(EntityType<? extends Monster> type, Level level) {
+    public Griefer(EntityType<? extends Infected> type, Level level) {
         super(type, level);
     }
 
@@ -259,7 +259,7 @@ public class Griefer extends EvolvedInfected implements VariantKeeper {
     }
 
     private GrieferVariants getSpawnVariant(){
-        GrieferVariants variants = Util.getRandom(GrieferVariants.values(), this.random);
+        GrieferVariants variants = ProtoAround(level()) ? Util.getRandom(GrieferVariants.values(), this.random) : GrieferVariants.DEFAULT;
         if (variants == GrieferVariants.TOXIC || variants == GrieferVariants.RADIOACTIVE){
             if (checkForNucMod()){
                 return GrieferVariants.RADIOACTIVE;

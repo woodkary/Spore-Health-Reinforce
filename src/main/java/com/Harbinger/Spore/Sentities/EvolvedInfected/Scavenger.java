@@ -2,6 +2,7 @@ package com.Harbinger.Spore.Sentities.EvolvedInfected;
 
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.SConfig;
+import com.Harbinger.Spore.Core.Sentities;
 import com.Harbinger.Spore.Core.Ssounds;
 import com.Harbinger.Spore.ExtremelySusThings.Utilities;
 import com.Harbinger.Spore.Sentities.AI.CustomMeleeAttackGoal;
@@ -9,8 +10,12 @@ import com.Harbinger.Spore.Sentities.AI.NeuralProcessing.Experimental.ExpAirPath
 import com.Harbinger.Spore.Sentities.BaseEntities.EvolvedInfected;
 import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Sentities.BaseEntities.UtilityEntity;
+import com.Harbinger.Spore.Sentities.EvolvingInfected;
 import com.Harbinger.Spore.Sentities.FlyingInfected;
+import com.Harbinger.Spore.Sentities.Hyper.Inquisitor;
+import com.Harbinger.Spore.Sentities.Hyper.Ptero;
 import com.Harbinger.Spore.Sentities.MovementControls.InfectedArialMovementControl;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -25,12 +30,13 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.Collection;
 import java.util.List;
 
-public class Scavenger extends EvolvedInfected implements FlyingInfected {
+public class Scavenger extends EvolvedInfected implements FlyingInfected, EvolvingInfected {
     private int screams;
     private int ticksAggressive;
-    public Scavenger(EntityType<? extends Monster> type, Level level) {
+    public Scavenger(EntityType<? extends Infected> type, Level level) {
         super(type, level);
         this.moveControl = new InfectedArialMovementControl(this , 20,false);
         this.navigation = new ExpAirPathNavigation(this,level);
@@ -84,6 +90,7 @@ public class Scavenger extends EvolvedInfected implements FlyingInfected {
     @Override
     public void tick() {
         super.tick();
+        this.tickHyperEvolution(this);
         LivingEntity living = this.getTarget();
         if (living != null && !canAttack()){
             moveToTarget(living, 150);
@@ -111,6 +118,23 @@ public class Scavenger extends EvolvedInfected implements FlyingInfected {
         for (Entity entity : infected){
             if (entity instanceof Infected infected1 && infected1.getTarget() == null){infected1.setTarget(living);}
         }
+    }
+    @Override
+    public void HyperEvolve(LivingEntity living) {
+        Ptero ptero = new Ptero(Sentities.PTERO.get(),this.level());
+        Collection<MobEffectInstance> collection = this.getActiveEffects();
+        for(MobEffectInstance mobeffectinstance : collection) {
+            ptero.addEffect(new MobEffectInstance(mobeffectinstance));
+        }
+        ptero.setKills(this.getKills());
+        ptero.setEvoPoints(this.getEvoPoints()-SConfig.SERVER.min_kills_hyper.get());
+        ptero.setCustomName(this.getCustomName());
+        ptero.setPos(this.getX(),this.getY(),this.getZ());
+        if (this.level() instanceof ServerLevel serverLevel)
+            ptero.finalizeSpawn(serverLevel,serverLevel.getCurrentDifficultyAt(this.getOnPos()), MobSpawnType.CONVERSION,null,null);
+        this.level().addFreshEntity(ptero);
+        this.discard();
+        EvolvingInfected.super.HyperEvolve(living);
     }
 
     @Override

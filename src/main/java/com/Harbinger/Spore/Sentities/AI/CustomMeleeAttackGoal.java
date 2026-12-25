@@ -16,7 +16,7 @@ public class CustomMeleeAttackGoal extends Goal implements ASMSetHealthMeleeAtta
     protected final PathfinderMob mob;
     private final double speedModifier;
     private final boolean followingTargetEvenIfNotSeen;
-    private Path path;
+    public Path path;
     private double pathedTargetX;
     private double pathedTargetY;
     private double pathedTargetZ;

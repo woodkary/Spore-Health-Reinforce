@@ -55,7 +55,7 @@ public class UtilityEntity extends PathfinderMob implements ICustomLifeCycleEnti
         return true;
     }
     public List<? extends String> getDropList(){
-        return null;
+        return List.of();
     }
 
     @Override
@@ -93,6 +93,10 @@ public class UtilityEntity extends PathfinderMob implements ICustomLifeCycleEnti
             return Pose.STANDING;
         }
         return res;
+    }
+    @Override
+    public boolean hasPose(Pose p_217004_) {
+        return this.getPose() == p_217004_;
     }
     @Override
     protected void defineSynchedData() {

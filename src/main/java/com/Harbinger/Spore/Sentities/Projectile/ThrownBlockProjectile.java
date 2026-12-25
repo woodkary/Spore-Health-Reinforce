@@ -91,9 +91,11 @@ public class ThrownBlockProjectile extends Projectile {
         super.onHitEntity(result);
         if (!level().isClientSide && result.getEntity() instanceof LivingEntity livingEntity){
             BlockPos pos = new BlockPos((int) this.getX(), (int) this.getY(), (int) this.getZ());
+            float damage = entityData.get(DAMAGE);
+            float modifier = 1 + (0.25f * entityData.get(STATE).getDestroySpeed(level(),pos));
             LivingEntity owner = this.getOwner() instanceof LivingEntity livingEntity1 ? livingEntity1 : null;
             SporeAttackUtil.INSTANCE.attack(livingEntity, owner, level().damageSources().mobProjectile(this, owner),
-                    entityData.get(DAMAGE)*entityData.get(STATE).getDestroySpeed(level(),pos));
+                    damage * modifier);
             FallingBlockEntity.fall(level(),pos,entityData.get(STATE));
             this.discard();
         }

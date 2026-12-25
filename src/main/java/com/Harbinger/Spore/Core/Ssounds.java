@@ -9,10 +9,16 @@ import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public class Ssounds {
     public static final DeferredRegister<SoundEvent> SOUNDS =
             DeferredRegister.create(ForgeRegistries.SOUND_EVENTS, Spore.MODID);
     public static void register(IEventBus eventBus) {SOUNDS.register(eventBus);}
+    private static List<SoundEvent> defaultPlaylistCache;
+    private static List<SoundEvent> postPlaylistCache;
+    private static List<SoundEvent> postMatriarchPlaylistCache;
 
     private static RegistryObject<SoundEvent> soundRegistry(String id){
         return SOUNDS.register(id, () -> SoundEvent.createVariableRangeEvent(new ResourceLocation(Spore.MODID, id)));
@@ -387,6 +393,58 @@ public class Ssounds {
 
     public static final RegistryObject<SoundEvent> TERRORISER_PROJECTILE = soundRegistry("terroriser_projectile");
 
+    public static final RegistryObject<SoundEvent> CHARGER_AMBIENT = soundRegistry("charger_ambient");
+
+    public static final RegistryObject<SoundEvent> CHARGER_EARS = soundRegistry("charger_ears");
+
+    public static final RegistryObject<SoundEvent> CHARGER_ECO = soundRegistry("charger_eco");
+
+    public static final RegistryObject<SoundEvent> UBER_AMBIENT = soundRegistry("uber_ambient");
+
+    public static final RegistryObject<SoundEvent> MATRIARCH_AMBIENT = soundRegistry("matriarch_ambient");
+
+    public static final RegistryObject<SoundEvent> MATRIARCH_OPENING = soundRegistry("matriarch_opening");
+
+    public static final RegistryObject<SoundEvent> MATRIARCH_GRAB = soundRegistry("matriarch_grab");
+
+    public static final RegistryObject<SoundEvent> MATRIARCH_ROAR = soundRegistry("matriarch_roar");
+
+    public static final RegistryObject<SoundEvent> MATRIARCH_RETRACT = soundRegistry("matriarch_retract");
+
+    public static final RegistryObject<SoundEvent> MATRIARCH_TELEGRAPH_RANGED = soundRegistry("matriarch_telegraph_ranged");
+
+    public static final RegistryObject<SoundEvent> MATRIARCH_TELEGRAPH_MELEE = soundRegistry("matriarch_telegraph_melee");
+
+    public static final RegistryObject<SoundEvent> MATRIARCH_SWIPE = soundRegistry("matriarch_swipe");
+
+    public static final RegistryObject<SoundEvent> MATRIARCH_IMPACT = soundRegistry("matriarch_impact");
+
+    public static final RegistryObject<SoundEvent> MATRIARCH_COOLING_TENTACLES = soundRegistry("matriarch_cooling_tentacles");
+
+    public static final RegistryObject<SoundEvent> MATRIARCH_DEATH_START = soundRegistry("matriarch_death_start");
+
+    public static final RegistryObject<SoundEvent> MATRIARCH_DEATH_FINAL = soundRegistry("matriarch_death_final");
+
+    public static final RegistryObject<SoundEvent> CRADLE_AMBIENT = soundRegistry("cradle_ambient");
+
+    public static final RegistryObject<SoundEvent> PTERA_AMBIENT = soundRegistry("ptera_ambient");
+
+    public static final RegistryObject<SoundEvent> PTERA_SHOT = soundRegistry("ptera_shot");
+
+    public static final RegistryObject<SoundEvent> BERSERKER_AMBIENT = soundRegistry("berserker_ambient");
+
+    public static final RegistryObject<SoundEvent> BERSERKER_HIT = soundRegistry("berserker_hit");
+
+    public static final RegistryObject<SoundEvent> BERSERKER_ECHOLOCATION = soundRegistry("berserker_echolocation");
+
+    public static final RegistryObject<SoundEvent> BERSERKER_EARS = soundRegistry("berserker_ears");
+
+    public static final RegistryObject<SoundEvent> WORKER_AMBIENT = soundRegistry("worker_ambient");
+
+    public static final RegistryObject<SoundEvent> FUNGOID_HURT = soundRegistry("fungoid_hurt");
+
+    public static final RegistryObject<SoundEvent> TGP_ACTIVE = soundRegistry("tgp_active");
+
     public static final RegistryObject<SoundEvent> BANE_OF_SETTLEMENT = soundRegistry("bane_of_settlement");
     public static final RegistryObject<SoundEvent> BICENTENNIAL = soundRegistry("bicentennial");
     public static final RegistryObject<SoundEvent> BROKEN_REFLECTION = soundRegistry("broken_reflection");
@@ -425,6 +483,116 @@ public class Ssounds {
     public static final RegistryObject<SoundEvent> VIRULENT_VIGIL = soundRegistry("virulent_vigil");
     public static final RegistryObject<SoundEvent> WHISPERS = soundRegistry("whispers");
     public static final RegistryObject<SoundEvent> WHAT_WE_BECOME = soundRegistry("what_we_become");
+    public static final RegistryObject<SoundEvent> BIOINTEGRATION = soundRegistry("biointegration");
+    public static final RegistryObject<SoundEvent> CALCIFIED = soundRegistry("calcified");
+    public static final RegistryObject<SoundEvent> MEMORY = soundRegistry("memory");
+    public static final RegistryObject<SoundEvent> MYCOTHERAPY = soundRegistry("mycotherapy");
+    public static final RegistryObject<SoundEvent> PERSEVERE = soundRegistry("persevere");
+    public static final RegistryObject<SoundEvent> THOSE_REMAINING = soundRegistry("those_remaining");
+    public static final RegistryObject<SoundEvent> ABSOLUTION = soundRegistry("absolution");
+    public static final RegistryObject<SoundEvent> BLACK_MOLD = soundRegistry("black_mold");
+    public static final RegistryObject<SoundEvent> BREATHING_HYPHAE = soundRegistry("breathing_hyphae");
+    public static final RegistryObject<SoundEvent> DEINDIVIDUATION = soundRegistry("deindividuation");
+    public static final RegistryObject<SoundEvent> DOMINION = soundRegistry("dominion");
+    public static final RegistryObject<SoundEvent> FINALITY = soundRegistry("finality");
+    public static final RegistryObject<SoundEvent> HEAR_HER_CALL = soundRegistry("hear_her_call");
+    public static final RegistryObject<SoundEvent> MALFORMATION = soundRegistry("malformation");
+    public static final RegistryObject<SoundEvent> MYCOPOTHEOSIS = soundRegistry("mycophotheosis");
+    public static final RegistryObject<SoundEvent> OMNIPRESENT = soundRegistry("omnipresent");
+    public static final RegistryObject<SoundEvent> REASSES = soundRegistry("reasses");
+    public static final RegistryObject<SoundEvent> SUSTAINABILITY = soundRegistry("sustainability");
+    public static final RegistryObject<SoundEvent> SYMBIOSIS = soundRegistry("symbiosis");
+    public static final RegistryObject<SoundEvent> MAKING_CLAIM = soundRegistry("making_claim");
+    public static final RegistryObject<SoundEvent> REPENT = soundRegistry("repent");
+    public static final RegistryObject<SoundEvent> TMR_INTRO = soundRegistry("tmr_intro");
+    public static final RegistryObject<SoundEvent> TMR_PHASE_1 = soundRegistry("tmr_phase_1");
+    public static final RegistryObject<SoundEvent> TMR_PHASE_2 = soundRegistry("tmr_phase_2");
+    public static final RegistryObject<SoundEvent> TMR_PHASE_3 = soundRegistry("tmr_phase_3");
+    public static final RegistryObject<SoundEvent> TMR_PART_1_LOOP = soundRegistry("tmr_part_1_loop");
+    public static final RegistryObject<SoundEvent> TMR_PART_2_LOOP = soundRegistry("tmr_part_2_loop");
+    public static final RegistryObject<SoundEvent> TMR_PART_3_LOOP = soundRegistry("tmr_part_3_loop");
+    public static final RegistryObject<SoundEvent> TMR_END_LEAD = soundRegistry("tmr_end_lead");
+    public static final RegistryObject<SoundEvent> TMR_FINAL_STAND = soundRegistry("tmr_final_stand");
+    public static final RegistryObject<SoundEvent> TMR_DEATH = soundRegistry("tmr_death");
+    public static final RegistryObject<SoundEvent> ONCE_HERE_REPRISED = soundRegistry("once_here_reprised");
+    public static final RegistryObject<SoundEvent> EMINENCE_INTRO = soundRegistry("eminence_intro");
+    public static final RegistryObject<SoundEvent> EMINENCE_LOOP = soundRegistry("eminence_loop");
+
     private Ssounds() {
+    }
+
+    public static List<SoundEvent> getDefaultPlaylist() {
+        if (defaultPlaylistCache == null) {
+            defaultPlaylistCache = List.of(
+                    BICENTENNIAL.get(),
+                    CYCLE_OF_EVOLUTION.get(),
+                    DESOLATION.get(),
+                    FALL_OF_MAN.get(),
+                    MANMADE_HORRORS.get(),
+                    MYCONOCLAST.get(),
+                    NOURISHMENT.get(),
+                    PROJECT_REGENESIS.get(),
+                    RECLAIMATION.get(),
+                    RESTLESS_REACH.get(),
+                    ROADS_ONCE_TRAVELLED.get(),
+                    SLEEPLESS_DREAMING.get(),
+                    START_ANEW.get(),
+                    THE_SOIL_TALKS.get(),
+                    THEY_AWAKEN.get(),
+                    THEY_GROW_BELOW.get(),
+                    PERSEVERE.get(),
+                    THOSE_REMAINING.get()
+
+            );
+        }
+        return defaultPlaylistCache;
+    }
+
+    public static List<SoundEvent> getPostPlaylist() {
+        if (postPlaylistCache == null) {
+            postPlaylistCache = List.of(
+                    Ssounds.BROKEN_REFLECTION.get(),
+                    Ssounds.DECAY.get(),
+                    Ssounds.ENDLESS_FEAST.get(),
+                    Ssounds.MYCONAUT.get(),
+                    Ssounds.NATURAL_OCCURANCE.get(),
+                    Ssounds.NEUROGENESIS.get(),
+                    Ssounds.PROTOTYPE.get(),
+                    Ssounds.REPURPOSED.get(),
+                    Ssounds.ROT.get(),
+                    Ssounds.SPORE_BURST_SONG.get(),
+                    Ssounds.SYNAPTIC_RELAPSE.get(),
+                    Ssounds.THEY_LISTEN.get(),
+                    Ssounds.WHAT_WE_BECOME.get(),
+                    Ssounds.WHISPERS.get(),
+                    Ssounds.BIOINTEGRATION.get(),
+                    Ssounds.CALCIFIED.get(),
+                    Ssounds.MEMORY.get(),
+                    Ssounds.MYCOTHERAPY.get(),
+                    Ssounds.MENTAL_MUTILATION.get()
+            );
+        }
+        return postPlaylistCache;
+    }
+
+    public static List<SoundEvent> getMatriarchPostPlaylist() {
+        if (postMatriarchPlaylistCache == null) {
+            postMatriarchPlaylistCache = List.of(
+                    Ssounds.ABSOLUTION.get(),
+                    Ssounds.BLACK_MOLD.get(),
+                    Ssounds.BREATHING_HYPHAE.get(),
+                    Ssounds.DEINDIVIDUATION.get(),
+                    Ssounds.DOMINION.get(),
+                    Ssounds.FINALITY.get(),
+                    Ssounds.HEAR_HER_CALL.get(),
+                    Ssounds.MALFORMATION.get(),
+                    Ssounds.MYCOPOTHEOSIS.get(),
+                    Ssounds.OMNIPRESENT.get(),
+                    Ssounds.REASSES.get(),
+                    Ssounds.SUSTAINABILITY.get(),
+                    Ssounds.SYMBIOSIS.get()
+            );
+        }
+        return postMatriarchPlaylistCache;
     }
 }

@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Sentities.EvolvedInfected;
 
+import com.Harbinger.Spore.Core.MatriarchConfig;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Seffects;
@@ -9,6 +10,7 @@ import com.Harbinger.Spore.Sentities.AI.*;
 import com.Harbinger.Spore.Sentities.AI.CalamitiesAI.ScatterShotRangedGoal;
 import com.Harbinger.Spore.Sentities.AI.NeuralProcessing.Experimental.ExpAirPathNavigation;
 import com.Harbinger.Spore.Sentities.BaseEntities.EvolvedInfected;
+import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Sentities.Carrier;
 import com.Harbinger.Spore.Sentities.FlyingInfected;
 import com.Harbinger.Spore.Sentities.MovementControls.InfectedArialMovementControl;
@@ -34,7 +36,6 @@ import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.ai.navigation.FlyingPathNavigation;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.RangedAttackMob;
 import net.minecraft.world.level.Level;
@@ -55,7 +56,7 @@ public class Busser extends EvolvedInfected implements Carrier, FlyingInfected, 
     private int flytimeV;
     private int swell;
 
-    public Busser(EntityType<? extends Monster> type, Level level) {
+    public Busser(EntityType<? extends Infected> type, Level level) {
         super(type, level);
         this.moveControl = new InfectedArialMovementControl(this , 20,true);
         this.navigation = new ExpAirPathNavigation(this,level);
@@ -100,8 +101,7 @@ public class Busser extends EvolvedInfected implements Carrier, FlyingInfected, 
                 return getTypeVariant() == 0 && super.canUse();
             }
         });
-        this.goalSelector.addGoal(6, new TransportInfected<>(this, Mob.class, 0.8 ,
-                e -> { return SConfig.SERVER.can_be_carried.get().contains(e.getEncodeId()) || SConfig.SERVER.ranged.get().contains(e.getEncodeId());}){
+        this.goalSelector.addGoal(6, new TransportInfected<>(this, Mob.class, 0.8 , List.of(MatriarchConfig.SERVER.basic.get(),MatriarchConfig.SERVER.advanced.get(),MatriarchConfig.SERVER.ranged_users.get())){
             @Override
             public boolean canUse() {
                 return getTypeVariant() == 0 && super.canUse();
@@ -326,7 +326,7 @@ public class Busser extends EvolvedInfected implements Carrier, FlyingInfected, 
     public SpawnGroupData finalizeSpawn(ServerLevelAccessor p_146746_, DifficultyInstance p_146747_,
                                         MobSpawnType p_146748_, @Nullable SpawnGroupData p_146749_,
                                         @Nullable CompoundTag p_146750_) {
-        BusserVariants variant = Util.getRandom(BusserVariants.values(), this.random);
+        BusserVariants variant = ProtoAround(level()) ? Util.getRandom(BusserVariants.values(), this.random) : BusserVariants.DEFAULT;
         setVariant(variant);
         if (this.getTypeVariant() == 1){
             AttributeInstance health = this.getAttribute(Attributes.MAX_HEALTH);
@@ -338,7 +338,6 @@ public class Busser extends EvolvedInfected implements Carrier, FlyingInfected, 
         }
         return super.finalizeSpawn(p_146746_, p_146747_, p_146748_, p_146749_, p_146750_);
     }
-
 
 
 

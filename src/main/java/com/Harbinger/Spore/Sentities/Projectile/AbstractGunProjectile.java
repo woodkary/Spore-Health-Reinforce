@@ -4,6 +4,7 @@ import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.Ssounds;
 import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
 import com.Harbinger.Spore.Sentities.BaseEntities.CalamityMultipart;
+import com.Harbinger.Spore.Sentities.Matriarch.MatriarchMultipart;
 import com.Harbinger.Spore.Sitems.BaseWeapons.SporeToolsMutations;
 import com.Harbinger.Spore.Sitems.BaseWeapons.SporeWeaponData;
 import net.minecraft.core.particles.ParticleOptions;
@@ -77,9 +78,14 @@ public abstract class AbstractGunProjectile extends AbstractArrow implements Spo
         }
         Entity target = result.getEntity();
         CalamityMultipart severedPart = null;
+        MatriarchMultipart matriarchMultipart = null;
         if (target instanceof CalamityMultipart multipart){
             target = multipart.getParent();
             severedPart = multipart;
+        }
+        if (target instanceof MatriarchMultipart multipart){
+            target = multipart.getParent();
+            matriarchMultipart = multipart;
         }
         if (target instanceof LivingEntity living && this.getOwner() instanceof LivingEntity owner) {
             float calculations =  living.getMaxHealth() * getProDamage();
@@ -88,14 +94,17 @@ public abstract class AbstractGunProjectile extends AbstractArrow implements Spo
                 damage = calculations;
             }
             DamageSource source = level().damageSources().mobProjectile(this, owner);
-            if(this.getMutationVariant()==SporeToolsMutations.BEZERK){
-                SporeAttackUtil.INSTANCE.attack(living, owner, source, damage);
-            }else{
-                living.hurt(source,damage);
-            }
-
             if (severedPart != null) {
-                severedPart.hurt(source,damage);
+                if (this.getMutationVariant() == SporeToolsMutations.BEZERK) {
+                    SporeAttackUtil.INSTANCE.attack(living, owner, source, damage);
+                }
+                severedPart.hurt(source, damage);
+            } else if (matriarchMultipart != null) {
+                matriarchMultipart.hurt(source, damage);
+            } else if (this.getMutationVariant() == SporeToolsMutations.BEZERK) {
+                SporeAttackUtil.INSTANCE.attack(living, owner, source, damage);
+            } else {
+                living.hurt(source, damage);
             }
             doHitAfterEffects(living,owner);
             if (living instanceof Player && owner instanceof Player player){

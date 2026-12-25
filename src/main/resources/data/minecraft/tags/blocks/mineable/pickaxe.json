@@ -11,6 +11,7 @@
     "spore:lab_slab3",
     "spore:lab_stair",
     "spore:iron_ladder",
+    "spore:tod",
     "spore:container",
     "spore:infested_stone",
     "spore:infested_deepslate",
@@ -28,6 +29,8 @@
     "spore:cdu",
     "spore:surgery_table",
     "spore:frozen_remains",
+    "spore:depleted_ore",
+    "spore:depleted_deepslate_ore",
 
     "spore:crusted_bile",
     "spore:vent_plate",

@@ -1,10 +1,7 @@
 package com.Harbinger.Spore.Sentities.Calamities;
 
+import com.Harbinger.Spore.Core.*;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
-import com.Harbinger.Spore.Core.SAttributes;
-import com.Harbinger.Spore.Core.SConfig;
-import com.Harbinger.Spore.Core.Sentities;
-import com.Harbinger.Spore.Core.Ssounds;
 import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
 import com.Harbinger.Spore.Sentities.AI.AOEMeleeAttackGoal;
 import com.Harbinger.Spore.Sentities.AI.CalamitiesAI.*;
@@ -18,7 +15,6 @@ import com.Harbinger.Spore.Sentities.TrueCalamity;
 import com.Harbinger.Spore.Sentities.WaterInfected;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -29,10 +25,14 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.RandomStrollGoal;
 import net.minecraft.world.entity.monster.RangedAttackMob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.fluids.FluidType;
@@ -42,6 +42,7 @@ import java.util.List;
 
 public class Gazenbrecher extends Calamity implements WaterInfected , RangedAttackMob , TrueCalamity {
     public static final EntityDataAccessor<Integer> ADAPTATION = SynchedEntityData.defineId(Gazenbrecher.class, EntityDataSerializers.INT);
+    public static final EntityDataAccessor<Integer> BILE = SynchedEntityData.defineId(Gazenbrecher.class, EntityDataSerializers.INT);
     public static final EntityDataAccessor<Float> TONGUE = SynchedEntityData.defineId(Gazenbrecher.class, EntityDataSerializers.FLOAT);
     private int radar;
     private final CalamityMultipart[] subEntities;
@@ -102,6 +103,11 @@ public class Gazenbrecher extends Calamity implements WaterInfected , RangedAtta
     @Override
     public void tick() {
         super.tick();
+        if (tickCount % 40 == 0){
+            if (getBile() < 120){
+                setBile(getBile()+1);
+            }
+        }
         if (tickCount % 1200 == 0 && getSearchArea() == BlockPos.ZERO && !isOcean(level().getBiome(this.getOnPos()))){
             BlockPos pos = findOcean(level(),this.getOnPos());
             if (pos != null){
@@ -136,29 +142,35 @@ public class Gazenbrecher extends Calamity implements WaterInfected , RangedAtta
         }
     }
 
+
     protected void defineSynchedData() {
         super.defineSynchedData();
         this.entityData.define(TONGUE, this.getMaxTongue());
         this.entityData.define(ADAPTATION, 0);
+        this.entityData.define(BILE, 0);
     }
     @Override
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         tag.putFloat("tongue_lliife", entityData.get(TONGUE));
         tag.putInt("adaptation",entityData.get(ADAPTATION));
+        tag.putInt("bile",entityData.get(BILE));
     }
     @Override
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
         entityData.set(TONGUE, tag.getFloat("tongue_lliife"));
         entityData.set(ADAPTATION,tag.getInt("adaptation"));
+        entityData.set(BILE,tag.getInt("bile"));
     }
     public float getTongue(){
         return entityData.get(TONGUE);
     }
-    public void setTongue(float i){
-        entityData.set(TONGUE,i);
+    public void setTongue(float i){entityData.set(TONGUE,i);}
+    public int getBile(){
+        return entityData.get(BILE);
     }
+    public void setBile(int i){entityData.set(BILE,i);}
 
     public float getMaxTongue(){
         return (float) (SConfig.SERVER.gazen_hp.get()/4.0f);
@@ -221,17 +233,6 @@ public class Gazenbrecher extends Calamity implements WaterInfected , RangedAtta
     public net.minecraftforge.entity.PartEntity<?>[] getParts() {
         return this.subEntities;
     }
-
-    public void recreateFromPacket(ClientboundAddEntityPacket p_218825_) {
-        super.recreateFromPacket(p_218825_);
-        if (true) return;
-        CalamityMultipart[] calamityMultiparts = this.getSubEntities();
-
-        for(int i = 0; i < calamityMultiparts.length; ++i) {
-            calamityMultiparts[i].setId(i + p_218825_.getId());
-        }
-
-    }
     public boolean isAdaptedToFire(){
         return entityData.get(ADAPTATION) > 20;
     }
@@ -252,8 +253,7 @@ public class Gazenbrecher extends Calamity implements WaterInfected , RangedAtta
 
     @Override
     public void registerGoals() {
-
-
+        this.goalSelector.addGoal(1,new SpewBile(this));
         this.goalSelector.addGoal(3, new ScatterShotRangedGoal(this,1.3,60,32,1,3){
             @Override
             public boolean canUse() {
@@ -329,18 +329,35 @@ public class Gazenbrecher extends Calamity implements WaterInfected , RangedAtta
 
     @Override
     public void performRangedAttack(LivingEntity livingEntity, float p_33318_) {
-        if(!level().isClientSide){
-            BileProjectile tumor = new BileProjectile(level(), this,TARGET_SELECTOR);
-            Vec3  vec3 = (new Vec3(3D, 0.0D, 0.0D)).yRot(-this.getYRot() * ((float)Math.PI / 180F) - ((float)Math.PI / 2F));
-            double dx = livingEntity.getX() - this.getX();
-            double dy = livingEntity.getY() + livingEntity.getEyeHeight();
-            double dz = livingEntity.getZ() - this.getZ();
-            if (this.isAdaptedToFire()){tumor.setSecondsOnFire(10);}
-            tumor.setDamage((float) (SConfig.SERVER.gazen_ranged_damage.get() * 1f));
-            tumor.moveTo(this.getX() + vec3.x, this.getY()+1D ,this.getZ()+ vec3.z);
-            tumor.shoot(dx, dy - tumor.getY() + Math.hypot(dx, dz) * 0.001F, dz, 2f, 6.0F);
-            level().addFreshEntity(tumor);
+        if (level().isClientSide) return;
+
+        BileProjectile tumor = new BileProjectile(level(), this, TARGET_SELECTOR);
+
+        Vec3 offset = (new Vec3(3D, 0.0D, 0.0D))
+                .yRot(-this.getYRot() * ((float)Math.PI / 180F) - ((float)Math.PI / 2F));
+
+        double spawnX = this.getX() + offset.x;
+        double spawnY = this.getY() + 1D;
+        double spawnZ = this.getZ() + offset.z;
+
+        tumor.moveTo(spawnX, spawnY, spawnZ);
+        double dx = livingEntity.getX() - spawnX;
+        double dy = livingEntity.getY() + livingEntity.getEyeHeight() - spawnY;
+        double dz = livingEntity.getZ() - spawnZ;
+
+        if (this.isAdaptedToFire()) {
+            tumor.setSecondsOnFire(10);
         }
+        tumor.setDamage((float)(SConfig.SERVER.gazen_ranged_damage.get() * 1f));
+
+        if (dx * dx + dy * dy + dz * dz < 1.0E-4) {
+            dx = 0;
+            dy = 0;
+            dz = 1; // arbitrary fallback direction
+        }
+
+        tumor.shoot(dx, dy, dz, 2f, 6.0F);
+        level().addFreshEntity(tumor);
     }
 
     private void SummonDetashedTongue(){
@@ -405,5 +422,60 @@ public class Gazenbrecher extends Calamity implements WaterInfected , RangedAtta
             }
         }
         return values;
+    }
+
+
+    public static class SpewBile extends Goal {
+        private final Gazenbrecher gazenbrecher;
+        private int tickCheck = 0;
+
+        public SpewBile(Gazenbrecher gazenbrecher) {
+            this.gazenbrecher = gazenbrecher;
+        }
+
+        @Override
+        public boolean canUse() {
+            return gazenbrecher.getBile() > 40
+                    && gazenbrecher.getTarget() != null
+                    && gazenbrecher.onGround();
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            return gazenbrecher.getBile() > 0 && !(tickCheck == 40 && gazenbrecher.getTarget() == null);
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            if (tickCheck <= 40){
+                tickCheck++;
+            }else {
+                tickCheck = 0;
+            }
+            if (gazenbrecher.tickCount % 20 != 0) return;
+
+            if (gazenbrecher.onGround()){
+                Level level = gazenbrecher.level();
+                if (level.isClientSide) return;
+
+                Vec3 look = gazenbrecher.getLookAngle();
+                Vec3 frontCenter = gazenbrecher.position().add(look.x * 5, 0, look.z * 5);
+                BlockPos origin = BlockPos.containing(frontCenter);
+
+                Block block = Sblocks.BILE.get();
+                for (int x = -1; x <= 0; x++) {
+                    for (int z = -1; z <= 0; z++) {
+                        BlockPos pos = origin.offset(x, 1, z);
+                        BlockState existing = level.getBlockState(pos);
+                        if (existing.isAir()) {
+                            level.setBlock(pos, block.defaultBlockState().setValue(LiquidBlock.LEVEL,8),3);
+                            level.updateNeighborsAt(pos, block);
+                            gazenbrecher.setBile(gazenbrecher.getBile() - 1);
+                        }
+                    }
+                }
+            }
+        }
     }
 }

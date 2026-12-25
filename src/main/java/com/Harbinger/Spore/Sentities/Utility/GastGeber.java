@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Sentities.Utility;
 
+import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Seffects;
@@ -44,7 +45,7 @@ public class GastGeber extends EvolvedInfected implements FoliageSpread {
     public static final EntityDataAccessor<Integer> SPREAD_INTERVAL = SynchedEntityData.defineId(GastGeber.class, EntityDataSerializers.INT);
     private final static int maxCounter = SConfig.SERVER.gastgeber_spread_cooldown.get();
     public final  int maxRootTime = SConfig.SERVER.gastgeber_root_time.get();
-    public GastGeber(EntityType<? extends Monster> type, Level level) {
+    public GastGeber(EntityType<? extends Infected> type, Level level) {
         super(type, level);
     }
     @Override

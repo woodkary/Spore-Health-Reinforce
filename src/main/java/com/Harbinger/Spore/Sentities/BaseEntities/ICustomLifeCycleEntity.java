@@ -5,6 +5,7 @@ import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
 import com.Harbinger.Spore.Core.utils.LivingEntityHealthLifecycleWrapperUtil;
 import com.Harbinger.Spore.Core.utils.StackTraceUtil;
 import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
+import com.Harbinger.Spore.Sentities.Matriarch.Matriarch;
 import com.Harbinger.Spore.Sentities.Organoids.Proto;
 import net.minecraft.advancements.CriteriaTriggers;
 import net.minecraft.nbt.CompoundTag;
@@ -48,7 +49,7 @@ public interface ICustomLifeCycleEntity {
     }
     default boolean isProtoOrCalamity(){
         LivingEntity entity = entity();
-        return entity instanceof Proto||entity instanceof Calamity;
+        return entity instanceof Proto || entity instanceof Calamity || entity instanceof Matriarch;
     }
     default boolean livingEntityHurt(DamageSource p_21016_, float p_21017_) {
         LivingEntity liv=entity();

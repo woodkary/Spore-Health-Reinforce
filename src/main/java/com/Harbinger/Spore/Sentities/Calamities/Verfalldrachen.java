@@ -2,6 +2,7 @@ package com.Harbinger.Spore.Sentities.Calamities;
 
 import com.Harbinger.Spore.Core.*;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
+import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
 import com.Harbinger.Spore.ExtremelySusThings.Utilities;
 import com.Harbinger.Spore.Sentities.AI.AOEMeleeAttackGoal;
@@ -52,6 +53,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.fluids.FluidType;
 import net.minecraftforge.fml.ModList;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 
@@ -71,6 +73,7 @@ public class Verfalldrachen extends Calamity implements TrueCalamity, RangedAtta
     private final IkDragonHead ikLightningHead;
     private final IkDragonTail tail;
     protected List<AmbientSparks> sparks = new ArrayList<>();
+    public static final EntityDataAccessor<Integer> TARGET = SynchedEntityData.defineId(Verfalldrachen.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Float> CHARGE = SynchedEntityData.defineId(Verfalldrachen.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> SONIC_CHARGE = SynchedEntityData.defineId(Verfalldrachen.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> TAR_CHARGE = SynchedEntityData.defineId(Verfalldrachen.class, EntityDataSerializers.FLOAT);
@@ -129,6 +132,7 @@ public class Verfalldrachen extends Calamity implements TrueCalamity, RangedAtta
     protected void defineSynchedData() {
         super.defineSynchedData();
         entityData.define(CHARGE,0f);
+        entityData.define(TARGET,-1);
         entityData.define(SONIC_CHARGE,0f);
         entityData.define(TAR_CHARGE,0f);
         entityData.define(CHARGE_DATA_ID,-1);
@@ -255,6 +259,25 @@ public class Verfalldrachen extends Calamity implements TrueCalamity, RangedAtta
             super.handleEntityEvent(value);
         }
     }
+
+    @Override
+    public void setTarget(@Nullable LivingEntity living) {
+        if (SporeJudge.isSporeEntity(living)) {
+            return;
+        }
+        super.setTarget(living);
+        entityData.set(TARGET,living == null ? -1 : living.getId());
+    }
+
+    @Override
+    protected void positionRider(Entity entity, MoveFunction function) {
+        if (this.hasPassenger(entity)) {
+            Vec3 vec3 = tail.getEntities()[tail.getEntities().length-1];
+            function.accept(entity,vec3.x, vec3.y-1, vec3.z);
+        }
+    }
+
+
 
     public void setFlying(boolean value){
         boolean shouldFly = value && getRightWing() > 0 && getLeftWing() > 0;
@@ -414,14 +437,17 @@ public class Verfalldrachen extends Calamity implements TrueCalamity, RangedAtta
     protected float cutHead(int i){
         this.playSound(Ssounds.LIMB_SLASH.get());
         if (i == 0){
+            setTarTargetId(-1);
             setTarHeadSegment(0);
             summonHead(getIkTarHead(),DragonHeadVariants.TAR);
         }
         if (i == 1){
+            setSonicTargetId(-1);
             setSonicHeadSegment(0);
             summonHead(getIkSoundHead(),DragonHeadVariants.SONIC);
         }
         if (i == 2){
+            setElectricalTargetId(-1);
             setElectricalHeadSegment(0);
             summonHead(getIkLightningHead(),DragonHeadVariants.ELECTRIC);
         }
@@ -598,6 +624,9 @@ public class Verfalldrachen extends Calamity implements TrueCalamity, RangedAtta
     @Override
     public boolean doHurtTarget(Entity entity) {
         this.playSound(Ssounds.VERFALL_ATTACK.get());
+        if (Math.random() < 0.2){
+            entity.startRiding(this,true);
+        }
         return super.doHurtTarget(entity);
     }
 
@@ -709,6 +738,9 @@ public class Verfalldrachen extends Calamity implements TrueCalamity, RangedAtta
                         !(entity instanceof Player player && (player.getAbilities().instabuild || player.isSpectator())) &&
                         TARGET_SELECTOR.test(entity) && this.hasLineOfSight(entity)
         );
+        if (level().getEntity(entityData.get(TARGET)) instanceof LivingEntity living){
+            validTargets.add(living);
+        }
 
 
         validTargets.sort(Comparator.comparingDouble(this::distanceToSqr));
@@ -730,7 +762,9 @@ public class Verfalldrachen extends Calamity implements TrueCalamity, RangedAtta
         if (canPerformSonicAttack()){
             setSonicTargetId(validTargets.get(sonicTargetIndex).getId());
         }
-        setElectricalTargetId(validTargets.get(electricalTargetIndex).getId());
+        if (getElectricalHead() > 0 && getElectricalHeadSegment() == ELECTRICAL_SEGMENT){
+            setElectricalTargetId(validTargets.get(electricalTargetIndex).getId());
+        }
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -805,13 +839,12 @@ public class Verfalldrachen extends Calamity implements TrueCalamity, RangedAtta
 
     private void performElectricalHeadAttack(LivingEntity target) {
         if (!canPerformElectricalAttack()) return;
-
         int voltageModifier = (target instanceof IronGolem) ? 3 : 1;
-        float damage = (float) (SConfig.SERVER.verfa_elec_damage.get() *
-                SConfig.SERVER.global_damage.get() *
-                voltageModifier);
+        float initialDamage = (float) (SConfig.SERVER.verfa_elec_damage.get() * SConfig.SERVER.global_damage.get() * voltageModifier);
+        float hp = target.getMaxHealth()/4;
+        float secondCalculation = Math.max(hp, initialDamage);
         this.level().broadcastEntityEvent(this, (byte)7);
-        hurtHeadAttackTarget(target, level().damageSources().lightningBolt(), damage);
+        hurtHeadAttackTarget(target, level().damageSources().lightningBolt(), secondCalculation);
         target.setRemainingFireTicks(100);
         spawnLightningEffect(target);
         beamTicks = 40;
@@ -826,8 +859,10 @@ public class Verfalldrachen extends Calamity implements TrueCalamity, RangedAtta
         playSonicBoomSound();
 
         spawnSonicBoomParticles(target);
-
-        hurtHeadAttackTarget(target, this.damageSources().sonicBoom(this), (float) (SConfig.SERVER.verfa_sound_damage.get() * SConfig.SERVER.global_damage.get()));
+        float initialDamage = (float) (SConfig.SERVER.verfa_sound_damage.get() * SConfig.SERVER.global_damage.get());
+        float hp = target.getMaxHealth()/4;
+        float secondCalculation = Math.max(hp, initialDamage);
+        hurtHeadAttackTarget(target, this.damageSources().sonicBoom(this), secondCalculation);
         applySonicKnockback(target);
         setSonicCharge(getSonicCharge() - 5);
         setSonicTargetId(-1);
@@ -1029,6 +1064,7 @@ public class Verfalldrachen extends Calamity implements TrueCalamity, RangedAtta
         private Vec3 attackDirection;
         private Vec3 flyDestination;
         private Vec3 climbPoint;
+        private int timer;
 
         private boolean reachedClimbHeight;
 
@@ -1065,7 +1101,9 @@ public class Verfalldrachen extends Calamity implements TrueCalamity, RangedAtta
 
         @Override
         public boolean canContinueToUse() {
-
+            if (timer > 200){
+                return false;
+            }
             if (dragon.getTarHead() <= 0
                     || dragon.getElectricalHead() <= 0) {
                 return false;
@@ -1083,6 +1121,7 @@ public class Verfalldrachen extends Calamity implements TrueCalamity, RangedAtta
 
         @Override
         public void start() {
+            timer = 0;
             LivingEntity target = dragon.getTarget();
             if (target == null){
                 return;
@@ -1114,6 +1153,7 @@ public class Verfalldrachen extends Calamity implements TrueCalamity, RangedAtta
 
         @Override
         public void tick() {
+            timer++;
             if (!reachedClimbHeight) {
 
                 Vec3 toClimb = climbPoint.subtract(dragon.position());

@@ -6,6 +6,7 @@ import com.Harbinger.Spore.Core.Ssounds;
 import com.Harbinger.Spore.Sentities.AI.CustomMeleeAttackGoal;
 import com.Harbinger.Spore.Sentities.ArmedInfected;
 import com.Harbinger.Spore.Sentities.BaseEntities.EvolvedInfected;
+import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Sentities.BasicInfected.InfectedPlayer;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.sounds.SoundEvent;
@@ -37,7 +38,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public class Nuclealave extends EvolvedInfected implements RangedAttackMob , ArmedInfected,HasUsableSlot {
-    public Nuclealave(EntityType<? extends Monster> type, Level level) {
+    public Nuclealave(EntityType<? extends Infected> type, Level level) {
         super(type, level);
         this.setMaxUpStep(1.0F);
         if (!this.isNoAi() && GoalUtils.hasGroundPathNavigation(this)) {
@@ -86,8 +87,26 @@ public class Nuclealave extends EvolvedInfected implements RangedAttackMob , Arm
         if (entity instanceof LivingEntity living){
             for (EquipmentSlot slot : EquipmentSlot.values()){
                 ItemStack stack = living.getItemBySlot(slot);
-                if (this.getItemBySlot(slot) == ItemStack.EMPTY && stack != ItemStack.EMPTY){
-                    this.setItemSlot(slot,stack);
+                ItemStack owned = this.getItemBySlot(slot);
+                if (owned.getItem() instanceof ArmorItem firstArmor){
+                    if (stack.getItem() instanceof ArmorItem secondArmor){
+                        if (secondArmor.getDefense() > firstArmor.getDefense()){
+                            this.setItemSlot(slot,stack);
+                        }
+                    }else {
+                        this.setItemSlot(slot,stack);
+                    }
+                }
+            }
+            ItemStack stack = living.getMainHandItem();
+            if (stack.getItem() instanceof TieredItem tieredItem){
+                ItemStack mainHandItem = this.getMainHandItem();
+                if (mainHandItem.getItem() instanceof TieredItem second){
+                    if (tieredItem.getTier().getAttackDamageBonus() > second.getTier().getAttackDamageBonus()){
+                        this.setItemSlot(EquipmentSlot.MAINHAND,stack.copy());
+                    }
+                }else {
+                    this.setItemSlot(EquipmentSlot.MAINHAND,stack.copy());
                 }
             }
         }

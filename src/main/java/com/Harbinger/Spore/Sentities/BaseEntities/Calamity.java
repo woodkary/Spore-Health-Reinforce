@@ -616,7 +616,12 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
         }
         if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) < this.getMaxHealth() && !this.hasEffect(MobEffects.REGENERATION) && this.getKills() > 0){
             int level = EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) < this.getMaxHealth()/2 ? 1 : 0;
-            this.addEffect(new MobEffectInstance(MobEffects.REGENERATION,600,level + calculateHealing()));
+            int val = calculateHealing();
+            int extra = Math.min(val, 4);
+            this.addEffect(new MobEffectInstance(MobEffects.REGENERATION,600,level + extra));
+            if (val >= 5){
+                this.addEffect(new MobEffectInstance(MobEffects.ABSORPTION,1200,val-4));
+            }
             this.setKills(this.getKills()-1);
         }
     }
@@ -806,7 +811,7 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
     }
 
     public void setDefaultAdaptation(ServerLevelAccessor level){
-        if (level instanceof ServerLevel serverLevel){
+        if (level instanceof ServerLevel serverLevel && com.Harbinger.Spore.Core.MatriarchConfig.SERVER.evolveCalamities_wd.get()){
             SporeSavedData data = SporeSavedData.getDataLocation(serverLevel);
             if (data != null && data.getAmountOfHiveminds() >= SConfig.SERVER.proto_spawn_world_mod.get()){
                 ActivateAdaptation();

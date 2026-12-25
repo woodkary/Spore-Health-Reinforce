@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Sentities.EvolvedInfected;
 
+import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Sentities;
@@ -34,7 +35,7 @@ import java.util.Collection;
 import java.util.List;
 
 public class Knight extends EvolvedInfected implements EvolvingInfected {
-    public Knight(EntityType<? extends Monster> p_33002_, Level p_33003_) {
+    public Knight(EntityType<? extends Infected> p_33002_, Level p_33003_) {
         super(p_33002_, p_33003_);
     }
     @Override

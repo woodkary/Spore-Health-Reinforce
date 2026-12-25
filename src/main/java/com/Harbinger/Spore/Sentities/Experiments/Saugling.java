@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Sentities.Experiments;
 
+import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Ssounds;
@@ -42,7 +43,7 @@ public class Saugling extends Experiment {
     public static final EntityDataAccessor<Boolean> PRIMED = SynchedEntityData.defineId(Saugling.class, EntityDataSerializers.BOOLEAN);
     private int setTicksOut = 0;
     private int ticksOpen = 0;
-    public Saugling(EntityType<? extends Monster> type, Level level) {
+    public Saugling(EntityType<? extends Infected> type, Level level) {
         super(type, level);
         this.navigation = new WallClimberNavigation(this,level);
         this.moveControl = new InfectedWallMovementControl(this);

@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Sentities.Hyper;
 
+import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Ssounds;
 import com.Harbinger.Spore.Sentities.AI.AOEMeleeAttackGoal;
@@ -37,7 +38,7 @@ public class Hvindicator extends Hyper implements RangedAttackMob {
     private int rangedAnimationTick;
     private int blockTime = 0;
     public AnimationState block_attack = new AnimationState();
-    public Hvindicator(EntityType<? extends Monster> type, Level level) {
+    public Hvindicator(EntityType<? extends Infected> type, Level level) {
         super(type, level);
     }
 

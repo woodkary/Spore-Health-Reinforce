@@ -38,7 +38,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -353,7 +352,7 @@ public class Chemist extends EvolvedInfected implements VariantKeeper {
 
     @Override
     public @Nullable SpawnGroupData finalizeSpawn(ServerLevelAccessor serverLevelAccessor, DifficultyInstance p_21435_, MobSpawnType p_21436_, @Nullable SpawnGroupData p_21437_, @Nullable CompoundTag p_21438_) {
-        ChemistVariants variant = Util.getRandom(ChemistVariants.values(), this.random);
+        ChemistVariants variant = ProtoAround(level()) ? Util.getRandom(ChemistVariants.values(), this.random) : ChemistVariants.DEFAULT;
         setVariant(variant);
         return super.finalizeSpawn(serverLevelAccessor, p_21435_, p_21436_, p_21437_, p_21438_);
     }

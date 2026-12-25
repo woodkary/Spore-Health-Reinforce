@@ -7,7 +7,6 @@ import com.Harbinger.Spore.Core.Ssounds;
 import com.Harbinger.Spore.ExtremelySusThings.Package.SongInitializingPacket;
 import com.Harbinger.Spore.ExtremelySusThings.SporePacketHandler;
 import com.Harbinger.Spore.ExtremelySusThings.SporeSavedData;
-import com.Harbinger.Spore.SBlockEntities.BrainRemnantBlockEntity;
 import com.Harbinger.Spore.SBlockEntities.HiveSpawnBlockEntity;
 import com.Harbinger.Spore.SBlockEntities.LivingStructureBlocks;
 import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
@@ -21,6 +20,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -81,18 +81,16 @@ public class HiveSpawn extends BaseEntityBlock implements SimpleWaterloggedBlock
                 level.removeBlock(blockPos, true);
                 Proto proto = Sentities.PROTO.get().create(level);
                 if (proto != null) {
-                    proto.tickEmerging();
                     proto.setPos(blockPos.getX(), blockPos.getY(), blockPos.getZ());
-                    if (SConfig.SERVER.teleport_hive.get()){
-                        Proto.teleportToSurface(level,proto);
-                    }
+                    proto.finalizeSpawn(level,level.getCurrentDifficultyAt(blockPos), MobSpawnType.SPAWNER,null,null);
+                    proto.loadChunks();
                     level.addFreshEntity(proto);
                 }
                 for(ServerPlayer player : level.getServer().getPlayerList().getPlayers()){
                     player.playNotifySound(Ssounds.REBIRTH.get(),SoundSource.AMBIENT,1f,1f);
                     player.displayClientMessage(Component.translatable("hivemind_summon_message"), false);
                     if (SporeSavedData.getHiveminds(level).size() == 1){
-                        SporePacketHandler.sendToClient(new SongInitializingPacket(3,false,true),player);
+                        SporePacketHandler.sendToClient(new SongInitializingPacket(3,false,1),player);
                     }
                 }
             }else if (structureBlocks.getKills() >= SConfig.DATAGEN.hive_spawn_kills.get() && !checkForOtherMinds(blockPos,level)){

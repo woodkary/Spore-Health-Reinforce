@@ -43,7 +43,7 @@ public class Brot extends Hyper {
     private int swell;
     private final int maxSwell = 40;
     private boolean leapt =  false;
-    public Brot(EntityType<? extends Monster> type, Level level) {
+    public Brot(EntityType<? extends Infected> type, Level level) {
         super(type, level);
     }
 

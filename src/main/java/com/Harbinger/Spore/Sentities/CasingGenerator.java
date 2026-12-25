@@ -20,13 +20,15 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.registries.ForgeRegistries;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 
 public interface CasingGenerator {
-    private boolean compare(Level level,BlockPos blockpos){
+    RandomSource randomSource = RandomSource.create();
+    default boolean compare(Level level,BlockPos blockpos){
         boolean propery1 = level.getBlockState(blockpos.below()).isSolidRender(level,blockpos);
         boolean propery2 = level.getBlockState(blockpos.above()).isSolidRender(level,blockpos);
         boolean properzx1 = level.getBlockState(blockpos.east()).isSolidRender(level,blockpos);
@@ -172,6 +174,79 @@ public interface CasingGenerator {
         return result;
     }
 
+    default void cleanArea(Level level, BlockPos pos) {
+        int radius = 58;
+        for (int i = 0; i <= 2 * radius; ++i) {
+            for (int j = radius; j <= 2 * radius; ++j) {
+                for (int k = 0; k <= 2 * radius; ++k) {
+                    double distance = Mth.sqrt((i - radius) * (i - radius)
+                            + (j - radius) * (j - radius)
+                            + (k - radius) * (k - radius));
+                    if (Math.abs(i) != 2 || Math.abs(j) != 2 || Math.abs(k) != 2) {
+                        if (distance > radius) continue;
+                        BlockPos blockpos = pos.offset(i - radius, j - radius, k - radius);
+                        BlockState state = level.getBlockState(blockpos);
+                        float val = state.getDestroySpeed(level, blockpos);
+                        if (Math.random() < 0.1 && val > -1 && val < 10) {
+                            level.removeBlock(blockpos, false);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    default void generateDownwardSpiral(BlockPos center, Entity entity, int height, double startRadius, double endRadius,
+                                        double rotations, int thickness, Block block) {
+        Level level = entity.level();
+        List<BlockPos> poses = new ArrayList<>();
+        int steps = height * 4;
+        double radiusStep = (endRadius - startRadius) / steps;
+        double angleStep = (rotations * 2 * Math.PI) / steps;
+        double heightStep = (double) height / steps;
+
+        for (int s = 0; s <= steps; s++) {
+            double angle = s * angleStep;
+            double radius = startRadius + s * radiusStep;
+            double y = -s * heightStep;
+
+            double cx = Math.cos(angle) * radius;
+            double cz = Math.sin(angle) * radius;
+
+            int t = Math.max(1, thickness);
+            for (int dx = -t; dx <= t; dx++) {
+                for (int dy = -t; dy <= t; dy++) {
+                    for (int dz = -t; dz <= t; dz++) {
+                        if (dx * dx + dy * dy + dz * dz > t * t) continue;
+
+                        BlockPos blockpos = center.offset(
+                                (int) Math.round(cx) + dx,
+                                (int) Math.round(y) + dy,
+                                (int) Math.round(cz) + dz
+                        );
+
+                        BlockState blockstate = level.getBlockState(blockpos);
+                        if (!blockstate.isSolidRender(level, blockpos)
+                                && !blockstate.is(Blocks.BARRIER)) {
+                            level.setBlock(blockpos, block.defaultBlockState(), 3);
+                            poses.add(blockpos);
+                        }
+                    }
+                }
+            }
+        }
+        for (BlockPos pos : poses) {
+            boolean above = level.getBlockState(pos.above()).isAir();
+            boolean below = level.getBlockState(pos.below()).isAir();
+            if (above && Math.random() < 0.3) {
+                level.setBlock(pos.above(), Sblocks.GROWTH_MYCELIUM.get().defaultBlockState(), 3);
+            }
+            if (below && Math.random() < 0.3) {
+                level.setBlock(pos.above(), Sblocks.GLOWSHROOM.get().defaultBlockState(), 3);
+            }
+        }
+    }
+
     default void createSpots(BlockPos pos,Level level, int range,BlockState state){
         createSpots(pos, level, range, state, RandomSource.create());
     }
@@ -246,6 +321,35 @@ public interface CasingGenerator {
                 if (level.getBlockState(blockPos).isAir()){
                     level.setBlock(blockPos,state,3);
                 }
+            }
+        }
+    }
+    default void createFungalStalks(BlockPos pos, Level level) {
+        int random = randomSource.nextInt(16, 49);
+        List<BlockState> states = fungalStalkBlocks();
+        List<BlockPos> poses = new ArrayList<>();
+        for (int i = 0; i <= random; i++) {
+            BlockState state = states.get(randomSource.nextInt(states.size()));
+            int randomX = randomSource.nextInt(-1, 1);
+            int randomZ = randomSource.nextInt(-1, 1);
+            BlockPos blockPos = pos.offset(randomX, i, randomZ);
+            if (i % 2 == 0) {
+                if (level.getBlockState(blockPos).isAir()) {
+                    level.setBlock(blockPos, state, 3);
+                }
+                if (level.getBlockState(blockPos.above()).isAir()) {
+                    level.setBlock(blockPos.above(), state, 3);
+                }
+            }
+            if (level.getBlockState(blockPos).isAir()) {
+                level.setBlock(blockPos, state, 3);
+                poses.add(blockPos);
+            }
+        }
+        for (BlockPos e : poses) {
+            boolean above = level.getBlockState(e.above()).isAir();
+            if (above && Math.random() < 0.3 && level.getBlockState(e).isSolidRender(level, e)) {
+                level.setBlock(e.above(), Sblocks.GROWTH_MYCELIUM.get().defaultBlockState(), 3);
             }
         }
     }

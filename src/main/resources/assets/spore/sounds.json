@@ -16,7 +16,14 @@
     "sounds": [
       "spore:saw_sound"
     ]
-  },"electric" :{
+  },
+  "tgp_active" :{
+    "subtitle": "sounds.spore.engine",
+    "sounds": [
+      "spore:tgp_machine_ambient"
+    ]
+  },
+  "electric" :{
   "subtitle": "sounds.spore.saw_sound",
   "sounds": [
     "spore:electric1",
@@ -53,12 +60,38 @@
     "spore:bairn_ambient2",
     "spore:bairn_ambient3"
   ]
+},"uber_ambient" :{
+  "subtitle": "sounds.spore.growl",
+  "sounds": [
+    "spore:uberdosis_ambient1",
+    "spore:uberdosis_ambient2",
+    "spore:uberdosis_ambient3"
+  ]
 },"reaper_ambient" :{
   "subtitle": "sounds.spore.growl",
   "sounds": [
     "spore:reaper_idle1",
     "spore:reaper_idle2",
     "spore:reaper_idle3"
+  ]
+},"charger_ambient" :{
+  "subtitle": "sounds.spore.growl",
+  "sounds": [
+    "spore:charger_ambient1",
+    "spore:charger_ambient2",
+    "spore:charger_ambient3"
+  ]
+},"charger_ears" :{
+  "subtitle": "sounds.spore.growl",
+  "sounds": [
+    "spore:charger_ears",
+    "spore:charger_ears2"
+  ]
+},"charger_eco" :{
+  "subtitle": "sounds.spore.growl",
+  "sounds": [
+    "spore:charger_echolocation_1",
+    "spore:charger_echolocation_2"
   ]
 },"reaper_attack" :{
   "subtitle": "sounds.spore.growl",
@@ -559,13 +592,95 @@
       "spore:delusioner_casting"
     ]
   },
+  "matriarch_ambient" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:matriarch_ambient",
+      "spore:matriarch_ambient_2"
+    ]
+  },
+  "matriarch_opening" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:matriarch_weakpoint_open",
+      "spore:matriarch_weakpoint_open2"
+    ]
+  },
+  "matriarch_grab" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:matriarch_grab"
+    ]
+  },
+  "matriarch_roar" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:matriarch_roar"
+    ]
+  },
+  "matriarch_retract" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:matriarch_retract"
+    ]
+  },
+  "matriarch_telegraph_ranged" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:matriarch_telegraph_ranged"
+    ]
+  },
+  "matriarch_telegraph_melee" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:matriarch_telegraph_melee"
+    ]
+  },
+  "matriarch_swipe" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:matriarch_tentacle_swipe"
+    ]
+  },
+  "matriarch_impact" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:matriarch_tentacle_impact"
+    ]
+  },
+  "cradle_ambient" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:cradle_ambient1",
+      "spore:cradle_ambient2",
+      "spore:cradle_ambient3"
+    ]
+  },
+  "ptera_ambient" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:pteravore_ambient",
+      "spore:pteravore_ambient_2",
+      "spore:pteravore_ambient_3"
+    ]
+  },
+  "ptera_shot" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:pteravore_spit",
+      "spore:pteravore_spit_2"
+    ]
+  },
   "madness" :{
     "subtitle": "sounds.spore.proto_ambient",
     "sounds": [
       "spore:madness_whisper1",
       "spore:madness_whisper2",
       "spore:madness_whisper3",
-      "spore:madness_whisper4"
+      "spore:madness_whisper4",
+      "spore:madness_whisper5",
+      "spore:madness_whisper6",
+      "spore:madness_whisper7"
     ]
   },
   "rebirth" :{
@@ -613,13 +728,72 @@
       "spore:hyper_evolve"
     ]
   },
+  "berserker_ambient" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:berserker_ambient1",
+      "spore:berserker_ambient2"
+    ]
+  },
+  "berserker_hit" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:berserker_hit"
+    ]
+  },
+  "berserker_echolocation" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:berserker_echolocation_1",
+      "spore:berserker_echolocation_2"
+    ]
+  },
+  "berserker_ears" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:berserker_ears",
+      "spore:berserker_ears2"
+    ]
+  },
   "ogre_ambient" :{
     "subtitle": "sounds.spore.growl",
     "sounds": [
       "spore:ogre_ambient"
     ]
   },
-  "landing" :{
+  "matriarch_cooling_tentacles" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:matriarch_cooling_tentacles"
+    ]
+  },
+  "matriarch_death_start" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:matriarch_death_start"
+    ]
+  },
+  "matriarch_death_final" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:matriarch_death_finish"
+    ]
+  },
+  "worker_ambient" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:worker_ambient1",
+      "spore:worker_ambient2",
+      "spore:worker_ambient3"
+    ]
+  },
+  "fungoid_hurt" :{
+    "subtitle": "sounds.spore.growl",
+    "sounds": [
+      "spore:fungoid_damage1",
+      "spore:fungoid_damage2"
+    ]
+  },"landing" :{
     "subtitle": "sounds.spore.landing",
     "sounds": [
       "spore:landing"
@@ -1354,6 +1528,176 @@
   "subtitle": "sounds.spore.song",
   "sounds": [
     "spore:post_proto/what_we_become"
+  ]
+},"biointegration" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:post_proto/biointegration"
+  ]
+},"calcified" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:post_proto/calcified"
+  ]
+},"memory" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:post_proto/memory"
+  ]
+},"mycotherapy" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:post_proto/mycotherapy"
+  ]
+},"persevere" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:pre_proto/persevere"
+  ]
+},"those_remaining" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:pre_proto/those_remaining"
+  ]
+},"absolution" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:post_matriarch/absolution"
+  ]
+},"black_mold" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:post_matriarch/black_mold"
+  ]
+},"breathing_hyphae" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:post_matriarch/breathing_hyphae"
+  ]
+},"deindividuation" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:post_matriarch/deindividuation"
+  ]
+},"dominion" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:post_matriarch/dominion"
+  ]
+},"finality" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:post_matriarch/finality"
+  ]
+},"hear_her_call" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:post_matriarch/hear_her_call"
+  ]
+},"malformation" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:post_matriarch/malformation"
+  ]
+},"mycophotheosis" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:post_matriarch/mycophotheosis"
+  ]
+},"omnipresent" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:post_matriarch/omnipresent"
+  ]
+},"reasses" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:post_matriarch/reasses"
+  ]
+},"sustainability" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:post_matriarch/sustainability"
+  ]
+},"symbiosis" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:post_matriarch/symbiosis"
+  ]
+},"making_claim" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:events/making_claim"
+  ]
+},"repent" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:events/repent"
+  ]
+},"tmr_intro" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:battle_mt/tmr_intro"
+  ]
+},"tmr_phase_1" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:battle_mt/tmr_phase_one"
+  ]
+},"tmr_phase_2" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:battle_mt/tmr_phase_two"
+  ]
+},"tmr_phase_3" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:battle_mt/tmr_phase_three"
+  ]
+},"tmr_part_1_loop" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:battle_mt/tmr_p1_loop"
+  ]
+},"tmr_part_2_loop" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:battle_mt/tmr_p2_loop"
+  ]
+},"tmr_part_3_loop" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:battle_mt/tmr_p3_loop"
+  ]
+},"tmr_end_lead" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:battle_mt/tmr_end_lead"
+  ]
+},"tmr_final_stand" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:battle_mt/tmr_final_stand"
+  ]
+},"tmr_death" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:battle_mt/tmr_death"
+  ]
+},"once_here_reprised" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:battle_mt/once_here_reprise"
+  ]
+},"eminence_intro" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:battle_mt/eminence_intro"
+  ]
+},"eminence_loop" :{
+  "subtitle": "sounds.spore.song",
+  "sounds": [
+    "spore:battle_mt/eminence_loop"
   ]
 }
 

@@ -114,8 +114,6 @@ public class ClientModEvents {
         event.registerLayerDefinition(InfestedContructModel.LAYER_LOCATION, InfestedContructModel::createBodyLayer);
         event.registerLayerDefinition(BrokenIronGolemModel.LAYER_LOCATION, BrokenIronGolemModel::createBodyLayer);
         event.registerLayerDefinition(brainMatterModel.LAYER_LOCATION, brainMatterModel::createBodyLayer);
-        event.registerLayerDefinition(ZoaholicModel.LAYER_LOCATION, ZoaholicModel::createBodyLayer);
-        event.registerLayerDefinition(IncubatorModel.LAYER_LOCATION, IncubatorModel::createBodyLayer);
         event.registerLayerDefinition(OutpostWatcherModel.LAYER_LOCATION, OutpostWatcherModel::createBodyLayer);
         event.registerLayerDefinition(BrainTentacleModel.LAYER_LOCATION, BrainTentacleModel::createBodyLayer);
         event.registerLayerDefinition(ArenaTendrilModel.LAYER_LOCATION, ArenaTendrilModel::createBodyLayer);
@@ -172,6 +170,9 @@ public class ClientModEvents {
         event.registerLayerDefinition(SprayUsurperModel.LAYER_LOCATION, SprayUsurperModel::createBodyLayer);
         event.registerLayerDefinition(BurstUsurperModel.LAYER_LOCATION, BurstUsurperModel::createBodyLayer);
         event.registerLayerDefinition(NaiadModel.LAYER_LOCATION, NaiadModel::createBodyLayer);
+        event.registerLayerDefinition(HippocampusNaiadModel.LAYER_LOCATION, HippocampusNaiadModel::createBodyLayer);
+        event.registerLayerDefinition(TurtleNaiadModel.LAYER_LOCATION, TurtleNaiadModel::createBodyLayer);
+        event.registerLayerDefinition(BlowingNaiadModel.LAYER_LOCATION, BlowingNaiadModel::createBodyLayer);
         event.registerLayerDefinition(NaiadTritonModel.LAYER_LOCATION, NaiadTritonModel::createBodyLayer);
         event.registerLayerDefinition(ChemistModel.LAYER_LOCATION, ChemistModel::createBodyLayer);
         event.registerLayerDefinition(TridentNaiadCharge.LAYER_LOCATION, TridentNaiadCharge::createBodyLayer);
@@ -212,6 +213,15 @@ public class ClientModEvents {
         event.registerLayerDefinition(SpikyThornModel.LAYER_LOCATION, SpikyThornModel::createBodyLayer);
         event.registerLayerDefinition(RollerVervaModel.LAYER_LOCATION, RollerVervaModel::createBodyLayer);
         event.registerLayerDefinition(RollerRollingVervaModel.LAYER_LOCATION, RollerRollingVervaModel::createBodyLayer);
+        event.registerLayerDefinition(ChargerModel.LAYER_LOCATION, ChargerModel::createBodyLayer);
+        event.registerLayerDefinition(BeserkerModel.LAYER_LOCATION, BeserkerModel::createBodyLayer);
+        event.registerLayerDefinition(ChainerConductorModel.LAYER_LOCATION, ChainerConductorModel::createBodyLayer);
+        event.registerLayerDefinition(ChainedConductorModel.LAYER_LOCATION, ChainedConductorModel::createBodyLayer);
+        event.registerLayerDefinition(SurgeConductorModel.LAYER_LOCATION, SurgeConductorModel::createBodyLayer);
+        event.registerLayerDefinition(MagnetoConductorModel.LAYER_LOCATION, MagnetoConductorModel::createBodyLayer);
+        event.registerLayerDefinition(UberdosisModel.LAYER_LOCATION, UberdosisModel::createBodyLayer);
+        event.registerLayerDefinition(pteravoreModel.LAYER_LOCATION, pteravoreModel::createBodyLayer);
+
 
         event.registerLayerDefinition(BombFunnelModel.LAYER_LOCATION, BombFunnelModel::createBodyLayer);
         event.registerLayerDefinition(MushroomExplosionTop.LAYER_LOCATION, MushroomExplosionTop::createBodyLayer);
@@ -286,8 +296,11 @@ public class ClientModEvents {
         event.registerEntityRenderer(Sentities.CONDUCTOR.get(), ConductorRenderer::new);
         event.registerEntityRenderer(Sentities.GARGOYLE.get(), GargoyleRenderer::new);
         event.registerEntityRenderer(Sentities.REAPER.get(), ReaperRenderer::new);
+        event.registerEntityRenderer(Sentities.CHARGER.get(), ChargerRenderer::new);
+        event.registerEntityRenderer(Sentities.SINKER.get(), SinkerRenderer::new);
 
         event.registerEntityRenderer(Sentities.ACID_BALL.get(), ThrownItemRenderer::new);
+        event.registerEntityRenderer(Sentities.PRO_PEARL.get(), ThrownItemRenderer::new);
         event.registerEntityRenderer(Sentities.VOMIT_BALL.get(), VomitRenderer::new);
         event.registerEntityRenderer(Sentities.SPIT.get(), BulletRender::new);
         event.registerEntityRenderer(Sentities.BILE.get(), ThrownItemRenderer::new);
@@ -341,10 +354,23 @@ public class ClientModEvents {
         event.registerEntityRenderer(Sentities.VERFALL_HEAD.get(), VerfallHeadRenderer::new);
         event.registerEntityRenderer(Sentities.HOLLEN.get(), HollenhundRenderer::new);
         event.registerEntityRenderer(Sentities.TOXIN_BULLET.get(), ToxinBulletRenderer::new);
+        event.registerEntityRenderer(Sentities.ECHO.get(), EchoRender::new);
+        event.registerEntityRenderer(Sentities.BERSERKER.get(), BerserkerRenderer::new);
+        event.registerEntityRenderer(Sentities.CHAIN_PROJECTILE.get(), ChainRenderer::new);
+        event.registerEntityRenderer(Sentities.PTERO_VOMIT_BALL.get(), PteroVomitRenderer::new);
+        event.registerEntityRenderer(Sentities.PTERO.get(), PteroRenderer::new);
+        event.registerEntityRenderer(Sentities.UBER.get(), UberRenderer::new);
+        event.registerEntityRenderer(Sentities.CRADLE.get(), CradleRenderer::new);
+        event.registerEntityRenderer(Sentities.FUNGOID_BLOB.get(), FormingFungoidBlobRender::new);
+
+        event.registerEntityRenderer(Sentities.MATRIARCH.get(), MatriarchRenderer::new);
+        event.registerEntityRenderer(Sentities.WORKER.get(), WorkerMobRenderer::new);
+
 
         event.registerBlockEntityRenderer(SblockEntities.OVERGROWN_SPAWNER.get(), new OvergrownSpawnerRenderer());
         event.registerBlockEntityRenderer(SblockEntities.BRAIN_REMNANTS.get(), new BrainRemnantsRenderer());
         event.registerBlockEntityRenderer(SblockEntities.ZOAHOLIC.get(), new ZoaholicRenderer());
+        event.registerBlockEntityRenderer(SblockEntities.TOD.get(), new TodRenderer());
         event.registerBlockEntityRenderer(SblockEntities.INCUBATOR.get(), new IncubatorRenderer());
         event.registerBlockEntityRenderer(SblockEntities.OUTPOST_WATCHER.get(), new OutpostWatcherRenderer());
         event.registerBlockEntityRenderer(SblockEntities.HIVE_SPAWN.get(), new ReconMindRenderer());

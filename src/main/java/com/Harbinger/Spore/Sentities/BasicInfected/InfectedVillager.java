@@ -41,11 +41,14 @@ import java.util.List;
 
 public class InfectedVillager extends Infected implements EvolvingInfected , VariantKeeper {
     private static final EntityDataAccessor<Integer> DATA_ID_TYPE_VARIANT = SynchedEntityData.defineId(InfectedVillager.class, EntityDataSerializers.INT);
-    public InfectedVillager(EntityType<? extends Monster> type, Level level) {
+    public InfectedVillager(EntityType<? extends Infected> type, Level level) {
         super(type, level);
     }
 
-
+    @Override
+    public boolean isSkinOnly() {
+        return true;
+    }
     @Override
     protected void registerGoals() {
 

@@ -94,6 +94,9 @@ public class Womb extends Organoid implements MenuProvider, IDieWithDiscardEntit
         this.entityData.define(LOCATION, BlockPos.ZERO);
         this.entityData.define(SPECIAL_DEAD, false);
     }
+    public void setState(int i){
+        entityData.set(STATE,i);
+    }
 
     protected SoundEvent getAmbientSound() {
         return Ssounds.WOMB_AMBIENT.get();
@@ -116,13 +119,13 @@ public class Womb extends Organoid implements MenuProvider, IDieWithDiscardEntit
             this.entityData.set(COUNTER,0);
             this.entityData.set(BIOMASS , this.entityData.get(BIOMASS) + 1);
         }
-        if (this.random.nextInt(100) == 0){
+        if (this.tickCount % 100 == 0){
             this.CallNearbyInfected();
         }
-        if (this.random.nextInt(40) == 0){
+        if (this.tickCount % 40 == 0){
             this.AssimilateNearbyInfected();
         }
-        if (this.random.nextInt(20) == 0 && isEating()){
+        if (this.tickCount % 20 == 0 && isEating()){
             this.playSound(SoundEvents.GENERIC_EAT);
         }
         if (this.eatingTicks > 0){
@@ -207,6 +210,9 @@ public class Womb extends Organoid implements MenuProvider, IDieWithDiscardEntit
 
     public void addMutation(WombRecipe recipe){
         this.attributeIDs.add(recipe.getAttribute());
+    }
+    public void addMutation(String recipe){
+        this.attributeIDs.add(recipe);
     }
     private void AssimilateNearbyInfected(){
         if (!this.level().isClientSide) {

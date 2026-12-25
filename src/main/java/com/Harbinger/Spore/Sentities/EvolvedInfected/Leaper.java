@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Sentities.EvolvedInfected;
 
+import com.Harbinger.Spore.Core.MatriarchConfig;
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Sentities;
 import com.Harbinger.Spore.Core.Ssounds;
@@ -8,6 +9,7 @@ import com.Harbinger.Spore.Sentities.AI.CustomMeleeAttackGoal;
 import com.Harbinger.Spore.Sentities.AI.LeapGoal;
 import com.Harbinger.Spore.Sentities.AI.TransportInfected;
 import com.Harbinger.Spore.Sentities.BaseEntities.EvolvedInfected;
+import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Sentities.Carrier;
 import com.Harbinger.Spore.Sentities.EvolvingInfected;
 import com.Harbinger.Spore.Sentities.Hyper.Grober;
@@ -34,7 +36,7 @@ import java.util.Collection;
 import java.util.List;
 
 public class Leaper extends EvolvedInfected implements Carrier, EvolvingInfected {
-    public Leaper(EntityType<? extends Monster> type, Level level) {
+    public Leaper(EntityType<? extends Infected> type, Level level) {
         super(type, level);
         this.moveControl = new InfectedWallMovementControl(this);
         this.navigation = new WallClimberNavigation(this,level);
@@ -58,9 +60,7 @@ public class Leaper extends EvolvedInfected implements Carrier, EvolvingInfected
             public boolean canContinueToUse() {
                 return (onGround());}
         });
-        this.goalSelector.addGoal(3, new TransportInfected<>(this,Mob.class, 0.8 ,
-                entity -> SConfig.SERVER.ranged.get().contains(entity.getEncodeId()) || SConfig.SERVER.support.get().contains(entity.getEncodeId())
-                        && !(entity instanceof Carrier)));
+        this.goalSelector.addGoal(3, new TransportInfected<>(this,Mob.class, 0.8 ,List.of(MatriarchConfig.SERVER.ranged_users.get(),MatriarchConfig.SERVER.advanced.get())));
         this.goalSelector.addGoal(4, new RandomStrollGoal(this, 0.8));
         this.goalSelector.addGoal(4, new RandomLookAroundGoal(this));
 

@@ -10,8 +10,13 @@ import com.Harbinger.Spore.Sentities.Experiments.Lacerator;
 import com.Harbinger.Spore.Sentities.Experiments.Plagued;
 import com.Harbinger.Spore.Sentities.Experiments.Saugling;
 import com.Harbinger.Spore.Sentities.FallenMultipart.*;
+import com.Harbinger.Spore.Sentities.Fungoid.FungoidBlob;
+import com.Harbinger.Spore.Sentities.Fungoid.Worker;
 import com.Harbinger.Spore.Sentities.Hyper.Grober;
 import com.Harbinger.Spore.Sentities.Hyper.*;
+import com.Harbinger.Spore.Sentities.Matriarch.Matriarch;
+import com.Harbinger.Spore.Sentities.Matriarch.Others.Cradle;
+import com.Harbinger.Spore.Sentities.Matriarch.Others.Sinker;
 import com.Harbinger.Spore.Sentities.Organoids.*;
 import com.Harbinger.Spore.Sentities.Projectile.*;
 import com.Harbinger.Spore.Sentities.Projectile.GunProjectiles.AssassinBullet;
@@ -102,6 +107,10 @@ public class Sentities {
     public static final RegistryObject<EntityType<Leaper>> LEAPER = SPORE_ENTITIES.register("leaper",
             () -> EntityType.Builder.of(Leaper::new, INFECTED).sized(0.6f, 2.3f)
                     .build(new ResourceLocation(Spore.MODID, "leaper").toString()));
+
+    public static final RegistryObject<EntityType<Charger>> CHARGER = SPORE_ENTITIES.register("charger",
+            () -> EntityType.Builder.of(Charger::new, INFECTED).sized(0.6f, 0.85f)
+                    .build(new ResourceLocation(Spore.MODID, "charger").toString()));
 
     public static final RegistryObject<EntityType<Slasher>> SLASHER = SPORE_ENTITIES.register("slasher",
             () -> EntityType.Builder.of(Slasher::new, INFECTED).sized(0.6f, 2.2f)
@@ -203,6 +212,10 @@ public class Sentities {
             () -> EntityType.Builder.of(Grober::new, INFECTED).sized(1f, 2.5f)
                     .build(new ResourceLocation(Spore.MODID, "grober").toString()));
 
+    public static final Supplier<EntityType<Berserker>> BERSERKER = SPORE_ENTITIES.register("berserker",
+            () -> EntityType.Builder.of(Berserker::new, INFECTED).sized(0.6f, 1.9f)
+                    .build(new ResourceLocation(Spore.MODID, "berserker").toString()));
+
     public static final RegistryObject<EntityType<Hevoker>> HEVOKER = SPORE_ENTITIES.register("hevoker",
             () -> EntityType.Builder.of(Hevoker::new, INFECTED).sized(1f, 3f)
                     .build(new ResourceLocation(Spore.MODID, "hevoker").toString()));
@@ -241,7 +254,7 @@ public class Sentities {
 
     public static final RegistryObject<EntityType<Conductor>> CONDUCTOR = SPORE_ENTITIES.register("conductor",
             () -> EntityType.Builder.of(Conductor::new, INFECTED).sized(0.6f, 2.2f)
-                    .build(new ResourceLocation(Spore.MODID, "chemist").toString()));
+                    .build(new ResourceLocation(Spore.MODID, "conductor").toString()));
 
     public static final Supplier<EntityType<Gargoyl>> GARGOYLE = SPORE_ENTITIES.register("gargoyle",
             () -> EntityType.Builder.of(Gargoyl::new, INFECTED).sized(0.6f, 1.9f)
@@ -279,6 +292,10 @@ public class Sentities {
             () -> EntityType.Builder.of(Tentacle::new, ORGANOID).sized(1f, 1f)
                     .build(new ResourceLocation(Spore.MODID, "tentacle").toString()));
 
+    public static final RegistryObject<EntityType<Worker>> WORKER = SPORE_ENTITIES.register("worker",
+            () -> EntityType.Builder.of(Worker::new, INFECTED).sized(0.9f, 0.9f)
+                    .build(new ResourceLocation(Spore.MODID, "worker").toString()));
+
     public static final RegistryObject<EntityType<Illusion>> ILLUSION = SPORE_ENTITIES.register("illusion",
             () -> EntityType.Builder.of(Illusion::new, MobCategory.MISC).sized(1f, 2f)
                     .build(new ResourceLocation(Spore.MODID, "illusion").toString()));
@@ -286,6 +303,14 @@ public class Sentities {
     public static final RegistryObject<EntityType<ArenaEntity>> ARENA_TENDRIL = SPORE_ENTITIES.register("arena_tendril",
             () -> EntityType.Builder.of(ArenaEntity::new, ORGANOID).sized(1f, 3f)
                     .build(new ResourceLocation(Spore.MODID, "arena_tendril").toString()));
+
+    public static final Supplier<EntityType<Ptero>> PTERO = SPORE_ENTITIES.register("ptero",
+            () -> EntityType.Builder.of(Ptero::new, INFECTED).sized(0.9f, 1.9f)
+                    .build(new ResourceLocation(Spore.MODID, "ptero").toString()));
+
+    public static final Supplier<EntityType<Uber>> UBER = SPORE_ENTITIES.register("uber",
+            () -> EntityType.Builder.of(Uber::new, INFECTED).sized(0.9f, 2.9f)
+                    .build(new ResourceLocation(Spore.MODID, "uber").toString()));
 
     public static final RegistryObject<EntityType<GastGeber>> GASTGABER = SPORE_ENTITIES.register("gastgaber",
             () -> EntityType.Builder.of(GastGeber::new, ORGANOID).sized(1.1f, 2f)
@@ -311,6 +336,13 @@ public class Sentities {
             EntityType.Builder.<TarBall>of(TarBall::new, MobCategory.MISC).setCustomClientFactory((spawnEntity, level) -> new TarBall(level))
                     .setShouldReceiveVelocityUpdates(true).setTrackingRange(64).setUpdateInterval(1).sized(0.5f, 0.5f));
 
+    public static final RegistryObject<EntityType<ProtectorEnderPearl>> PRO_PEARL = register("pro_pearl",
+            EntityType.Builder.<ProtectorEnderPearl>of(ProtectorEnderPearl::new, MobCategory.MISC).setCustomClientFactory((spawnEntity, level) -> new ProtectorEnderPearl(level))
+                    .setShouldReceiveVelocityUpdates(true).setTrackingRange(64).setUpdateInterval(1).sized(0.5f, 0.5f));
+
+    public static final RegistryObject<EntityType<Echo>> ECHO = SPORE_ENTITIES.register("echo",
+            () -> EntityType.Builder.of(Echo::new, MobCategory.MISC).sized(0.4f, 0.4f)
+                    .build(new ResourceLocation(Spore.MODID, "echo").toString()));
 
     public static final Supplier<EntityType<DrownedFleshBomb>> DROWNED_FLESH_BOMB = register("drowned_flesh_bomb",
             EntityType.Builder.<DrownedFleshBomb>of(DrownedFleshBomb::new, MobCategory.MISC)
@@ -322,6 +354,10 @@ public class Sentities {
 
     public static final RegistryObject<EntityType<AcidBall>> ACID_BALL = register("acid_ball",
             EntityType.Builder.<AcidBall>of(AcidBall::new, MobCategory.MISC).setCustomClientFactory((spawnEntity, level) -> new AcidBall(level))
+                    .setShouldReceiveVelocityUpdates(true).setTrackingRange(64).setUpdateInterval(1).sized(0.5f, 0.5f));
+
+    public static final RegistryObject<EntityType<ChainProjectile>> CHAIN_PROJECTILE = register("chain_projectile",
+            EntityType.Builder.<ChainProjectile>of(ChainProjectile::new, MobCategory.MISC).setCustomClientFactory((spawnEntity, level) -> new ChainProjectile(level))
                     .setShouldReceiveVelocityUpdates(true).setTrackingRange(64).setUpdateInterval(1).sized(0.5f, 0.5f));
 
     public static final RegistryObject<EntityType<Vomit>> ACID = register("acid",
@@ -400,6 +436,11 @@ public class Sentities {
             EntityType.Builder.<FleshBomb>of(FleshBomb::new, MobCategory.MISC).setCustomClientFactory(FleshBomb::new)
                     .setShouldReceiveVelocityUpdates(true).setTrackingRange(64).setUpdateInterval(1).sized(0.5f, 0.5f));
 
+    public static final RegistryObject<EntityType<VomitPteroBall>> PTERO_VOMIT_BALL = register("ptero_vomit_ball",
+            EntityType.Builder.<VomitPteroBall>of(VomitPteroBall::new, MobCategory.MISC).setCustomClientFactory(VomitPteroBall::new)
+                    .setShouldReceiveVelocityUpdates(true).setTrackingRange(64).setUpdateInterval(1).sized(0.5f, 0.5f));
+
+
     public static final RegistryObject<EntityType<ScentEntity>> SCENT = SPORE_ENTITIES.register("scent",
             () -> EntityType.Builder.of(ScentEntity::new, MobCategory.MISC).sized(0.2f,0.2f)
                     .build(new ResourceLocation(Spore.MODID, "scent").toString()));
@@ -451,6 +492,18 @@ public class Sentities {
     public static final RegistryObject<EntityType<WaveEntity>> WAVE = SPORE_ENTITIES.register("wave",
             () -> EntityType.Builder.of((EntityType.EntityFactory<WaveEntity>) WaveEntity::new, MobCategory.MISC).sized(0.8f, 0.1f)
                     .build(new ResourceLocation(Spore.MODID, "wave").toString()));
+
+    public static final RegistryObject<EntityType<Sinker>> SINKER = SPORE_ENTITIES.register("sinker",
+            () -> EntityType.Builder.of(Sinker::new, MobCategory.MISC).sized(1f, 3f)
+                    .build(new ResourceLocation(Spore.MODID, "sinker").toString()));
+
+    public static final RegistryObject<EntityType<Cradle>> CRADLE = SPORE_ENTITIES.register("cradle",
+            () -> EntityType.Builder.of(Cradle::new, MobCategory.MISC).sized(1.2f, 4f)
+                    .build(new ResourceLocation(Spore.MODID, "cradle").toString()));
+
+    public static final RegistryObject<EntityType<FungoidBlob>> FUNGOID_BLOB = SPORE_ENTITIES.register("fungoid_blob",
+            () -> EntityType.Builder.of(FungoidBlob::new, MobCategory.MISC).sized(0.9f, 0.9f)
+                    .build(new ResourceLocation(Spore.MODID, "fungoid_blob").toString()));
 
     public static final RegistryObject<EntityType<Sieger>> SIEGER = SPORE_ENTITIES.register("sieger",
             () -> EntityType.Builder.of(Sieger::new, INFECTED).sized(2.5f, 3f)
@@ -508,4 +561,9 @@ public class Sentities {
     public static final Supplier<EntityType<LeviathanMultipart>> LEVIATHAN_SEG = SPORE_ENTITIES.register("leviathan_seg",
             () -> EntityType.Builder.of(LeviathanMultipart::new, INFECTED).sized(3.5f, 3.5f)
                     .build(new ResourceLocation(Spore.MODID, "leviathan_seg").toString()));
+
+
+    public static final Supplier<EntityType<Matriarch>> MATRIARCH = SPORE_ENTITIES.register("matriarch",
+            () -> EntityType.Builder.of(Matriarch::new, ORGANOID).sized(9, 9).clientTrackingRange(64)
+                    .build(new ResourceLocation(Spore.MODID, "matriarch").toString()));
 }

@@ -46,6 +46,7 @@ public class Sblocks {
     public static final RegistryObject<Block> VENT_DOOR = BLOCKS.register("vent_door",() -> new TrapDoorBlock(BlockBehaviour.Properties.of().sound(SoundType.METAL).strength(2f, 4f).noOcclusion().sound(SoundType.METAL), BlockSetType.STONE));
     public static final RegistryObject<Block> CDU = BLOCKS.register("cdu", CDUBlock::new);
     public static final RegistryObject<Block> ZOAHOLIC = BLOCKS.register("zoaholic", ZoaholicBlock::new);
+    public static final RegistryObject<Block> TOD = BLOCKS.register("tod", TOD::new);
     public static final RegistryObject<Block> INCUBATOR = BLOCKS.register("incubator", IncubatorBlock::new);
     public static final RegistryObject<Block> SURGERY_TABLE = BLOCKS.register("surgery_table", SurgeryTableBlock::new);
     public static final RegistryObject<Block> CABINET = BLOCKS.register("cabinet", Cabinet::new);
@@ -116,6 +117,11 @@ public class Sblocks {
     public static final RegistryObject<Block> ROTTEN_GRASS = BLOCKS.register("rotten_grass", RottenBush::new);
     public static final RegistryObject<Block> ROTTEN_FERN = BLOCKS.register("rotten_fern", RottenBush::new);
     public static final RegistryObject<Block> ROTTEN_CROPS = BLOCKS.register("rotten_crops", FungalCrops::new);
+    public static final RegistryObject<Block> ROTTEN_PUMPKIN = BLOCKS.register("rotten_pumpkin", () -> new Block(BlockBehaviour.Properties.of().sound(SoundType.AZALEA).strength(1f, 1f)));
+    public static final RegistryObject<Block> ROTTEN_MELON = BLOCKS.register("rotten_melon", () -> new Block(BlockBehaviour.Properties.of().sound(SoundType.AZALEA).strength(1f, 1f)));
+    public static final RegistryObject<Block> DEPLETED_ORE = BLOCKS.register("depleted_ore", () -> new Block(BlockBehaviour.Properties.of().sound(SoundType.STONE).strength(3f, 3f)));
+    public static final RegistryObject<Block> DEPLETED_DEEPSLATE_ORE = BLOCKS.register("depleted_deepslate_ore", () -> new Block(BlockBehaviour.Properties.of().sound(SoundType.STONE).strength(3f, 5f)));
+
     public static final RegistryObject<Block> BIOMASS_LUMP = BLOCKS.register("biomass_lump", BiomassLump::new);
     public static final RegistryObject<Block> HIVE_SPAWN = BLOCKS.register("hive_spawn", HiveSpawn::new);
 
@@ -147,6 +153,7 @@ public class Sblocks {
     public static final RegistryObject<Block> BILE_LUMP = BLOCKS.register("bile_lump", BileLump::new);
     public static final RegistryObject<Block> FANG_LUMP = BLOCKS.register("fang_lump", FangLump::new);
     public static final RegistryObject<Block> FUNGAL_CLAMP = BLOCKS.register("fungal_clamp", FungalClamp::new);
+    public static final RegistryObject<Block> DROWNED_LIGHT = BLOCKS.register("drowned_light", DrownedShroomlight::new);
 
     public static final RegistryObject<Block> HALOGEN_LIGHT = BLOCKS.register("halogen_light", HalogenLight::new);
     public static final RegistryObject<Block> HALOGEN_LIGHT_ON = BLOCKS.register("halogen_light_on", HalogenLightOn::new);

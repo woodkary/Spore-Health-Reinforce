@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Sentities.Experiments;
 
+import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Ssounds;
 import com.Harbinger.Spore.Sentities.AI.CustomMeleeAttackGoal;
@@ -23,7 +24,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import java.util.List;
 
 public class Lacerator extends Experiment {
-    public Lacerator(EntityType<? extends Monster> type, Level level) {
+    public Lacerator(EntityType<? extends Infected> type, Level level) {
         super(type, level);
     }
 

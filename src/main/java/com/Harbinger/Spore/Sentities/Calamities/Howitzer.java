@@ -325,7 +325,7 @@ public class Howitzer extends Calamity implements TrueCalamity, RangedAttackMob 
         nukeEntity.setFinal();
         level().addFreshEntity(nukeEntity);
         if (level() instanceof ServerLevel serverLevel){
-            Utilities.explodeCircle(serverLevel, this,this.getOnPos(), 15.0, (float) (SConfig.SERVER.howit_damage.get() * 1f),8, entity -> {return entity instanceof LivingEntity livingEntity && TARGET_SELECTOR.test(livingEntity);});
+            Utilities.explodeCircle(serverLevel, this,this.getOnPos(), 16, (float) (SConfig.SERVER.howit_damage.get() * 1f),8, entity -> {return entity instanceof LivingEntity livingEntity && TARGET_SELECTOR.test(livingEntity);});
         }
     }
     public void tickDetonation(){
@@ -368,15 +368,6 @@ public class Howitzer extends Calamity implements TrueCalamity, RangedAttackMob 
         return this.subEntities;
     }
 
-    public void recreateFromPacket(ClientboundAddEntityPacket entityPacket) {
-        super.recreateFromPacket(entityPacket);
-        if (true) return;
-        CalamityMultipart[] calamityMultiparts = this.getSubEntities();
-
-        for(int i = 0; i < calamityMultiparts.length; ++i) {
-            calamityMultiparts[i].setId(i + entityPacket.getId());
-        }
-    }
     public boolean hurt(CalamityMultipart calamityMultipart, DamageSource source, float value) {
         if (calamityMultipart == this.mouth){
             if (this.hurt(source,value*2f)) {
@@ -555,7 +546,8 @@ public class Howitzer extends Calamity implements TrueCalamity, RangedAttackMob 
                                 BlockPos blockpos = pos.offset( i-(int)range,j-(int)range,k-(int)range);
                                 BlockState state = level.getBlockState(blockpos);
                                 boolean airBelow = level.getBlockState(blockpos.below()).isAir();
-                                if (airBelow && state.getDestroySpeed(level,pos) >= 0 && Math.random() < 0.3 && !state.isAir()){
+                                float val = state.getDestroySpeed(level,pos);
+                                if (airBelow && val >= 0 && val <= 3 && Math.random() < 0.3 && !state.isAir()){
                                     FallingBlockEntity.fall(serverLevel,blockpos,state);
                                     serverLevel.removeBlock(blockpos,false);
                                 }
@@ -604,7 +596,7 @@ public class Howitzer extends Calamity implements TrueCalamity, RangedAttackMob 
     @Override
     public void performRangedAttack(LivingEntity entity, float val) {
         float damage = (float) (SConfig.SERVER.howit_ranged_damage.get() * SConfig.SERVER.global_damage.get());
-        FleshBomb bomb = new FleshBomb(level(),this,damage,compareEntity(entity, (int) val),random.nextInt(4,7));
+        FleshBomb bomb = new FleshBomb(level(),this,damage,compareEntity(entity, (int) val));
         bomb.setLivingEntityPredicate(TARGET_SELECTOR);
         bomb.setCarrier(Math.random() < 0.2f);
         bomb.setTarget(entity);

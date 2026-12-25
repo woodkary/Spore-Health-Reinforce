@@ -34,6 +34,7 @@ import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -59,7 +60,9 @@ public class Utilities {
                             BlockPos blockpos = pos.offset( i-(int)range,j-(int)range,k-(int)range);
                             RandomSource source = RandomSource.create();
                             BlockState state = level.getBlockState(blockpos);
-                            if ((state.getDestroySpeed(level,blockpos) <= blockHardness && state.getDestroySpeed(level,blockpos) >=0) && net.minecraftforge.event.ForgeEventFactory.getMobGriefingEvent(level, owner)){
+                            double hardness = state.getDestroySpeed(level,blockpos);
+                            boolean works = hardness <= 1 || Math.random() < (1 - (hardness * 0.2));
+                            if (works && (hardness <= blockHardness && hardness >=0) && net.minecraftforge.event.ForgeEventFactory.getMobGriefingEvent(level, owner)){
                                 level.removeBlock(blockpos,dropItems);
                                 if (Math.random() < 0.3){
                                     float value = source.nextFloat() * 0.05f;
@@ -79,6 +82,23 @@ public class Utilities {
             entity.hurt(source, damage);
         }
         level.playSound(null,pos, SoundEvents.GENERIC_EXPLODE, SoundSource.BLOCKS);
+    }
+    public static void spreadBile(ServerLevel level, Entity owner, BlockPos pos, double range){
+        for(int i = 0; i <= 2*range; ++i) {
+            for(int j = 0; j <= 2*range; ++j) {
+                for(int k = 0; k <= 2*range; ++k) {
+                    double distance = Mth.sqrt((float) ((i-range)*(i-range) + (j-range)*(j-range) + (k-range)*(k-range)));
+                    if (Math.abs(i) != 2 || Math.abs(j) != 2 || Math.abs(k) != 2) {
+                        if (distance<range+(0.5)){
+                            BlockPos blockpos = pos.offset( i-(int)range,j-(int)range,k-(int)range);
+                            if (net.minecraftforge.event.ForgeEventFactory.getMobGriefingEvent(level, owner) && Math.random() < 0.3){
+                                if (level.getBlockState(blockpos).isAir() && level.getBlockState(blockpos.below()).isSolidRender(level,blockpos)){
+                                    Block block = Sblocks.BILE.get();
+                                    level.setBlock(blockpos, block.defaultBlockState().setValue(LiquidBlock.LEVEL,8),3);
+                                    level.updateNeighborsAt(blockpos, block);
+                                }
+                            }
+                        }}}}}
     }
     public static void convertBlocks(ServerLevel level, Entity owner, BlockPos pos, double range, BlockState state){
         for(int i = 0; i <= 2*range; ++i) {
@@ -128,6 +148,17 @@ public class Utilities {
         return values;
     }
 
+    public static List<Item> helmetMentalList(){
+        List<Item> values = new ArrayList<>();
+        for (String string : SConfig.SERVER.mental_masks.get()){
+            Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(string));
+            if (item != null){
+                values.add(item);
+            }
+        }
+        return values;
+    }
+
     public static final TagKey<Block> biomass = Objects.requireNonNull(ForgeRegistries.BLOCKS.tags()).getTag(BlockTags.create(new ResourceLocation("spore:biomass_to_membrane"))).getKey();
 
     public static Vec3 generatePositionAway(Vec3 origin, double distance) {
@@ -140,6 +171,14 @@ public class Utilities {
         double offsetZ = Math.cos(phi) * distance;
         // Generate the new position
         return new Vec3(origin.x + offsetX, origin.y + offsetY,origin.z + offsetZ);
+    }
+    public static Vec3 generatePositionAwayCY(Vec3 origin, double distance) {
+        Random random = new Random();
+        double theta = random.nextDouble() * 2 * Math.PI; // Random angle around the z-axis (0 to 2pi)
+        double phi = Math.acos(2 * random.nextDouble() - 1); // Random angle from the z-axis (0 to pi)
+        double offsetX = Math.sin(phi) * Math.cos(theta) * distance;
+        double offsetZ = Math.cos(phi) * distance;
+        return new Vec3(origin.x + offsetX, origin.y,origin.z + offsetZ);
     }
 
     public static List<Item> getItemsFromTag(String namespace, String tagName) {

@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Sentities.EvolvedInfected;
 
+import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Seffects;
@@ -32,7 +33,7 @@ import java.util.List;
 
 public class Volatile extends EvolvedInfected {
     private static final EntityDataAccessor<Integer> DATA_SWELL_DIR = SynchedEntityData.defineId(Volatile.class, EntityDataSerializers.INT);
-    public Volatile(EntityType<? extends Monster> type, Level level) {
+    public Volatile(EntityType<? extends Infected> type, Level level) {
         super(type, level);
     }
     private int swell;

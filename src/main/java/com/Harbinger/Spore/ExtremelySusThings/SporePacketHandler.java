@@ -68,6 +68,26 @@ public class SporePacketHandler {
                 .decoder(SongInitializingPacket::new)
                 .consumerMainThread(SongInitializingPacket::handle)
                 .add();
+        INSTANCE.messageBuilder(SpecterJumpscarePacket.class, packetId.getAndIncrement())
+                .encoder(SpecterJumpscarePacket::encode)
+                .decoder(SpecterJumpscarePacket::new)
+                .consumerMainThread(SpecterJumpscarePacket::handle)
+                .add();
+        INSTANCE.messageBuilder(MatriarchSongInitializingPacket.class, packetId.getAndIncrement())
+                .encoder(MatriarchSongInitializingPacket::encode)
+                .decoder(MatriarchSongInitializingPacket::new)
+                .consumerMainThread(MatriarchSongInitializingPacket::handle)
+                .add();
+        INSTANCE.messageBuilder(MatriarchSyncTentaclesPackage.class, packetId.getAndIncrement())
+                .encoder(MatriarchSyncTentaclesPackage::encode)
+                .decoder(MatriarchSyncTentaclesPackage::new)
+                .consumerMainThread(MatriarchSyncTentaclesPackage::handle)
+                .add();
+        INSTANCE.messageBuilder(MatriarchElectricityPackage.class, packetId.getAndIncrement())
+                .encoder(MatriarchElectricityPackage::encode)
+                .decoder(MatriarchElectricityPackage::new)
+                .consumerMainThread(MatriarchElectricityPackage::handle)
+                .add();
         INSTANCE.messageBuilder(AdaptableHurtFeedbackPacket.class, packetId.getAndIncrement(), NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(AdaptableHurtFeedbackPacket::encode)
                 .decoder(AdaptableHurtFeedbackPacket::new)
