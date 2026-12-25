@@ -141,6 +141,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
     private Vec3 lastLegalPosition = Vec3.ZERO;
     private boolean isSpecialDeaf;
     private int instantKillRemain = 0;
+    private int deafTic=0;
     public Matriarch(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
         this.activeEffects = NoSRPEffectMapProxy.newInstance(this.activeEffects);
@@ -1795,7 +1796,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
             return;
         }
         if (level() instanceof ServerLevel serverLevel){
-            if (deathTime == 0){
+            if (deafTic == 0){
                 playSoundsPlayerServer(Ssounds.MATRIARCH_DEATH_START.get(),null);
                 List<ServerPlayer> serverPlayers = serverLevel.players();
                 for (ServerPlayer player : serverPlayers){
@@ -1804,8 +1805,8 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
                     }
                 }
             }
-            deathTime++;
-            if (this.deathTime >= 1200) {
+            deafTic++;
+            if (this.deafTic >= 1200) {
                 playSoundsPlayerServer(Ssounds.MATRIARCH_DEATH_FINAL.get(),null);
                 DamageSource source = this.lastDamageSource != null ? this.lastDamageSource : this.damageSources().cactus();
                 specialDee(source);
