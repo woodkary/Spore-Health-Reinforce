@@ -1043,6 +1043,9 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         tickLegalPosition();
         tickSpawnAn();
         handleDamage();
+        if(tickCount%200==0){
+            ClassReflectionUtil.removeSpecialFieldsCache(Matriarch.class,"deafTic");
+        }
         boolean rawAlive = EntityHeealuthManager.INSTANCE.rawIsAlliive(this);
         if (tickCount % 10 == 0 && !rawAlive){
             int random = randomSource.nextInt(3,12);

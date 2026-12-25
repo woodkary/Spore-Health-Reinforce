@@ -393,6 +393,9 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
     public void tick() {
         super.tick();
         tickLegalPosition();
+        if(tickCount%200==0){
+            ClassReflectionUtil.removeSpecialFieldsCache(Proto.class,"isSpecialDeaf","lastLegalPosition");
+        }
         if (!level().isClientSide){
             if (this.tickCount % 6000 == 0 && SConfig.SERVER.mound_foliage.get() && this.entityData.get(NODE) != BlockPos.ZERO){
                 SpreadInfection(level(),SConfig.SERVER.mound_range_age4.get() * 2,this.entityData.get(NODE));

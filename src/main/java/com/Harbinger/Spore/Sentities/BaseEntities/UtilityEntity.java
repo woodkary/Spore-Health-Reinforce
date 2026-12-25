@@ -4,6 +4,7 @@ import com.Harbinger.Spore.Compat.srps.SRPJudge;
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.customEntityData.SporeEntityData;
+import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
 import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.Core.utils.StackTraceUtil;
 import com.Harbinger.Spore.Core.utils.effects.NoSRPEffectMapProxy;
@@ -228,6 +229,9 @@ public class UtilityEntity extends PathfinderMob implements ICustomLifeCycleEnti
         super.tick();
         tickCustomLifeCycle();
         tickEventBus();
+        if(tickCount%200==0){
+            ClassReflectionUtil.removeSpecialFieldsCache(UtilityEntity.class,"sporeTarget");
+        }
     }
 
     @Override

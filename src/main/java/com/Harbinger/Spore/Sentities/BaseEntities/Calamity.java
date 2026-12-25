@@ -550,6 +550,9 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
     public void tick() {
         super.tick();
         tickLegalPosition();
+        if(tickCount%200==0){
+            ClassReflectionUtil.removeSpecialFieldsCache(Calamity.class,"isSpecialDeaf","lastLegalPosition");
+        }
         if (this.crushingTick > 0 && !this.level().isClientSide) {
             boolean willPlaySound = this.crushingTick-- % 10 == 0;
             DamageSource source = getCustomDamage(this);
