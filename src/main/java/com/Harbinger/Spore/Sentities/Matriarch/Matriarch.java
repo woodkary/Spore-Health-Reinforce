@@ -2,7 +2,9 @@ package com.Harbinger.Spore.Sentities.Matriarch;
 
 import com.Harbinger.Spore.Compat.srps.SRPJudge;
 import com.Harbinger.Spore.Core.*;
+import com.Harbinger.Spore.Core.asmHooks.CustomDeathTimeManager;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
+import com.Harbinger.Spore.Core.asmHooks.IDeathTimeManager;
 import com.Harbinger.Spore.Core.asmHooks.MobGetTargetHook;
 import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
 import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
@@ -17,13 +19,7 @@ import com.Harbinger.Spore.ExtremelySusThings.Package.MatriarchSongInitializingP
 import com.Harbinger.Spore.ExtremelySusThings.Package.SongInitializingPacket;
 import com.Harbinger.Spore.Sentities.*;
 import com.Harbinger.Spore.Sentities.AI.TargetSameModGoal;
-import com.Harbinger.Spore.Sentities.BaseEntities.AdaptableHurtFeedbackState;
-import com.Harbinger.Spore.Sentities.BaseEntities.DamageAdaptableEntity;
-import com.Harbinger.Spore.Sentities.BaseEntities.IDieWithDiscardEntity;
-import com.Harbinger.Spore.Sentities.BaseEntities.IFakeDataHealthEntity;
-import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
-import com.Harbinger.Spore.Sentities.BaseEntities.Organoid;
-import com.Harbinger.Spore.Sentities.BaseEntities.UtilityEntity;
+import com.Harbinger.Spore.Sentities.BaseEntities.*;
 import com.Harbinger.Spore.network.AdaptableHurtColor;
 import com.Harbinger.Spore.Sentities.Fungoid.Worker;
 import com.Harbinger.Spore.Sentities.Matriarch.MatriarchNeocortex.*;
@@ -85,7 +81,7 @@ import org.joml.Vector3f;
 
 import java.util.*;
 
-public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, ArmorPersentageBypass, CasingGenerator, IDieWithDiscardEntity, IFakeDataHealthEntity, DamageAdaptableEntity {
+public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, ArmorPersentageBypass, CasingGenerator, IDieWithDiscardEntity, IFakeDataHealthEntity, DamageAdaptableEntity, CustomDeathTimeEntity {
     public static final double GRAB_RANGE    = 64.0;
     public static final double RANGED_RANGE  = 48.0;
     public static final float MAX_HEAT = 100;
@@ -93,6 +89,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
     public static final float STOP_HEALING_HEAT = 50;
     public static final float STOP_SUMMONING_HEAT = 75;
     public static final int SPAWN_TICK = 200;
+    public static final int MAX_DEAF_TICKS = 1200;
     public static final EntityDataAccessor<Float> DATA_HEALTH = SynchedEntityData.defineId(Matriarch.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> ROTATION = SynchedEntityData.defineId(Matriarch.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<BlockPos> LOOK_LOCATION = SynchedEntityData.defineId(Matriarch.class, EntityDataSerializers.BLOCK_POS);
@@ -1798,22 +1795,25 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
 
     @Override
     public void tickDeath() {
-        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f) {
+        if (!(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) <= 0.0f)) {
             return;
         }
-        if (level() instanceof ServerLevel serverLevel){
-            if (deafTic == 0){
-                playSoundsPlayerServer(Ssounds.MATRIARCH_DEATH_START.get(),null);
+        int previous = CustomDeathTimeManager.INSTANCE.storedSporeDeathTime(this);
+        int current = CustomDeathTimeManager.INSTANCE.deathTimeIncrementHook(this, this.deafTic + 1);
+        int after = CustomDeathTimeManager.INSTANCE.storedSporeDeathTime(this);
+        boolean started = previous == IDeathTimeManager.UNINITIALIZED && after != IDeathTimeManager.UNINITIALIZED;
+        if (level() instanceof ServerLevel serverLevel) {
+            if (started) {
+                playSoundsPlayerServer(Ssounds.MATRIARCH_DEATH_START.get(), null);
                 List<ServerPlayer> serverPlayers = serverLevel.players();
-                for (ServerPlayer player : serverPlayers){
-                    if (player.position().distanceTo(this.position()) < 240){
-                        SporePacketHandler.sendToClient(new MatriarchSongInitializingPacket(true,false,EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this),7200),player);
+                for (ServerPlayer player : serverPlayers) {
+                    if (player.position().distanceTo(this.position()) < 240) {
+                        SporePacketHandler.sendToClient(new MatriarchSongInitializingPacket(true, false, EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this), 7200), player);
                     }
                 }
             }
-            deafTic++;
-            if (this.deafTic >= 1200) {
-                playSoundsPlayerServer(Ssounds.MATRIARCH_DEATH_FINAL.get(),null);
+            if (current >= getMaxDeatTim() && !this.isRemoved()) {
+                playSoundsPlayerServer(Ssounds.MATRIARCH_DEATH_FINAL.get(), null);
                 DamageSource source = this.lastDamageSource != null ? this.lastDamageSource : this.damageSources().cactus();
                 specialDee(source);
                 this.remove(RemovalReason.KILLED);
@@ -2088,5 +2088,25 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
     @Override
     public float getDefault0HllealthDelta() {
         return this.entityData.get(DATA_HEALTH);
+    }
+
+    @Override
+    public int getDeatTim() {
+        return deafTic;
+    }
+
+    @Override
+    public void setDeatTim(int deathTime) {
+        deafTic = deathTime;
+    }
+
+    @Override
+    public int getMaxDeatTim() {
+        return MAX_DEAF_TICKS;
+    }
+
+    @Override
+    public boolean keepUprightOnDeaf() {
+        return true;
     }
 }

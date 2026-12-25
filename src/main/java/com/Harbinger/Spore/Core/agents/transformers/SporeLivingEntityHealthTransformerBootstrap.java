@@ -21,6 +21,7 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
             "com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager",
             "com.Harbinger.Spore.Core.asmHooks.IDeathTimeManager",
             "com.Harbinger.Spore.Core.asmHooks.CustomDeathTimeManager",
+            "com.Harbinger.Spore.Sentities.BaseEntities.CustomDeathTimeEntity",
             "com.Harbinger.Spore.Core.utils.effects.IEffectManager",
             "com.Harbinger.Spore.Core.utils.effects.SporeEffectsUtil",
             "net.minecraft.world.entity.LivingEntity",

@@ -60,7 +60,12 @@ public class HealthDataPacket {
         }
         if (msg.entityUuid != null) {
             buf.writeUUID(msg.entityUuid);
-            buf.writeByte(msg.deathTicks);
+            if (msg.deathTicks >= Byte.MIN_VALUE && msg.deathTicks < Byte.MAX_VALUE) {
+                buf.writeByte(msg.deathTicks);
+            } else {
+                buf.writeByte(Byte.MAX_VALUE);
+                buf.writeVarInt(msg.deathTicks);
+            }
         }
     }
 
@@ -72,7 +77,12 @@ public class HealthDataPacket {
         CompoundTag data = buf.isReadable() ? buf.readNbt() : null;
         SporeMaxHealth maximum = data == null ? null : SporeMaxHealth.load(data);
         if (buf.isReadable()) {
-            return new HealthDataPacket(entityId, health, invokeAll, maximum, buf.readUUID(), buf.readByte());
+            UUID entityUuid = buf.readUUID();
+            int deathTicks = buf.readByte();
+            if (deathTicks == Byte.MAX_VALUE && buf.isReadable()) {
+                deathTicks = buf.readVarInt();
+            }
+            return new HealthDataPacket(entityId, health, invokeAll, maximum, entityUuid, deathTicks);
         }
         return new HealthDataPacket(entityId, health, invokeAll, maximum);
     }

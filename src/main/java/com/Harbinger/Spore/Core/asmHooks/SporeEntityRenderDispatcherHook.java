@@ -2,6 +2,7 @@ package com.Harbinger.Spore.Core.asmHooks;
 
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.simpleRemoval.SimpleRemoveUtil;
+import com.Harbinger.Spore.Sentities.BaseEntities.CustomDeathTimeEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.CrashReport;
@@ -43,10 +44,31 @@ public final class SporeEntityRenderDispatcherHook implements ISporeEntityRender
         try {
             IDeathTimeManager timers = CustomDeathTimeManager.INSTANCE;
             boolean spore = IDeathTimeManager.protects(living);
-            int effectiveDeathTime = spore ? timers.deathTimeRenderFieldHook(living, living.deathTime)
-                    : timers.getDeathTimeForRender(living);
-            if (spore ? effectiveDeathTime == living.deathTime : effectiveDeathTime <= 0) {
-                return false;
+            CustomDeathTimeEntity custom = spore && living instanceof CustomDeathTimeEntity c ? c : null;
+            boolean upright = custom != null && custom.keepUprightOnDeaf();
+            int effectiveDeathTime;
+            int effectiveCustomTicks = 0;
+            boolean forceRed = false;
+            if (spore) {
+                if (upright) {
+                    effectiveDeathTime = 0;
+                    effectiveCustomTicks = timers.effectiveSporeDeathTimeForRender(living);
+                    forceRed = timers.isSporeDyingForRender(living);
+                } else {
+                    effectiveDeathTime = timers.deathTimeRenderFieldHook(living, living.deathTime);
+                    effectiveCustomTicks = effectiveDeathTime;
+                }
+                boolean deathTimeMismatch = effectiveDeathTime != living.deathTime;
+                boolean customMismatch = custom != null && custom.getDeatTim() != effectiveCustomTicks;
+                boolean redMismatch = forceRed && living.hurtTime <= 10;
+                if (!deathTimeMismatch && !customMismatch && !redMismatch) {
+                    return false;
+                }
+            } else {
+                effectiveDeathTime = timers.getDeathTimeForRender(living);
+                if (effectiveDeathTime <= 0) {
+                    return false;
+                }
             }
             renderer = dispatcher.getRenderer(entity);
             Vec3 offset = renderer.getRenderOffset(entity, partialTicks);
@@ -55,7 +77,8 @@ public final class SporeEntityRenderDispatcherHook implements ISporeEntityRender
                 poseStack.pushPose();
                 poseStack.translate(x + offset.x(), y + offset.y(), z + offset.z());
                 if (spore) {
-                    renderSporeWithDeathTime(renderer, living, effectiveDeathTime, yaw, partialTicks, poseStack, buffers, packedLight);
+                    renderSporeWithDeathTime(renderer, living, effectiveDeathTime, custom, effectiveCustomTicks, forceRed,
+                            yaw, partialTicks, poseStack, buffers, packedLight);
                 } else {
                     renderDeath(renderer, living, effectiveDeathTime, partialTicks, poseStack, buffers, packedLight);
                 }
@@ -93,15 +116,32 @@ public final class SporeEntityRenderDispatcherHook implements ISporeEntityRender
         }
     }
 
-    private void renderSporeWithDeathTime(EntityRenderer<? super Entity> renderer, LivingEntity entity, int ticks,
+    private void renderSporeWithDeathTime(EntityRenderer<? super Entity> renderer, LivingEntity entity,
+                                          int ticks, CustomDeathTimeEntity custom, int customTicks, boolean forceRed,
                                           float yaw, float partialTicks, PoseStack poseStack, MultiBufferSource buffers,
                                           int packedLight) {
-        int original = entity.deathTime;
+        int originalDeathTime = entity.deathTime;
+        int originalHurtTime = entity.hurtTime;
+        int originalCustomTicks = custom != null ? custom.getDeatTim() : 0;
+        boolean overrideCustom = custom != null && originalCustomTicks != customTicks;
+        boolean overrideHurt = forceRed && originalHurtTime <= 10;
         try {
             entity.deathTime = ticks;
+            if (overrideHurt) {
+                entity.hurtTime = 20;
+            }
+            if (overrideCustom) {
+                custom.setDeatTim(customTicks);
+            }
             renderer.render(entity, yaw, partialTicks, poseStack, buffers, packedLight);
         } finally {
-            entity.deathTime = original;
+            entity.deathTime = originalDeathTime;
+            if (overrideHurt) {
+                entity.hurtTime = originalHurtTime;
+            }
+            if (overrideCustom) {
+                custom.setDeatTim(originalCustomTicks);
+            }
         }
     }
 

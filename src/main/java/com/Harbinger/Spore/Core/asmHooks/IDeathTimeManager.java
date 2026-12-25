@@ -1,6 +1,7 @@
 package com.Harbinger.Spore.Core.asmHooks;
 
 import com.Harbinger.Spore.Core.utils.SporeJudge;
+import com.Harbinger.Spore.Sentities.BaseEntities.CustomDeathTimeEntity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.event.entity.living.LivingEvent;
@@ -22,13 +23,24 @@ public interface IDeathTimeManager extends Consumer<LivingEvent.LivingTickEvent>
 
     /** Only used when a replaced LivingEntity has no supported tickDeath method at all. */
     default int deathTimeFallbackFieldHook(LivingEntity entity, int initialDeathTime) {
-        if (protects(entity) && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= 0.0F) {
+        if (protects(entity) && !(entity instanceof CustomDeathTimeEntity)
+                && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= 0.0F) {
             return initialDeathTime;
         }
         return deathTimeGetFieldHook(entity, initialDeathTime);
     }
 
     int deathTimeRenderFieldHook(LivingEntity entity, int initialDeathTime);
+
+    /** Authoritative death progress for protected Spore entities, even when upright rendering hides deathTime. */
+    default int effectiveSporeDeathTimeForRender(LivingEntity entity) {
+        return deathTimeRenderFieldHook(entity, entity != null ? entity.deathTime : 0);
+    }
+
+    /** Whether a protected Spore entity is dead/dying for client render feedback (such as upright red tint). */
+    default boolean isSporeDyingForRender(LivingEntity entity) {
+        return protects(entity) && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= 0.0F;
+    }
 
     int deathTimeIncrementHook(LivingEntity entity, int vanillaNextDeathTime);
 

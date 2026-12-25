@@ -2,7 +2,9 @@ package com.Harbinger.Spore.Client.Renderers;
 
 import com.Harbinger.Spore.Client.MatriarchMobPartsMap;
 import com.Harbinger.Spore.Client.Models.MatriarchBits.*;
+import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Sentities.AmbientSparks;
+import com.Harbinger.Spore.Sentities.BaseEntities.AdaptableHurtFeedbackState;
 import com.Harbinger.Spore.Sentities.Matriarch.IkMatriarchBody;
 import com.Harbinger.Spore.Sentities.Matriarch.IkMatriarchCoolingTendrils;
 import com.Harbinger.Spore.Sentities.Matriarch.Matriarch;
@@ -63,8 +65,13 @@ public class MatriarchRenderer<T extends Matriarch> extends MobRenderer<T, Matri
 
     @Override
     public void render(T type, float yaw, float partial, PoseStack stack, MultiBufferSource bufferSource, int light) {
+        boolean dying = EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(type) <= 0.0F;
+        AdaptableHurtFeedbackState.Snapshot feedback = dying
+                ? AdaptableHurtFeedbackState.Snapshot.NONE
+                : type.getClientHurtFeedbackSnapshot();
+        boolean suppressHurtTint = feedback.active();
         MultiBufferSource matriarchBuffers = AdaptableHurtRenderTypes.wrapBuffers(
-                bufferSource, type.getClientHurtFeedbackSnapshot(), HURT_MATERIALS);
+                bufferSource, feedback, HURT_MATERIALS);
         boolean spawn = type.getSpawnTick() > 0;
         if (spawn) {
             float a = type.getBbHeight();
@@ -87,12 +94,12 @@ public class MatriarchRenderer<T extends Matriarch> extends MobRenderer<T, Matri
         {
             stack.translate(-entityPos.x, -entityPos.y + 2, -entityPos.z);
             if (!type.isInvisible()){
-                renderTentacle(stack,type,light, matriarchBuffers, type.getMatriarchBody(),partial);
+                renderTentacle(stack,type,light, matriarchBuffers, type.getMatriarchBody(),partial, suppressHurtTint);
                 stack.translate(0,-2,0);
                 for (IkMatriarchCoolingTendrils ikMatriarchCoolingTendrils : type.getCoolingTendril()){
-                    renderCoolingTentacle(stack,type,light,matriarchBuffers,ikMatriarchCoolingTendrils,partial);
+                    renderCoolingTentacle(stack,type,light,matriarchBuffers,ikMatriarchCoolingTendrils,partial, suppressHurtTint);
                 }
-                for (int slot : type.getOffensiveTentacleSlots()) {renderOffensiveTentacle(stack, type, light, matriarchBuffers, type.getMatriarchOffensiveTentacles(slot), partial);}
+                for (int slot : type.getOffensiveTentacleSlots()) {renderOffensiveTentacle(stack, type, light, matriarchBuffers, type.getMatriarchOffensiveTentacles(slot), partial, suppressHurtTint);}
 
                 for (AmbientSparks sparks : type.getSparks()){
                     renderChain(sparks.getConnections(),stack,light,bufferSource);
@@ -176,13 +183,13 @@ public class MatriarchRenderer<T extends Matriarch> extends MobRenderer<T, Matri
         return e.distanceToSqr(camX, camY, camZ) <= 1024.0 * 1024.0;
     }
 
-    private void renderTentacle(PoseStack stack, T type, int light, MultiBufferSource buffer, IkMatriarchBody body, float partial) {
+    private void renderTentacle(PoseStack stack, T type, int light, MultiBufferSource buffer, IkMatriarchBody body, float partial, boolean suppressHurtTint) {
         Vec3[] segments = body.getEntities();
         if (segments == null || segments.length < 2) return;
         float hurtTime = type.hurtTime - partial;
         float flashIntensity = 0.0F;
         Vec3 origin = null;
-        if (hurtTime > 0 && !type.hasClientHurtFeedback()) {
+        if (hurtTime > 0 && !suppressHurtTint) {
             flashIntensity = Math.min(hurtTime / 10.0F, 1.0F);
         }
         float baseG = 1;
@@ -229,12 +236,12 @@ public class MatriarchRenderer<T extends Matriarch> extends MobRenderer<T, Matri
         float progress = (float) index / Math.max(1, size - 1);
         return Mth.lerp(progress, 0.5f, 4f);
     }
-    private void renderOffensiveTentacle(PoseStack stack, T type, int light, MultiBufferSource buffer, List<TentacleVectorHelper> tendrils, float partial) {
+    private void renderOffensiveTentacle(PoseStack stack, T type, int light, MultiBufferSource buffer, List<TentacleVectorHelper> tendrils, float partial, boolean suppressHurtTint) {
         if (tendrils.size() < 2) return;
         float hurtTime = type.hurtTime - partial;
         float flashIntensity = 0.0F;
         Vec3 origin = null;
-        if (hurtTime > 0 && !type.hasClientHurtFeedback()) {
+        if (hurtTime > 0 && !suppressHurtTint) {
             flashIntensity = Math.min(hurtTime / 10.0F, 1.0F);
         }
         float baseG = 1;
@@ -249,13 +256,13 @@ public class MatriarchRenderer<T extends Matriarch> extends MobRenderer<T, Matri
             origin = currentPos;
         }
     }
-    private void renderCoolingTentacle(PoseStack stack, T type, int light, MultiBufferSource buffer, IkMatriarchCoolingTendrils tendrils, float partial) {
+    private void renderCoolingTentacle(PoseStack stack, T type, int light, MultiBufferSource buffer, IkMatriarchCoolingTendrils tendrils, float partial, boolean suppressHurtTint) {
         Vec3[] segments = tendrils.getEntities();
         if (segments == null || segments.length < 2) return;
         float hurtTime = type.hurtTime - partial;
         float flashIntensity = 0.0F;
         Vec3 origin = null;
-        if (hurtTime > 0 && !type.hasClientHurtFeedback()) {
+        if (hurtTime > 0 && !suppressHurtTint) {
             flashIntensity = Math.min(hurtTime / 10.0F, 1.0F);
         }
         float baseG = 1;
