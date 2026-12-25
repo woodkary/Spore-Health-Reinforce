@@ -697,6 +697,12 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
             if (val > cap){
                 val = cap;
             }
+            if (damageSource.getEntity() instanceof Player player&&
+                    random.nextDouble()<0.5) {
+                //触手受伤可随机清除对应物品的适应值
+                String itemKey = getItemKey(player.getMainHandItem());
+                itemTracker.remove(itemKey);
+            }
             return super.hurt(damageSource, val);
         }
         return false;
