@@ -1164,14 +1164,10 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
             }
         }else {
             if (!clientSparks.isEmpty()) {
-                Iterator<AmbientSparks> it = clientSparks.iterator();
-                while (it.hasNext()) {
-                    AmbientSparks spark = it.next();
+                clientSparks.removeIf(spark -> {
                     spark.TickSpark();
-                    if (spark.life >= spark.maxLife) {
-                        it.remove();
-                    }
-                }
+                    return spark.life >= spark.maxLife;
+                });
             }
         }
         matriarchBody.applyIK();
