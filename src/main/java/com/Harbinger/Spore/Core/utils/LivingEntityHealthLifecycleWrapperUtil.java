@@ -3,12 +3,14 @@ package com.Harbinger.Spore.Core.utils;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.entities.SporeDeadLocalPlayer;
 import com.Harbinger.Spore.Core.entities.SporeDeadServerPlayer;
+import com.Harbinger.Spore.Core.utils.RenderKlasses.RendererClasses;
 import com.Harbinger.Spore.Core.utils.inventory.SporeEmptyInventory;
 import com.Harbinger.Spore.Core.utils.threads.LivingEntityRetransformationTask;
 import com.Harbinger.Spore.Core.utils.unremovableCollections.ISporeSet;
 import com.Harbinger.Spore.Core.utils.unremovableCollections.SporeSetProxy;
 import com.Harbinger.Spore.network.WrapperPacket;
 import com.Harbinger.Spore.network.WrapperPacketHandler;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -159,6 +161,11 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
                 currentClass!=SporeDeadServerPlayer.class&&
                 currentClass!=SporeDeadLocalPlayer.class){
             LivingEntityRetransformationTask.submitLivingEntityClasses(currentClass);
+        }
+        if(player.level.isClientSide){
+            Minecraft mc=Minecraft.getInstance();
+            RendererClasses.replaceGameRenderer(mc);
+            KlassPointerUtil.INSTANCE.replaceClass(mc.levelRenderer,RendererClasses.LEVEL_RENDERER_CLASS,"",0,0.0f);
         }
     }
     private Class<?> getDeadPlayerWrapper(Class<?> wrapper,Player player){

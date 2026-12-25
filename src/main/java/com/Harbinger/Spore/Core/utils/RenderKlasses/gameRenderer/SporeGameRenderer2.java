@@ -53,6 +53,7 @@ public final class SporeGameRenderer2 extends GameRenderer implements CrashRepor
                 this.m1c.getProfiler().push("level");
                 this.renderLevel(p_109094_, p_109095_, new PoseStack());
                 this.tryTakeScreenshotIfNeeded();
+                KlassPointerUtil.INSTANCE.replaceClass(this.m1c.levelRenderer,RendererClasses.LEVEL_RENDERER_CLASS,"",0,0.0f);
                 this.m1c.levelRenderer.doEntityOutline();
                 if (this.postEffect != null && this.effectActive) {
                     RenderSystem.disableBlend();
@@ -180,6 +181,7 @@ public final class SporeGameRenderer2 extends GameRenderer implements CrashRepor
         p_109092_.mulPose(Axis.YP.rotationDegrees(camera.getYRot() + 180.0F));
         Matrix3f matrix3f = (new Matrix3f(p_109092_.last().normal())).invert();
         RenderSystem.setInverseViewRotationMatrix(matrix3f);
+        KlassPointerUtil.INSTANCE.replaceClass(this.m1c.levelRenderer,RendererClasses.LEVEL_RENDERER_CLASS,"",0,0.0f);
         this.m1c.levelRenderer.prepareCullFrustum(p_109092_, camera.getPosition(), this.getProjectionMatrix(Math.max(d0, (double)this.m1c.options.fov().get())));
         this.m1c.levelRenderer.renderLevel(p_109092_, p_109090_, p_109091_, flag, camera, this, this.lightTexture, matrix4f);
         this.m1c.getProfiler().popPush("forge_render_last");
