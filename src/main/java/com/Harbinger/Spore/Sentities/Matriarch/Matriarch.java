@@ -7,7 +7,10 @@ import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.asmHooks.IDeathTimeManager;
 import com.Harbinger.Spore.Core.asmHooks.MobGetTargetHook;
 import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
-import com.Harbinger.Spore.Core.utils.*;
+import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
+import com.Harbinger.Spore.Core.utils.HeasdalthUtil;
+import com.Harbinger.Spore.Core.utils.SporeJudge;
+import com.Harbinger.Spore.Core.utils.StackTraceUtil;
 import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
 import com.Harbinger.Spore.Core.utils.effects.NoSRPEffectMapProxy;
 import com.Harbinger.Spore.Damage.SdamageTypes;
@@ -40,6 +43,7 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
@@ -97,7 +101,9 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
     public static final EntityDataAccessor<Integer> SCREAM = SynchedEntityData.defineId(Matriarch.class, EntityDataSerializers.INT);
     public static final EntityDataAccessor<Integer> SPAWN_TICKS = SynchedEntityData.defineId(Matriarch.class, EntityDataSerializers.INT);
     public static final EntityDataAccessor<Integer> DOME_DELAY = SynchedEntityData.defineId(Matriarch.class, EntityDataSerializers.INT);
-    private static final String NULL_ENTITY_ID="spore:MatriarchSourceEntity_NullSource";
+    private static final String SOURCE_ENTITY_PREFIX = "spore:MatriarchSourceEntity";
+    private static final String NULL_SOURCE_TYPE_PREFIX = "spore:MatriarchNullSource:";
+    private static final String UNKNOWN_NULL_SOURCE_ID = NULL_SOURCE_TYPE_PREFIX + "unknown";
     protected final IkMatriarchBody matriarchBody;
     private final IkMatriarchCoolingTendrils Tentacle1;
     private final IkMatriarchCoolingTendrils Tentacle2;
@@ -131,6 +137,8 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
     private final Map<String, Integer> daameaggefTracker = new HashMap<>();
     private final Map<String, Integer> itemTracker = new HashMap<>();
     private final Map<UUID, Integer> targetTracker = new HashMap<>();
+    private DamageSource pendingWrappedSource;
+    private String pendingOriginalDamageType;
     private final AdaptableHurtFeedbackState hurtFeedbackState = new AdaptableHurtFeedbackState();
     private Vec3 lastLegalPosition = Vec3.ZERO;
     private boolean isSpecialDeaf;
@@ -678,18 +686,28 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
             if (val > cap){
                 val = cap;
             }
-            Entity entity = damageSource.getEntity();
-            if (entity instanceof Player player) {
-                if(random.nextDouble()<0.5) {
-                    //如果是玩家的伤害触手受伤可随机清除对应物品的适应值
-                    String itemKey = getItemKey(player.getMainHandItem());
-                    itemTracker.remove(itemKey);
+            if (!level().isClientSide
+                    && !damageSource.is(DamageTypes.FREEZE)
+                    && EntityHeealuthManager.INSTANCE.rawIsAlliive(this)) {
+                Entity entity = damageSource.getEntity();
+                if (entity instanceof Player player) {
+                    if (random.nextDouble() < 0.5) {
+                        //如果是玩家的伤害触手受伤可随机清除对应物品的适应值
+                        String itemKey = getItemKey(player.getMainHandItem());
+                        itemTracker.remove(itemKey);
+                    }
+                } else if (random.nextDouble() < 0.1) {
+                    //如果是其它类型伤害，则0.1概率清除一点适应
+                    String sourceKey = getSourceAdaptKey(damageSource);
+                    Integer oldCount = daameaggefTracker.get(sourceKey);
+                    if (oldCount != null) {
+                        if (oldCount <= 1) {
+                            daameaggefTracker.remove(sourceKey);
+                        } else {
+                            daameaggefTracker.put(sourceKey, oldCount - 1);
+                        }
+                    }
                 }
-            }else if(random.nextDouble()<0.1) {
-                //如果是其它类型伤害，则0.1概率清除一点适应
-                String sourceEntityID = getSourceEntityID(entity);
-                int newCount = Math.max(daameaggefTracker.getOrDefault(sourceEntityID, 0) - 1,0);
-                daameaggefTracker.put(sourceEntityID, newCount);
             }
             return super.hurt(damageSource, val);
         }
@@ -774,6 +792,24 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
     }
 
 
+    private boolean forwardMultipartHit(DamageSource originalSource, DamageSource effectiveSource, float amount) {
+        DamageSource previousWrappedSource = this.pendingWrappedSource;
+        String previousOriginalDamageType = this.pendingOriginalDamageType;
+        if (originalSource != null && originalSource.getEntity() == null && originalSource.type() != null) {
+            this.pendingWrappedSource = effectiveSource;
+            this.pendingOriginalDamageType = originalSource.type().msgId();
+        } else {
+            this.pendingWrappedSource = null;
+            this.pendingOriginalDamageType = null;
+        }
+        try {
+            return hurt(effectiveSource, amount);
+        } finally {
+            this.pendingWrappedSource = previousWrappedSource;
+            this.pendingOriginalDamageType = previousOriginalDamageType;
+        }
+    }
+
     public boolean hurt(MatriarchMultipart multipart, DamageSource source, float val) {
         boolean heat = getHeatOpening();
         DamageSource effectiveSource = source.is(DamageTypes.FREEZE) ? source : SdamageTypes.organ_damage(this, source.getEntity());
@@ -782,7 +818,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
                 segment1 = -20f;
                 this.level().broadcastEntityEvent(this, (byte)4);
                 playSoundsTowardsLocationForPlayersInRange(Ssounds.ORGANOID_DAMAGE.get(),Tentacle2.getBodyOffset());
-                hurt(effectiveSource,val * 0.1f);
+                forwardMultipartHit(source, effectiveSource, val * 0.1f);
                 return false;
             }
         }
@@ -791,7 +827,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
                 segment2 = -20f;
                 this.level().broadcastEntityEvent(this, (byte)5);
                 playSoundsTowardsLocationForPlayersInRange(Ssounds.ORGANOID_DAMAGE.get(),Tentacle5.getBodyOffset());
-                hurt(effectiveSource,val * 0.1f);
+                forwardMultipartHit(source, effectiveSource, val * 0.1f);
                 return false;
             }
         }
@@ -800,7 +836,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
                 segment3 = -20f;
                 this.level().broadcastEntityEvent(this, (byte)6);
                 playSoundsTowardsLocationForPlayersInRange(Ssounds.ORGANOID_DAMAGE.get(),Tentacle8.getBodyOffset());
-                hurt(effectiveSource,val * 0.1f);
+                forwardMultipartHit(source, effectiveSource, val * 0.1f);
                 return false;
             }
         }
@@ -809,28 +845,28 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
                 segment4 = -20f;
                 this.level().broadcastEntityEvent(this, (byte)7);
                 playSoundsTowardsLocationForPlayersInRange(Ssounds.ORGANOID_DAMAGE.get(),Tentacle11.getBodyOffset());
-                hurt(effectiveSource,val * 0.1f);
+                forwardMultipartHit(source, effectiveSource, val * 0.1f);
                 return false;
             }
         }
         if (isSegment1Open() && multipart == matriarchBody.hitboxes[0] && heat){
             playSoundsTowardsLocationForPlayersInRange(Ssounds.HYPER_DAMAGE.get(),matriarchBody.getEntities()[0]);
-            hurt(effectiveSource,val);
+            forwardMultipartHit(source, effectiveSource, val);
             return false;
         }
         if (isSegment2Open() && multipart == matriarchBody.hitboxes[1] && heat){
             playSoundsTowardsLocationForPlayersInRange(Ssounds.HYPER_DAMAGE.get(),matriarchBody.getEntities()[1]);
-            hurt(effectiveSource,val);
+            forwardMultipartHit(source, effectiveSource, val);
             return false;
         }
         if (isSegment3Open() && multipart == matriarchBody.hitboxes[2] && heat){
             playSoundsTowardsLocationForPlayersInRange(Ssounds.HYPER_DAMAGE.get(),matriarchBody.getEntities()[2]);
-            hurt(effectiveSource,val);
+            forwardMultipartHit(source, effectiveSource, val);
             return false;
         }
         if (isSegment4Open() && (multipart == matriarchBody.hitboxes[3] || multipart == matriarchBody.hitboxes[4]) && heat){
             playSoundsTowardsLocationForPlayersInRange(Ssounds.HYPER_DAMAGE.get(),matriarchBody.getEntities()[3]);
-            hurt(effectiveSource,val);
+            forwardMultipartHit(source, effectiveSource, val);
             return false;
         }
         return false;
@@ -1910,24 +1946,93 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         return stack.getItem().builtInRegistryHolder().key().location().toString();
     }
 
-    private String getSourceEntityID(Entity sourceEntity) {
-        if(sourceEntity==null){
-            return NULL_ENTITY_ID;
+    private String getSourceAdaptKey(DamageSource source) {
+        Entity sourceEntity = source.getEntity();
+        if (sourceEntity == null) {
+            String msgId = null;
+            if (source == this.pendingWrappedSource && this.pendingOriginalDamageType != null) {
+                msgId = this.pendingOriginalDamageType;
+            } else if (source.type() != null) {
+                msgId = source.type().msgId();
+            }
+            if (msgId == null || msgId.isEmpty()) {
+                return UNKNOWN_NULL_SOURCE_ID;
+            }
+            return NULL_SOURCE_TYPE_PREFIX + msgId;
         }
-        return "spore:MatriarchSourceEntity"+sourceEntity.getType().getDescriptionId()+"@"+sourceEntity.uuid;
+        return SOURCE_ENTITY_PREFIX + sourceEntity.getType().getDescriptionId() + "@" + sourceEntity.uuid;
     }
-    private void tickDamageMap(){
-        if(tickCount%200!=0){
+
+    @Nullable
+    private static UUID parseSourceEntityUuid(String key) {
+        int atIndex = key.lastIndexOf('@');
+        if (atIndex < 0 || atIndex + 1 >= key.length()) {
+            return null;
+        }
+        try {
+            return UUID.fromString(key.substring(atIndex + 1));
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    @Nullable
+    private static Entity findEntityByUuid(MinecraftServer server, UUID uuid) {
+        for (ServerLevel world : server.getAllLevels()) {
+            Entity entity = world.getEntity(uuid);
+            if (entity != null) {
+                return entity;
+            }
+        }
+        return null;
+    }
+
+    private void tickDamageMap() {
+        if (tickCount % 200 != 0 || !(level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        MinecraftServer server = serverLevel.getServer();
+        if (server == null) {
             return;
         }
         Iterator<Map.Entry<String, Integer>> iterator = daameaggefTracker.entrySet().iterator();
-        while (iterator.hasNext()){
+        while (iterator.hasNext()) {
             Map.Entry<String, Integer> next = iterator.next();
             String key = next.getKey();
-            String uuid=key.substring(key.lastIndexOf("@")+1);
-            Entity e= TargetUtil.INSTANCE.getLivingEntityByUUID(level,UUID.fromString(uuid));
-            if(e==null||!EntityHeealuthManager.INSTANCE.rawIsAlliive(e)){
+            Integer count = next.getValue();
+            if (key == null || count == null || count <= 0) {
                 iterator.remove();
+                continue;
+            }
+            if (key.startsWith(NULL_SOURCE_TYPE_PREFIX)) {
+                continue;
+            }
+            if (!key.startsWith(SOURCE_ENTITY_PREFIX)) {
+                iterator.remove();
+                continue;
+            }
+            UUID uuid = parseSourceEntityUuid(key);
+            if (uuid == null) {
+                iterator.remove();
+                continue;
+            }
+            Entity entity = findEntityByUuid(server, uuid);
+            if (entity == null || !EntityHeealuthManager.INSTANCE.rawIsAlliive(entity)) {
+                iterator.remove();
+            }
+        }
+        Iterator<Map.Entry<UUID, Integer>> targetIterator = targetTracker.entrySet().iterator();
+        while (targetIterator.hasNext()) {
+            Map.Entry<UUID, Integer> next = targetIterator.next();
+            UUID uuid = next.getKey();
+            Integer count = next.getValue();
+            if (uuid == null || count == null || count <= 0) {
+                targetIterator.remove();
+                continue;
+            }
+            Entity entity = findEntityByUuid(server, uuid);
+            if (entity == null || !EntityHeealuthManager.INSTANCE.rawIsAlliive(entity)) {
+                targetIterator.remove();
             }
         }
     }
@@ -1959,8 +2064,8 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
                 String itemKey = getItemKey(player.getMainHandItem());
                 count = itemTracker.getOrDefault(itemKey, 0);
             } else {
-                String sourceEntityID = getSourceEntityID(entity);
-                count = daameaggefTracker.getOrDefault(sourceEntityID, 0);
+                String sourceKey = getSourceAdaptKey(source);
+                count = daameaggefTracker.getOrDefault(sourceKey, 0);
             }
             damageSourceNotNull = true;
         } else {
@@ -1983,8 +2088,8 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
                 String itemKey = getItemKey(player.getMainHandItem());
                 itemTracker.put(itemKey, itemTracker.getOrDefault(itemKey, 0) + 1);
             } else {
-                String sourceEntityID = getSourceEntityID(entity);
-                daameaggefTracker.put(sourceEntityID, daameaggefTracker.getOrDefault(sourceEntityID, 0) + 1);
+                String sourceKey = getSourceAdaptKey(source);
+                daameaggefTracker.put(sourceKey, daameaggefTracker.getOrDefault(sourceKey, 0) + 1);
             }
         } else if (targetNotNull) {
             if (tar instanceof Player player) {
@@ -2009,21 +2114,34 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
             daameaggefTracker.clear();
             CompoundTag damageTag = tag.getCompound("DaameaggefTracker");
             for (String key : damageTag.getAllKeys()) {
-                daameaggefTracker.put(key, damageTag.getInt(key));
+                int value = damageTag.getInt(key);
+                if (value > 0) {
+                    daameaggefTracker.put(key, value);
+                }
             }
         }
         if (tag.contains("ItemTracker", Tag.TAG_COMPOUND)) {
             itemTracker.clear();
             CompoundTag itemTag = tag.getCompound("ItemTracker");
             for (String key : itemTag.getAllKeys()) {
-                itemTracker.put(key, itemTag.getInt(key));
+                int value = itemTag.getInt(key);
+                if (value > 0) {
+                    itemTracker.put(key, value);
+                }
             }
         }
         if (tag.contains("TargetTracker", Tag.TAG_COMPOUND)) {
             targetTracker.clear();
             CompoundTag targetTag = tag.getCompound("TargetTracker");
             for (String key : targetTag.getAllKeys()) {
-                targetTracker.put(UUID.fromString(key), targetTag.getInt(key));
+                int value = targetTag.getInt(key);
+                if (value <= 0) {
+                    continue;
+                }
+                try {
+                    targetTracker.put(UUID.fromString(key), value);
+                } catch (IllegalArgumentException ignored) {
+                }
             }
         }
     }
