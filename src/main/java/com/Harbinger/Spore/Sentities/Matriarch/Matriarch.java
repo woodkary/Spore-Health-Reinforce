@@ -52,7 +52,6 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -101,6 +100,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
     public static final EntityDataAccessor<Integer> SCREAM = SynchedEntityData.defineId(Matriarch.class, EntityDataSerializers.INT);
     public static final EntityDataAccessor<Integer> SPAWN_TICKS = SynchedEntityData.defineId(Matriarch.class, EntityDataSerializers.INT);
     public static final EntityDataAccessor<Integer> DOME_DELAY = SynchedEntityData.defineId(Matriarch.class, EntityDataSerializers.INT);
+    private static final String NULL_ENTITY_ID="spore:MatriarchSourceEntity_NullSource";
     protected final IkMatriarchBody matriarchBody;
     private final IkMatriarchCoolingTendrils Tentacle1;
     private final IkMatriarchCoolingTendrils Tentacle2;
@@ -681,7 +681,8 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
             if (val > cap){
                 val = cap;
             }
-            if (damageSource.getEntity() instanceof Player player) {
+            Entity entity = damageSource.getEntity();
+            if (entity instanceof Player player) {
                 if(random.nextDouble()<0.5) {
                     //如果是玩家的伤害触手受伤可随机清除对应物品的适应值
                     String itemKey = getItemKey(player.getMainHandItem());
@@ -689,9 +690,9 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
                 }
             }else if(random.nextDouble()<0.1) {
                 //如果是其它类型伤害，则0.1概率清除一点适应
-                String damageTypeKey = getDamageTypeKey(damageSource.type());
-                int newCount = Math.max(daameaggefTracker.getOrDefault(damageTypeKey, 0) - 1,0);
-                daameaggefTracker.put(damageTypeKey, newCount);
+                String sourceEntityID = getSourceEntityID(entity);
+                int newCount = Math.max(daameaggefTracker.getOrDefault(sourceEntityID, 0) - 1,0);
+                daameaggefTracker.put(sourceEntityID, newCount);
             }
             return super.hurt(damageSource, val);
         }
@@ -1911,8 +1912,11 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         return stack.getItem().builtInRegistryHolder().key().location().toString();
     }
 
-    private String getDamageTypeKey(DamageType damageType) {
-        return damageType.msgId();
+    private String getSourceEntityID(Entity sourceEntity) {
+        if(sourceEntity==null){
+            return NULL_ENTITY_ID;
+        }
+        return "spore:MatriarchSourceEntity"+sourceEntity.getType().getDescriptionId()+"@"+sourceEntity.uuid;
     }
 
     @Override
@@ -1937,12 +1941,13 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         int count = 0;
         LivingEntity tar = null;
         if (source != null) {
-            if (source.getEntity() instanceof Player player) {
+            Entity entity = source.getEntity();
+            if (entity instanceof Player player) {
                 String itemKey = getItemKey(player.getMainHandItem());
                 count = itemTracker.getOrDefault(itemKey, 0);
             } else {
-                String damageTypeKey = getDamageTypeKey(source.type());
-                count = daameaggefTracker.getOrDefault(damageTypeKey, 0);
+                String sourceEntityID = getSourceEntityID(entity);
+                count = daameaggefTracker.getOrDefault(sourceEntityID, 0);
             }
             damageSourceNotNull = true;
         } else {
@@ -1960,12 +1965,13 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         float reductionRate = 1.0f - count * damageReduction;
         damage = damage * Math.max(0, reductionRate);
         if (damageSourceNotNull) {
-            if (source.getEntity() instanceof Player player) {
+            Entity entity = source.getEntity();
+            if (entity instanceof Player player) {
                 String itemKey = getItemKey(player.getMainHandItem());
                 itemTracker.put(itemKey, itemTracker.getOrDefault(itemKey, 0) + 1);
             } else {
-                String damageTypeKey = getDamageTypeKey(source.type());
-                daameaggefTracker.put(damageTypeKey, daameaggefTracker.getOrDefault(damageTypeKey, 0) + 1);
+                String sourceEntityID = getSourceEntityID(entity);
+                daameaggefTracker.put(sourceEntityID, daameaggefTracker.getOrDefault(sourceEntityID, 0) + 1);
             }
         } else if (targetNotNull) {
             if (tar instanceof Player player) {
