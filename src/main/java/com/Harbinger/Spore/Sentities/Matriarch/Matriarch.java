@@ -7,10 +7,7 @@ import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.asmHooks.IDeathTimeManager;
 import com.Harbinger.Spore.Core.asmHooks.MobGetTargetHook;
 import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
-import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
-import com.Harbinger.Spore.Core.utils.HeasdalthUtil;
-import com.Harbinger.Spore.Core.utils.SporeJudge;
-import com.Harbinger.Spore.Core.utils.StackTraceUtil;
+import com.Harbinger.Spore.Core.utils.*;
 import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
 import com.Harbinger.Spore.Core.utils.effects.NoSRPEffectMapProxy;
 import com.Harbinger.Spore.Damage.SdamageTypes;
@@ -1050,6 +1047,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         tickLegalPosition();
         tickSpawnAn();
         handleDamage();
+        tickDamageMap();
         if(tickCount%200==0){
             ClassReflectionUtil.removeSpecialFieldsCache(Matriarch.class,"deafTic");
         }
@@ -1917,6 +1915,21 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
             return NULL_ENTITY_ID;
         }
         return "spore:MatriarchSourceEntity"+sourceEntity.getType().getDescriptionId()+"@"+sourceEntity.uuid;
+    }
+    private void tickDamageMap(){
+        if(tickCount%200!=0){
+            return;
+        }
+        Iterator<Map.Entry<String, Integer>> iterator = daameaggefTracker.entrySet().iterator();
+        while (iterator.hasNext()){
+            Map.Entry<String, Integer> next = iterator.next();
+            String key = next.getKey();
+            String uuid=key.substring(key.lastIndexOf("@")+1);
+            Entity e= TargetUtil.INSTANCE.getLivingEntityByUUID(level,UUID.fromString(uuid));
+            if(e==null||!EntityHeealuthManager.INSTANCE.rawIsAlliive(e)){
+                iterator.remove();
+            }
+        }
     }
 
     @Override
