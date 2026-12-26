@@ -681,11 +681,16 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
             if (val > cap){
                 val = cap;
             }
-            if (damageSource.getEntity() instanceof Player player&&
-                    random.nextDouble()<0.5) {
-                //触手受伤可随机清除对应物品的适应值
-                String itemKey = getItemKey(player.getMainHandItem());
-                itemTracker.remove(itemKey);
+            if (damageSource.getEntity() instanceof Player player) {
+                if(random.nextDouble()<0.5) {
+                    //如果是玩家的伤害触手受伤可随机清除对应物品的适应值
+                    String itemKey = getItemKey(player.getMainHandItem());
+                    itemTracker.remove(itemKey);
+                }
+            }else if(random.nextDouble()<0.1) {
+                //如果是其它类型伤害，则0.1概率清除一点适应
+                String damageTypeKey = getDamageTypeKey(damageSource.type());
+                daameaggefTracker.put(damageTypeKey, daameaggefTracker.getOrDefault(damageTypeKey, 0) - 1);
             }
             return super.hurt(damageSource, val);
         }
@@ -1950,7 +1955,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
                 targetNotNull = true;
             }
         }
-        float damageReduction = 0.1275f;
+        float damageReduction = 0.06375f;
         float reductionRate = 1.0f - count * damageReduction;
         damage = damage * Math.max(0, reductionRate);
         if (damageSourceNotNull) {
