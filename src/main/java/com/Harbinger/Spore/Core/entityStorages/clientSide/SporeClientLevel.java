@@ -2,6 +2,7 @@ package com.Harbinger.Spore.Core.entityStorages.clientSide;
 
 import com.Harbinger.Spore.Core.entityStorages.SporeEntityGetter;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
+import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.simpleRemoval.SimpleRemoveUtil;
 import com.Harbinger.Spore.Sentities.BaseEntities.IDieWithDiscardEntity;
 import com.Harbinger.Spore.sEvents.SporeEventBus;
@@ -58,7 +59,9 @@ public final class SporeClientLevel extends ClientLevel {
         }
         try {
             super.tickNonPassenger(p_104640_);
-        }catch (Throwable ignored) {}
+        }catch (Throwable t) {
+            LogUtil.errorf("failed tick entity in client level %s,%s",p_104640_.toString(),t.getMessage());
+        }
     }
     @Override
     public void putNonPlayerEntity(int id, Entity entity) {

@@ -2,6 +2,7 @@ package com.Harbinger.Spore.Core.entityStorages.serverSide;
 
 import com.Harbinger.Spore.Core.entityStorages.SporeEntityGetter;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
+import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.simpleRemoval.SimpleRemoveUtil;
 import com.Harbinger.Spore.Sentities.BaseEntities.IDieWithDiscardEntity;
 import com.Harbinger.Spore.sEvents.SporeEventBus;
@@ -158,7 +159,9 @@ public final class SporeServerLevel extends ServerLevel {
         }
         try {
             super.tickNonPassenger(p_8648_);
-        }catch (Throwable ignored) {}
+        }catch (Throwable t) {
+            LogUtil.errorf("failed tick entity in server level %s,%s",p_8648_.toString(),t.getMessage());
+        }
     }
     @Override
     public boolean addFreshEntity(Entity p_8837_) {
