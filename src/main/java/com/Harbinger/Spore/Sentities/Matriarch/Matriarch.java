@@ -690,7 +690,8 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
             }else if(random.nextDouble()<0.1) {
                 //如果是其它类型伤害，则0.1概率清除一点适应
                 String damageTypeKey = getDamageTypeKey(damageSource.type());
-                daameaggefTracker.put(damageTypeKey, daameaggefTracker.getOrDefault(damageTypeKey, 0) - 1);
+                int newCount = Math.max(daameaggefTracker.getOrDefault(damageTypeKey, 0) - 1,0);
+                daameaggefTracker.put(damageTypeKey, newCount);
             }
             return super.hurt(damageSource, val);
         }
