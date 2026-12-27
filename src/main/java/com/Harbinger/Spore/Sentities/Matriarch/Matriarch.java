@@ -1175,6 +1175,11 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
                     sendParticleLine(level(),vec3.add(randomX,randomY,randomZ),target.add(randomX,randomY,randomZ), new ItemParticleOption(ParticleTypes.ITEM,new ItemStack(item)),3,2,1.5);
                 }
             }
+            if(entity instanceof LivingEntity liv&&
+                    !(liv instanceof Player)&&
+                    !SporeJudge.isSporeEntity(liv)){
+                SporeAttackUtil.INSTANCE.attack(liv,this,SdamageTypes.mental_damage(this),5.0f);
+            }
             tickDownScream();
         }
         if (this.onGround()){
