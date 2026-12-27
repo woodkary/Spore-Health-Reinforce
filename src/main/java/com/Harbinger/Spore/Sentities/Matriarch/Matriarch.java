@@ -852,30 +852,30 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         if (isSegment1Open() && multipart == matriarchBody.hitboxes[0] && heat){
             playSoundsTowardsLocationForPlayersInRange(Ssounds.HYPER_DAMAGE.get(),matriarchBody.getEntities()[0]);
             forwardMultipartHit(source, effectiveSource, val);
-            removeDamageTrackerKey(source,0.3);
+            divideDamageTrackerKey(source,0.1,0.2);
             return false;
         }
         if (isSegment2Open() && multipart == matriarchBody.hitboxes[1] && heat){
             playSoundsTowardsLocationForPlayersInRange(Ssounds.HYPER_DAMAGE.get(),matriarchBody.getEntities()[1]);
             forwardMultipartHit(source, effectiveSource, val);
-            removeDamageTrackerKey(source,0.3);
+            divideDamageTrackerKey(source,0.1,0.2);
             return false;
         }
         if (isSegment3Open() && multipart == matriarchBody.hitboxes[2] && heat){
             playSoundsTowardsLocationForPlayersInRange(Ssounds.HYPER_DAMAGE.get(),matriarchBody.getEntities()[2]);
             forwardMultipartHit(source, effectiveSource, val);
-            removeDamageTrackerKey(source,0.3);
+            divideDamageTrackerKey(source,0.1,0.2);
             return false;
         }
         if (isSegment4Open() && (multipart == matriarchBody.hitboxes[3] || multipart == matriarchBody.hitboxes[4]) && heat){
             playSoundsTowardsLocationForPlayersInRange(Ssounds.HYPER_DAMAGE.get(),matriarchBody.getEntities()[3]);
             forwardMultipartHit(source, effectiveSource, val);
-            removeDamageTrackerKey(source,1.0);
+            divideDamageTrackerKey(source,1.0,0.4);
             return false;
         }
         return false;
     }
-    private void removeDamageTrackerKey(DamageSource source,double rate){
+    private void divideDamageTrackerKey(DamageSource source, double rate,double divide){
         Entity entity = source.getEntity();
         if(entity instanceof Player){
             return;
@@ -884,8 +884,24 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         if(random.nextDouble()>=rate){
             return;
         }
+        if(divide>=1){
+            return;
+        }
         String sourceKey = getSourceAdaptKey(source,entity);
-        daameaggefTracker.remove(sourceKey);
+        if(divide<=0){
+            daameaggefTracker.remove(sourceKey);
+            return;
+        }
+        Integer oldCount = daameaggefTracker.get(sourceKey);
+        if(oldCount==null){
+            return;
+        }
+        int newCount= (int) (oldCount*divide);
+        if(newCount<=0){
+            daameaggefTracker.remove(sourceKey);
+            return;
+        }
+        daameaggefTracker.put(sourceKey,newCount);
     }
 
     public static AttributeSupplier.Builder createAttributes() {
