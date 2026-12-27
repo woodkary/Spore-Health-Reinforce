@@ -1176,7 +1176,6 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
                 }
             }
             if(entity instanceof LivingEntity liv&&
-                    !(liv instanceof Player)&&
                     !SporeJudge.isSporeEntity(liv)){
                 SporeAttackUtil.INSTANCE.attack(liv,this,SdamageTypes.mental_damage(this),5.0f);
             }
