@@ -146,10 +146,10 @@ public class Specter extends UtilityEntity implements Enemy, ArmorPersentageBypa
 
     public void setInvisible(boolean value){
         if (!value && getJumpscare() <= 0 && isInvisible() && getTarget() instanceof ServerPlayer serverPlayer){
-            LocalTime currentTime = LocalTime.now();
-            LocalTime startTime = LocalTime.of(20, 0);
-            LocalTime endTime = LocalTime.of(6, 0);
-
+//            LocalTime currentTime = LocalTime.now();
+//            LocalTime startTime = LocalTime.of(20, 0);
+//            LocalTime endTime = LocalTime.of(6, 0);
+//
 //            if (currentTime.isAfter(startTime) || currentTime.isBefore(endTime)) {
 //                SporePacketHandler.sendToClient(new SpecterJumpscarePacket(), serverPlayer);
 //            }
