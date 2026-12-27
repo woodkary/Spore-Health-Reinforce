@@ -885,10 +885,6 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
             return;
         }
         String sourceKey = getSourceAdaptKey(source,entity);
-        Integer oldCount = daameaggefTracker.get(sourceKey);
-        if(oldCount==null){
-            return;
-        }
         daameaggefTracker.remove(sourceKey);
     }
 
