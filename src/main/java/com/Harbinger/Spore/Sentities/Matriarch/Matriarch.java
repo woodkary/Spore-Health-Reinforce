@@ -1832,13 +1832,24 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         }
         super.die(source);
     }
+    @Override
+    public void discard() {
 
+    }
+
+    @Override
+    public void remove(RemovalReason reason) {
+        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f && !isSpecialDefasd() && StackTraceUtil.isCallFromOther()) {
+            return;
+        }
+        super.setRemoved(reason);
+        this.invalidateCaps();
+        this.brain.clearMemories();
+    }
     @Override
     public void setRemoved(RemovalReason reason) {
         if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f && !isSpecialDefasd() && StackTraceUtil.isCallFromOther()) {
-            DamageSource source = this.lastDamageSource != null ? this.lastDamageSource : this.damageSources().cactus();
-            specialDee(source);
-            HeasdalthUtil.INSTANCE.genericDie(this, source);
+            return;
         }
         super.setRemoved(reason);
     }
