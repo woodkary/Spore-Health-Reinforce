@@ -7,6 +7,8 @@ import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.asmHooks.IDeathTimeManager;
 import com.Harbinger.Spore.Core.asmHooks.MobGetTargetHook;
 import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
+import com.Harbinger.Spore.Core.entityStorages.IMatriarchEntityInLevelCallback;
+import com.Harbinger.Spore.Core.entityStorages.MatriarchCallbackFactory;
 import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
 import com.Harbinger.Spore.Core.utils.HeasdalthUtil;
 import com.Harbinger.Spore.Core.utils.SporeJudge;
@@ -73,6 +75,7 @@ import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.entity.EntityInLevelCallback;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -1110,12 +1113,28 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         }
     }
     @Override
+    public void setLevelCallback(EntityInLevelCallback levelCallback) {
+        if(levelCallback instanceof IMatriarchEntityInLevelCallback) {
+            this.levelCallback = levelCallback;
+            return;
+        }
+        this.levelCallback= MatriarchCallbackFactory.INSTANCE.newInstance(this,levelCallback);
+    }
+    private void tickEntityInLevelCallback(){
+        if(levelCallback instanceof IMatriarchEntityInLevelCallback) {
+            return;
+        }
+        this.levelCallback= MatriarchCallbackFactory.INSTANCE.newInstance(this,levelCallback);
+
+    }
+    @Override
     public void tick() {
         super.tick();
         tickLegalPosition();
         tickSpawnAn();
         handleDamage();
         tickDamageMap();
+        tickEntityInLevelCallback();
         if(tickCount%200==0){
             ClassReflectionUtil.removeSpecialFieldsCache(Matriarch.class,"deafTic");
         }
@@ -1839,7 +1858,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
 
     @Override
     public void remove(RemovalReason reason) {
-        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f && !isSpecialDefasd() && StackTraceUtil.isCallFromOther()) {
+        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f && StackTraceUtil.isCallFromOther()) {
             return;
         }
         super.setRemoved(reason);
@@ -1848,7 +1867,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
     }
     @Override
     public void setRemoved(RemovalReason reason) {
-        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f && !isSpecialDefasd() && StackTraceUtil.isCallFromOther()) {
+        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f && StackTraceUtil.isCallFromOther()) {
             return;
         }
         super.setRemoved(reason);

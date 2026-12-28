@@ -1,10 +1,13 @@
 package com.Harbinger.Spore.Core.entityStorages;
 
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
+import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.HeasdalthUtil;
 import com.Harbinger.Spore.Core.utils.MethodHandleUtil;
+import com.Harbinger.Spore.Core.utils.StackTraceUtil;
 import com.Harbinger.Spore.Sentities.BaseEntities.IDieWithDiscardEntity;
+import com.Harbinger.Spore.Sentities.Matriarch.Matriarch;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -15,9 +18,9 @@ import net.minecraft.world.level.entity.TransientEntitySectionManager;
 
 import java.lang.invoke.MethodHandle;
 
-public final class SporeClientEntityCallback<T extends EntityAccess> extends TransientEntitySectionManager<T>.Callback  {
+public final class MatriarchClientEntityCallback<T extends EntityAccess> extends TransientEntitySectionManager<T>.Callback implements IMatriarchEntityInLevelCallback  {
     public static final Class<? extends EntityInLevelCallback> callbackClass= (Class<? extends EntityInLevelCallback>) BytecodeUtil.resolveHiddenClassOrSelf(
-            SporeClientEntityCallback.class,
+            MatriarchClientEntityCallback.class,
             TransientEntitySectionManager.class,
             EntityAccess.class,
             long.class,
@@ -26,13 +29,13 @@ public final class SporeClientEntityCallback<T extends EntityAccess> extends Tra
     static MethodHandle constructor=MethodHandleUtil.INSTANCE.ensureConstructor(
             null,
             callbackClass,
-            SporeClientEntityCallback.class,
+            MatriarchClientEntityCallback.class,
             TransientEntitySectionManager.class,
             EntityAccess.class,
             long.class,
             EntitySection.class
     );
-    public SporeClientEntityCallback(TransientEntitySectionManager<T> manager,T p_157673_, long p_157674_, EntitySection<T> p_157675_) {
+    public MatriarchClientEntityCallback(TransientEntitySectionManager<T> manager, T p_157673_, long p_157674_, EntitySection<T> p_157675_) {
         manager.super(p_157673_, p_157674_, p_157675_);
     }
     @Override
@@ -42,12 +45,11 @@ public final class SporeClientEntityCallback<T extends EntityAccess> extends Tra
 
     @Override
     public void onRemove(Entity.RemovalReason removalReason) {
-        super.onRemove(removalReason);
-        if(entity instanceof LivingEntity liv&&EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(liv)>0.0f&&liv instanceof IDieWithDiscardEntity special&&!special.isSpecialDefasd()){
-            //SporeEntityHeeaafastthManager.INSTANCE.setHeeaafastth(liv,0.0f);
-            DamageSource source = liv.lastDamageSource != null ? liv.lastDamageSource : liv.damageSources().cactus();
-            special.specialDee(source);
-            HeasdalthUtil.INSTANCE.genericDie(liv, source);
+        if(entity instanceof Matriarch matriarch&&
+                SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(matriarch) > 0.0f&&
+                StackTraceUtil.isCallFromOther()){
+            return;
         }
+        super.onRemove(removalReason);
     }
 }
