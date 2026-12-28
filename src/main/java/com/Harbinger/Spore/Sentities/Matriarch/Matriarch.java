@@ -1893,6 +1893,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         this.getPassengers().forEach(Entity::stopRiding);
         matriarchLevelCallback.onRemove(reason);
     }
+    @Override
     public void setPosRaw(double p_20344_, double p_20345_, double p_20346_) {
         if (this.position.x != p_20344_ || this.position.y != p_20345_ || this.position.z != p_20346_) {
             this.position = new Vec3(p_20344_, p_20345_, p_20346_);
