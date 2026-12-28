@@ -33,6 +33,7 @@ import com.Harbinger.Spore.Sentities.Utility.CorpseEntity;
 import com.Harbinger.Spore.sEvents.MatriarchEventsReader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.particles.ItemParticleOption;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
@@ -1891,6 +1892,23 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
 
         this.getPassengers().forEach(Entity::stopRiding);
         matriarchLevelCallback.onRemove(reason);
+    }
+    public void setPosRaw(double p_20344_, double p_20345_, double p_20346_) {
+        if (this.position.x != p_20344_ || this.position.y != p_20345_ || this.position.z != p_20346_) {
+            this.position = new Vec3(p_20344_, p_20345_, p_20346_);
+            int i = Mth.floor(p_20344_);
+            int j = Mth.floor(p_20345_);
+            int k = Mth.floor(p_20346_);
+            if (i != this.blockPosition.getX() || j != this.blockPosition.getY() || k != this.blockPosition.getZ()) {
+                this.blockPosition = new BlockPos(i, j, k);
+                this.feetBlockState = null;
+                if (SectionPos.blockToSectionCoord(i) != this.chunkPosition.x || SectionPos.blockToSectionCoord(k) != this.chunkPosition.z) {
+                    this.chunkPosition = new ChunkPos(this.blockPosition);
+                }
+            }
+
+            matriarchLevelCallback.onMove();
+        }
     }
 
     @Override
