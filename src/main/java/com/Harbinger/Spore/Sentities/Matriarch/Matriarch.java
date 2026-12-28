@@ -147,12 +147,8 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
     private boolean isSpecialDeaf;
     private int instantKillRemain = 0;
     private int deafTic=0;
-
-    public EntityInLevelCallback getMatriarchLevelCallback() {
-        return matriarchLevelCallback;
-    }
-
     private EntityInLevelCallback matriarchLevelCallback;
+
     public Matriarch(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
         this.activeEffects = NoSRPEffectMapProxy.newInstance(this.activeEffects);
@@ -185,9 +181,13 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         };
         parts = tempList.toArray(new MatriarchMultipart[0]);
         this.setId(ENTITY_COUNTER.getAndAdd(this.parts.length + 1) + 1);
+        matriarchLevelCallback=EntityInLevelCallback.NULL;
         this.setLegalPosition(Vec3.ZERO);
         this.initDATA_HEALTH_IDToZero();
         ClassReflectionUtil.removeSpecialFieldsCache(Matriarch.class, "isSpecialDeaf", "lastLegalPosition");
+    }
+    public EntityInLevelCallback getMatriarchLevelCallback() {
+        return matriarchLevelCallback;
     }
     @Override
     public void setId(int va) {
