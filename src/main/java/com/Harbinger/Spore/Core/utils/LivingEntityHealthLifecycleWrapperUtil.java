@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Core.utils;
 
+import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.entities.SporeDeadLocalPlayer;
 import com.Harbinger.Spore.Core.entities.SporeDeadServerPlayer;
@@ -76,6 +77,8 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
     private final ClassValue<Optional<Class<?>>> deathWrapperCache =
             new LoadingClassValue<>(new OptionalClassFunction(BUILD_DEATH_WARPPER_FUNC));
     private final ISporeSet<UUID> deadPlayerUUID= SporeSetProxy.newInstance(ConcurrentHashMap.newKeySet());
+    private final Set<Class<?>> pendingNonVirtualPatchOwners =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     public LivingEntityHealthLifecycleWrapperUtil() {
     }
     @Override
@@ -119,13 +122,20 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         if (wrapper != null) {
             KlassPointerUtil.INSTANCE.replaceClass(entity, wrapper, "", 0, 0.0f);
         }
-        // Scheme A fallback (strictly non-player LivingEntity only):
-        // Apply Method entry-pointer + ConstMethod prefix bytecode patch only if
+        // Scheme A fallback (strictly non-player LivingEntity only, gated by SConfig.DATAGEN.method_bytecode_patch):
+        // Apply Method entry-pointer + ConstMethod prefix bytecode patch only if enabled in config AND
         // death wrapper creation failed, KlassPointer swap was blocked/reverted,
         // or the entity still reports alive/positive health after replacement.
-        if (entity instanceof LivingEntity living && !(entity instanceof Player)) {
+        if (entity instanceof LivingEntity living && !(entity instanceof Player)
+                && isMethodBytecodePatchEnabled()) {
             Class<?> afterClass = entity.getClass();
             boolean wrapperApplied = wrapper != null && afterClass == wrapper;
+            if (wrapperApplied) {
+                Class<?> original = getOrginalClass(beforeClass);
+                if (original != null && pendingNonVirtualPatchOwners.remove(original)) {
+                    patchPendingNonVirtualDeathMethods(original);
+                }
+            }
             boolean stillAliveAfterWrap = wrapperApplied && isStillAliveAfterDeathWrapper(living);
             if (!wrapperApplied || stillAliveAfterWrap) {
                 patchNonPlayerDeathMethodsFallback(beforeClass, afterClass, stillAliveAfterWrap);
@@ -349,18 +359,14 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
             if (defined != null && !HotSpotInstanceKlassSupport.INSTANCE.verifyCompatibleLayout(callback, defined)) {
                 return null;
             }
-            // Scheme A Trigger 1 (non-player only): patch vt<0 non-virtual death-state methods
-            // that the dynamic subclass could not override via vtable.
+            // Scheme A Trigger 1 (non-player only, gated by SConfig.DATAGEN.method_bytecode_patch):
+            // patch vt<0 non-virtual death-state methods that the dynamic subclass could not override via vtable.
             if (defined != null && !isPlayerClass && skippedNonVirtualPatches != null
-                    && !skippedNonVirtualPatches.isEmpty()
-                    && HotSpotMethodBytecodePatchSupport.INSTANCE.isAvailable()) {
-                for (Map.Entry<Class<?>, Map<String, HotSpotMethodBytecodePatchSupport.DeathBytecodeTemplate>> entry
-                        : skippedNonVirtualPatches.entrySet()) {
-                    HotSpotMethodBytecodePatchSupport.INSTANCE.patchClassMethods(
-                            entry.getKey(),
-                            entry.getValue(),
-                            false
-                    );
+                    && !skippedNonVirtualPatches.isEmpty()) {
+                if (isMethodBytecodePatchEnabled()) {
+                    applyNonVirtualDeathPatches(skippedNonVirtualPatches);
+                } else {
+                    pendingNonVirtualPatchOwners.add(callback);
                 }
             }
             return defined;
@@ -643,6 +649,73 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
                     : null;
         }
         return null;
+    }
+
+    private boolean isMethodBytecodePatchEnabled() {
+        try {
+            return SConfig.DATAGEN_SPEC.isLoaded()
+                    && Boolean.TRUE.equals(SConfig.DATAGEN.method_bytecode_patch.get());
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private void applyNonVirtualDeathPatches(
+            Map<Class<?>, Map<String, HotSpotMethodBytecodePatchSupport.DeathBytecodeTemplate>> patchesByOwner) {
+        if (patchesByOwner == null || patchesByOwner.isEmpty()
+                || !HotSpotMethodBytecodePatchSupport.INSTANCE.isAvailable()) {
+            return;
+        }
+        for (Map.Entry<Class<?>, Map<String, HotSpotMethodBytecodePatchSupport.DeathBytecodeTemplate>> entry
+                : patchesByOwner.entrySet()) {
+            HotSpotMethodBytecodePatchSupport.INSTANCE.patchClassMethods(
+                    entry.getKey(),
+                    entry.getValue(),
+                    false
+            );
+        }
+    }
+
+    private void patchPendingNonVirtualDeathMethods(Class<?> callback) {
+        if (callback == null || Player.class.isAssignableFrom(callback)
+                || !HotSpotMethodBytecodePatchSupport.INSTANCE.isAvailable()) {
+            return;
+        }
+        HotSpotInstanceKlassSupport.PreparedSubclassInfo prep =
+                HotSpotInstanceKlassSupport.INSTANCE.prepareForSubclassing(callback);
+        if (prep == null) {
+            return;
+        }
+        Map<Class<?>, Map<String, HotSpotMethodBytecodePatchSupport.DeathBytecodeTemplate>> skipped =
+                new IdentityHashMap<>();
+        for (Class<?> cursor = callback; cursor != null && cursor != Object.class; cursor = cursor.getSuperclass()) {
+            for (Method method : ClassReflectionUtil.getDeclaredMethods(cursor)) {
+                int mod = method.getModifiers();
+                if (Modifier.isStatic(mod) || Modifier.isPrivate(mod)) {
+                    continue;
+                }
+                if (!(Modifier.isPublic(mod) || Modifier.isProtected(mod))) {
+                    continue;
+                }
+                if (method.isBridge() || method.isSynthetic()) {
+                    continue;
+                }
+                String sig = method.getName() + Type.getMethodDescriptor(method);
+                if (!canOverrideMethod(prep, cursor, sig, mod) && prep.isNonVirtual(cursor, sig)) {
+                    HotSpotMethodBytecodePatchSupport.DeathBytecodeTemplate template =
+                            resolveDeathPatchTemplate(method);
+                    if (template != null) {
+                        Map<String, HotSpotMethodBytecodePatchSupport.DeathBytecodeTemplate> perOwner = skipped.get(cursor);
+                        if (perOwner == null) {
+                            perOwner = new LinkedHashMap<>();
+                            skipped.put(cursor, perOwner);
+                        }
+                        perOwner.put(sig, template);
+                    }
+                }
+            }
+        }
+        applyNonVirtualDeathPatches(skipped);
     }
 
     private boolean isStillAliveAfterDeathWrapper(LivingEntity living) {

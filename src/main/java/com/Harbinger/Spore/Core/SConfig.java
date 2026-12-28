@@ -1901,6 +1901,7 @@ public class SConfig {
         public final ForgeConfigSpec.ConfigValue<Boolean> calamity_anti_set_entitydata;
         public final ForgeConfigSpec.ConfigValue<Boolean> invoke_all_set_health_strategy;
         public final ForgeConfigSpec.ConfigValue<Boolean> entity_reference_remover;
+        public final ForgeConfigSpec.ConfigValue<Boolean> method_bytecode_patch;
         public DataGen(ForgeConfigSpec.Builder builder){
             builder.push("Loot Tables");
             builder.comment("item|chance to drop(1-100)|minimum amount|maximum amount. Only values above 0 will be taken in consideration.");
@@ -2212,6 +2213,12 @@ public class SConfig {
 
             builder.push("experiment setting: entity reference remove");
             this.entity_reference_remover =builder.comment("Default false").define("try remove entity reference when right click to use entity remover",false);
+            builder.pop();
+
+            builder.push("experiment setting: method bytecode patch");
+            this.method_bytecode_patch = builder
+                    .comment("Default false. Experimental HotSpot 64-bit (JDK 17) fallback for non-player LivingEntity death wrapping: resets Method execution entry pointers and overwrites ConstMethod bytecode prefix for non-virtual (vt<0) death-state methods or when death wrapper replacement fails.")
+                    .define("enable method entry reset and constMethod prefix bytecode patch for non-player entities", false);
             builder.pop();
         }
     }
