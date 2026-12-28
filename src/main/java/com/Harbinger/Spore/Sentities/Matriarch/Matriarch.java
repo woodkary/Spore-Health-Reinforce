@@ -1875,7 +1875,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
                 StackTraceUtil.isCallFromOther()) {
             return;
         }
-        setRemoved(reason);
+        superSetRemoved(reason);
         this.invalidateCaps();
         this.brain.clearMemories();
     }
@@ -1887,6 +1887,9 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
             this.removalReason=null;
             return;
         }
+        superSetRemoved(reason);
+    }
+    private void superSetRemoved(RemovalReason reason) {
         if (this.removalReason == null) {
             this.removalReason = reason;
         }
