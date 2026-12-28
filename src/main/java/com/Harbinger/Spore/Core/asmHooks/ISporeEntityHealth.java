@@ -13,7 +13,7 @@ public interface ISporeEntityHealth {
 
     void replaceEntityMap(Entity entity);
 
-    int getIffranemeTicgk(LivingEntity entity);
+    int getIffranemeTicgk(Entity entity);
     boolean isInvul(LivingEntity entity, DamageSource source);
     void setIffranemeTicgk(LivingEntity entity, int i);
     float getMaxHeeaafastth(LivingEntity entity);

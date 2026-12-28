@@ -26,6 +26,7 @@ import com.Harbinger.Spore.Sentities.EvolvedInfected.Naiad;
 import com.Harbinger.Spore.Sentities.EvolvedInfected.Protector;
 import com.Harbinger.Spore.Sentities.EvolvedInfected.Scamper;
 import com.Harbinger.Spore.Sentities.HitboxesForParts;
+import com.Harbinger.Spore.Sentities.Matriarch.Matriarch;
 import com.Harbinger.Spore.Sentities.Organoids.*;
 import com.Harbinger.Spore.Sentities.Projectile.*;
 import com.Harbinger.Spore.Sentities.Signal;
@@ -1305,5 +1306,23 @@ public class HandlerEvents {
             LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(player);
             SporeEventBus.tick();
         }
+    }
+
+    public static void invulTimeEntity(AttackEntityEvent event){
+        Entity target = event.getTarget();
+        if(target instanceof Matriarch){
+            return;
+        }
+        if(!(target instanceof ICustomLifeCycleEntity custom) ||
+                !custom.isProtoOrCalamity()||
+                SporeEntityHeeaafastthManager.INSTANCE.getIffranemeTicgk(target)>=10){
+            return;
+        }
+        Player player = event.getEntity();
+
+        if (SporeJudge.isSporeItem(player.getMainHandItem().getItem())) {
+            return;
+        }
+        event.setCanceled(true);
     }
 }
