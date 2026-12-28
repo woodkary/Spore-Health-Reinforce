@@ -734,7 +734,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         }
         if (tickCount % 20 == 0){
             float heat = getHeat();
-            if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) < this.getMaxHealth() && heat <= STOP_HEALING_HEAT){
+            if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) < this.getMaxHealth() && heat <= STOP_HEALING_HEAT){
                 heal(1f);
             }
             if (getHeat() > 0){
@@ -1201,7 +1201,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
                         for (ServerPlayer player : serverPlayers){
                             double distance = player.position().distanceTo(this.position());
                             if (distance < 256){
-                                SporePacketHandler.sendToClient(new MatriarchSongInitializingPacket(false,distance > 128,EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this),600),player);
+                                SporePacketHandler.sendToClient(new MatriarchSongInitializingPacket(false,distance > 128,SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this), 600),player);
                             }
                         }
                     }
@@ -1387,7 +1387,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         if (n == 0) {
             return;
         }
-        boolean val = (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) < getMaxHealth()/2);
+        boolean val = (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) < getMaxHealth()/2);
         int amount = val ? 6 : 3;
         int amount2 = val ? 8 : 4;
         int maxActive = Math.min(
@@ -1827,7 +1827,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
 
     @Override
     public void die(DamageSource source) {
-        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f) {
+        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f) {
             return;
         }
         super.die(source);
@@ -1839,7 +1839,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
 
     @Override
     public void remove(RemovalReason reason) {
-        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f && !isSpecialDefasd() && StackTraceUtil.isCallFromOther()) {
+        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f && !isSpecialDefasd() && StackTraceUtil.isCallFromOther()) {
             return;
         }
         super.setRemoved(reason);
@@ -1848,7 +1848,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
     }
     @Override
     public void setRemoved(RemovalReason reason) {
-        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f && !isSpecialDefasd() && StackTraceUtil.isCallFromOther()) {
+        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f && !isSpecialDefasd() && StackTraceUtil.isCallFromOther()) {
             return;
         }
         super.setRemoved(reason);
@@ -1869,7 +1869,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
 
     @Override
     public void tickDeath() {
-        if (!(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) <= 0.0f)) {
+        if (!(SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) <= 0.0f)) {
             return;
         }
         int previous = CustomDeathTimeManager.INSTANCE.storedSporeDeathTime(this);
@@ -1882,7 +1882,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
                 List<ServerPlayer> serverPlayers = serverLevel.players();
                 for (ServerPlayer player : serverPlayers) {
                     if (player.position().distanceTo(this.position()) < 240) {
-                        SporePacketHandler.sendToClient(new MatriarchSongInitializingPacket(true, false, EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this), 7200), player);
+                        SporePacketHandler.sendToClient(new MatriarchSongInitializingPacket(true, false, SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this), 7200), player);
                     }
                 }
             }

@@ -591,7 +591,7 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
             this.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE,200,0));
         }else if (this.getLastDamageSource() == damageSources().freeze()){
             this.addEffect(new MobEffectInstance(MobEffects.WEAKNESS,400,0));
-        }else if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) < (this.getMaxHealth()/2) && !(hasEffect(MobEffects.WEAKNESS) || hasEffect(MobEffects.DAMAGE_RESISTANCE))){
+        }else if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) < (this.getMaxHealth()/2) && !(hasEffect(MobEffects.WEAKNESS) || hasEffect(MobEffects.DAMAGE_RESISTANCE))){
             this.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE,100,0));
         }
     }
@@ -832,7 +832,7 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
 
     @Override
     public void die(DamageSource source) {
-        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f) {
+        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f) {
             return;
         }
         specialDee(source);
@@ -841,7 +841,7 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
 
     @Override
     public void tickDeath() {
-        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f) {
+        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f) {
             return;
         }
         this.die(this.lastDamageSource != null ? this.lastDamageSource : this.damageSources().cactus());
@@ -887,7 +887,7 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
     }
     @Override
     public void setRemoved(RemovalReason reason) {
-        if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this)>0.0f&&!isSpecialDefasd()&& StackTraceUtil.isCallFromOther()){
+        if(SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this)>0.0f&&!isSpecialDefasd()&& StackTraceUtil.isCallFromOther()){
             DamageSource source = this.lastDamageSource != null ? this.lastDamageSource : this.damageSources().cactus();
             specialDee(source);
             HeasdalthUtil.INSTANCE.genericDie(this, source);
@@ -907,7 +907,7 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
     }
 
     private void spawnDeathParticles(ServerLevel level) {
-        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f) {
+        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f) {
             return;
         }
         double x = this.getX() - (random.nextFloat() - 0.1) * 1.2D;
@@ -921,7 +921,7 @@ public class Proto extends Organoid implements CasingGenerator, FoliageSpread, C
     }
 
     private void spreadBlocksAroundDeath() {
-        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f) {
+        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f) {
             return;
         }
         if (!hasLegalPosition()) {

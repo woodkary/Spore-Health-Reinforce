@@ -440,7 +440,7 @@ public class Womb extends Organoid implements MenuProvider, IDieWithDiscardEntit
 
     @Override
     public void tickDeath() {
-        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f) {
+        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f) {
             return;
         }
         if (this.getBiomass() > (SConfig.SERVER.reconstructor_biomass.get() / 2)) {
@@ -451,7 +451,7 @@ public class Womb extends Organoid implements MenuProvider, IDieWithDiscardEntit
 
     @Override
     public void die(DamageSource p_21014_) {
-        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f) {
+        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f) {
             return;
         }
         if (this.getBiomass() > (SConfig.SERVER.reconstructor_biomass.get()/2)){
@@ -479,7 +479,7 @@ public class Womb extends Organoid implements MenuProvider, IDieWithDiscardEntit
     }
     @Override
     public void setRemoved(RemovalReason reason) {
-        if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this)>0.0f&&!isSpecialDefasd()&& StackTraceUtil.isCallFromOther()){
+        if(SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this)>0.0f&&!isSpecialDefasd()&& StackTraceUtil.isCallFromOther()){
             DamageSource source = this.lastDamageSource != null ? this.lastDamageSource : this.damageSources().cactus();
             specialDee(source);
             HeasdalthUtil.INSTANCE.genericDie(this, source);

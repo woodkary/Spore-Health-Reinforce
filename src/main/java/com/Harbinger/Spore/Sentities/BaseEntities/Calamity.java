@@ -114,7 +114,7 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
     }
     @Override
     public void setRemoved(RemovalReason reason) {
-        if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this)>0.0f&&!isSpecialDefasd()&&StackTraceUtil.isCallFromOther()){
+        if(SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this)>0.0f&&!isSpecialDefasd()&&StackTraceUtil.isCallFromOther()){
             DamageSource source = this.lastDamageSource != null ? this.lastDamageSource : this.damageSources().cactus();
             specialDee(source);
             HeasdalthUtil.INSTANCE.genericDie(this, source);
@@ -593,7 +593,7 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
             }
         }
         if (this.tickCount % 1200 == 0){
-            setRooted(this.getTarget() == null && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) <= (this.getMaxHealth()*0.3) && onGround());
+            setRooted(this.getTarget() == null && SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) <= (this.getMaxHealth()*0.3) && onGround());
             if (isRooted()){this.setKills(getKills()+1);}
         }
         if (isRooted()){
@@ -617,8 +617,8 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
             double z0 = this.getZ() + (random.nextFloat() - 0.1) * 1.2D;
             serverLevel.sendParticles(Sparticles.BLOOD_PARTICLE.get(), x0, y0, z0, 4, 0, 0, 0, 1);
         }
-        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) < this.getMaxHealth() && !this.hasEffect(MobEffects.REGENERATION) && this.getKills() > 0){
-            int level = EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) < this.getMaxHealth()/2 ? 1 : 0;
+        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) < this.getMaxHealth() && !this.hasEffect(MobEffects.REGENERATION) && this.getKills() > 0){
+            int level = SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) < this.getMaxHealth()/2 ? 1 : 0;
             int val = calculateHealing();
             int extra = Math.min(val, 4);
             this.addEffect(new MobEffectInstance(MobEffects.REGENERATION,600,level + extra));
@@ -743,7 +743,7 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
 
     @Override
     public void die(DamageSource source) {
-        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f) {
+        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f) {
             return;
         }
         specialDee(source);
@@ -752,7 +752,7 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
 
     @Override
     public void tickDeath() {
-        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f) {
+        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f) {
             return;
         }
         this.die(this.lastDamageSource != null ? this.lastDamageSource : this.damageSources().cactus());

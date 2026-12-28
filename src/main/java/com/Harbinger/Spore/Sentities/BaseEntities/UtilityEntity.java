@@ -3,6 +3,7 @@ package com.Harbinger.Spore.Sentities.BaseEntities;
 import com.Harbinger.Spore.Compat.srps.SRPJudge;
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
+import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
 import com.Harbinger.Spore.Core.customEntityData.SporeEntityData;
 import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
 import com.Harbinger.Spore.Core.utils.SporeJudge;
@@ -80,7 +81,7 @@ public class UtilityEntity extends PathfinderMob implements ICustomLifeCycleEnti
 
     @Override
     public void setPose(Pose p_20125_) {
-        if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this)>0.0f&&
+        if(SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this)>0.0f&&
                 p_20125_==Pose.DYING){
             return;
         }
@@ -89,7 +90,7 @@ public class UtilityEntity extends PathfinderMob implements ICustomLifeCycleEnti
     @Override
     public Pose getPose() {
         Pose res=this.entityData.get(POOSE);
-        if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this)>0.0f&&
+        if(SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this)>0.0f&&
                 res==Pose.DYING){
             return Pose.STANDING;
         }
@@ -179,7 +180,7 @@ public class UtilityEntity extends PathfinderMob implements ICustomLifeCycleEnti
     }
     @Override
     public void tickDeath(){
-        if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this)>0.0f){
+        if(SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this)>0.0f){
             return;
         }
         super.tickDeath();
@@ -241,7 +242,7 @@ public class UtilityEntity extends PathfinderMob implements ICustomLifeCycleEnti
 
     @Override
     public void die(DamageSource source) {
-        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(this) > 0.0f) {
+        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f) {
             return;
         }
         super.die(source);
