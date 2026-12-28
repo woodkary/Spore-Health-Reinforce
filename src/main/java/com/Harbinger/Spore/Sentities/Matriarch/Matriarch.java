@@ -184,7 +184,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         matriarchLevelCallback=EntityInLevelCallback.NULL;
         this.setLegalPosition(Vec3.ZERO);
         this.initDATA_HEALTH_IDToZero();
-        ClassReflectionUtil.removeSpecialFieldsCache(Matriarch.class, "isSpecialDeaf", "lastLegalPosition");
+        ClassReflectionUtil.removeSpecialFieldsCache(Matriarch.class, "isSpecialDeaf", "lastLegalPosition","matriarchLevelCallback");
     }
     public EntityInLevelCallback getMatriarchLevelCallback() {
         return matriarchLevelCallback;
