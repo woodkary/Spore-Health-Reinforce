@@ -246,6 +246,106 @@ public final class HotSpotInstanceKlassSupport {
     }
 
     /**
+     * Package-private entry exposing verified {@code Method*} metadata for sibling HotSpot helpers.
+     */
+    record MethodPointerEntry(long methodPtr, String signature, int vtableIndex, boolean constructorOrClinit) {
+    }
+
+    /**
+     * Package-private bridge exposing core {@code Method} offsets already verified by this support.
+     */
+    record CoreMethodOffsets(
+            ResolutionMode mode,
+            Unsafe unsafe,
+            long methodAccessFlagsOffset,
+            long methodVtableIndexOffset,
+            long methodConstMethodOffset
+    ) {
+    }
+
+    CoreMethodOffsets getCoreMethodOffsets() {
+        Layout layout = resolveLayout();
+        if (!layout.available()) {
+            return null;
+        }
+        return new CoreMethodOffsets(
+                layout.mode(),
+                layout.unsafe(),
+                layout.methodAccessFlagsOffset(),
+                layout.methodVtableIndexOffset(),
+                layout.methodConstMethodOffset()
+        );
+    }
+
+    /**
+     * Inspects declared HotSpot {@code Method*} entries of {@code clazz} using the already-verified
+     * layout (both JNA VMStructs and Pure-Java scanner paths). Unlike {@link #prepareForSubclassing},
+     * this supports {@code sealed} and {@code hidden} classes without modifying any flags.
+     */
+    List<MethodPointerEntry> inspectDeclaredMethods(Class<?> clazz, boolean ensureLinked) {
+        if (clazz == null || clazz.isPrimitive() || clazz.isArray() || clazz.isInterface()) {
+            return List.of();
+        }
+        Layout layout = resolveLayout();
+        if (!layout.available()) {
+            return List.of();
+        }
+        long klassPtr = readClassKlassPointer(layout, clazz);
+        if (!isValidNativePointer(klassPtr)) {
+            return List.of();
+        }
+        if (ensureLinked && isClassUnlinked(layout, klassPtr)) {
+            triggerLinkWithoutClinit(clazz);
+        }
+        List<MethodMeta> metas = inspectClassMethods(layout, clazz, klassPtr);
+        if (metas.isEmpty()) {
+            return List.of();
+        }
+        List<MethodPointerEntry> result = new ArrayList<>(metas.size());
+        for (MethodMeta meta : metas) {
+            result.add(new MethodPointerEntry(
+                    meta.methodPtr(),
+                    meta.signature(),
+                    meta.vtableIndex(),
+                    meta.isConstructorOrClinit()
+            ));
+        }
+        return result;
+    }
+
+    /**
+     * Resolves the native 64-bit HotSpot {@code Method*} for a single reflected method without
+     * running {@code <clinit>}.
+     */
+    long resolveMethodPointer(Method method) {
+        if (method == null) {
+            return 0L;
+        }
+        Layout layout = resolveLayout();
+        if (!layout.available()) {
+            return 0L;
+        }
+        if (layout.dmhClass() != null && layout.rmnVmTargetOffset() >= 0) {
+            try {
+                MethodHandle mh = ClassUtil.getLookup().unreflect(method);
+                long mPtr = extractMethodPtrFromHandle(layout, mh);
+                if (isValidNativePointer(mPtr)) {
+                    return mPtr;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        Class<?> owner = method.getDeclaringClass();
+        String sig = method.getName() + Type.getMethodDescriptor(method);
+        for (MethodPointerEntry entry : inspectDeclaredMethods(owner, true)) {
+            if (sig.equals(entry.signature())) {
+                return entry.methodPtr();
+            }
+        }
+        return 0L;
+    }
+
+    /**
      * Diagnostic helper reading HotSpot's internal {@code Klass::_access_flags} for {@code clazz}.
      */
     int readKlassAccessFlags(Class<?> clazz) {
@@ -576,7 +676,7 @@ public final class HotSpotInstanceKlassSupport {
         return new String(bytes, StandardCharsets.UTF_8);
     }
 
-    private static boolean casSetBit(Unsafe unsafe, long address, int bit) {
+    static boolean casSetBit(Unsafe unsafe, long address, int bit) {
         for (int attempt = 0; attempt < 32; attempt++) {
             int current = unsafe.getIntVolatile(null, address);
             if ((current & bit) != 0) {
@@ -602,7 +702,7 @@ public final class HotSpotInstanceKlassSupport {
         return (unsafe.getIntVolatile(null, address) & bit) == 0;
     }
 
-    private static boolean isProtectedJdkClass(Class<?> clazz) {
+    static boolean isProtectedJdkClass(Class<?> clazz) {
         String name = clazz.getName();
         return name.startsWith("java.")
                 || name.startsWith("javax.")
@@ -611,7 +711,7 @@ public final class HotSpotInstanceKlassSupport {
                 || name.startsWith("com.sun.");
     }
 
-    private static boolean isValidNativePointer(long ptr) {
+    static boolean isValidNativePointer(long ptr) {
         return ptr >= MIN_NATIVE_PTR && (ptr & 7L) == 0L;
     }
 
