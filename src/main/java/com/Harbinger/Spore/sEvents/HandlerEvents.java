@@ -550,8 +550,8 @@ public class HandlerEvents {
                     ServerLevel serverLevel = arguments.getSource().getLevel();
                     for (Entity entity : serverLevel.getAllEntities()){
                         if (entity instanceof LivingEntity living){
-                            if (living instanceof Infected || living instanceof UtilityEntity){
-                                living.discard();
+                            if (living instanceof UtilityEntity){
+                                living.remove(Entity.RemovalReason.DISCARDED);
                             }
                         }
                     }
