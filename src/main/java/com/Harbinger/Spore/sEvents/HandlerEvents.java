@@ -549,10 +549,8 @@ public class HandlerEvents {
                 .executes(arguments -> {
                     ServerLevel serverLevel = arguments.getSource().getLevel();
                     for (Entity entity : serverLevel.getAllEntities()){
-                        if (entity instanceof LivingEntity living){
-                            if (living instanceof UtilityEntity){
-                                living.remove(Entity.RemovalReason.DISCARDED);
-                            }
+                        if (entity instanceof LivingEntity living&&living instanceof UtilityEntity){
+                            SimpleRemoveUtil.INSTANCE.removeNoCheckSpawn(entity, Entity.RemovalReason.DISCARDED);
                         }
                     }
                     return 1;
