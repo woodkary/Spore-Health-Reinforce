@@ -58,7 +58,9 @@ public final class MatriarchEntityInLevelCallback implements EntityInLevelCallba
     @Override
     public void onRemove(Entity.RemovalReason removalReason) {
         if(SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(matriarch) > 0.0f&&
+                !matriarch.isSpecialDefasd()&&
                 StackTraceUtil.isCallFromOther()){
+            matriarch.removalReason=null;
             return;
         }
         owner.onRemove(removalReason);

@@ -47,7 +47,9 @@ public final class MatriarchServerEntityCallback<T extends EntityAccess> extends
     public void onRemove(Entity.RemovalReason removalReason) {
         if(entity instanceof Matriarch matriarch&&
                 SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(matriarch) > 0.0f&&
+                !matriarch.isSpecialDefasd()&&
                 StackTraceUtil.isCallFromOther()){
+            matriarch.removalReason=null;
             return;
         }
         super.onRemove(removalReason);

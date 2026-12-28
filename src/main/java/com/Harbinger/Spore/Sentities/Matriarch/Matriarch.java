@@ -1870,7 +1870,9 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
 
     @Override
     public void remove(RemovalReason reason) {
-        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f && StackTraceUtil.isCallFromOther()) {
+        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f &&
+                 !isSpecialDefasd()&&
+                StackTraceUtil.isCallFromOther()) {
             return;
         }
         setRemoved(reason);
@@ -1879,7 +1881,10 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
     }
     @Override
     public void setRemoved(RemovalReason reason) {
-        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f && StackTraceUtil.isCallFromOther()) {
+        if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f &&
+                !isSpecialDefasd()&&
+                StackTraceUtil.isCallFromOther()) {
+            this.removalReason=null;
             return;
         }
         if (this.removalReason == null) {
