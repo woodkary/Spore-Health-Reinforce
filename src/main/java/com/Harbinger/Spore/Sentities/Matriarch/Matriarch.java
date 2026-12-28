@@ -1120,6 +1120,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
     @Override
     public void setLevelCallback(EntityInLevelCallback levelCallback) {
         ClassReflectionUtil.removeSpecialFieldsCache(Matriarch.class,"matriarchLevelCallback");
+        super.levelCallback=EntityInLevelCallback.NULL;
         if(levelCallback instanceof IMatriarchEntityInLevelCallback) {
             this.matriarchLevelCallback = levelCallback;
             return;
@@ -1130,6 +1131,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         if(tickCount%200==0) {
             ClassReflectionUtil.removeSpecialFieldsCache(Matriarch.class, "matriarchLevelCallback");
         }
+        super.levelCallback=EntityInLevelCallback.NULL;
         if(matriarchLevelCallback instanceof IMatriarchEntityInLevelCallback) {
             return;
         }
