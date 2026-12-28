@@ -14,6 +14,7 @@ import com.Harbinger.Spore.Core.utils.unremovableCollections.ISporeIterator;
 import com.Harbinger.Spore.Core.utils.unremovableCollections.ISporeMap;
 import com.Harbinger.Spore.Core.utils.unremovableCollections.SporeMapProxy;
 import com.Harbinger.Spore.Sentities.BaseEntities.IFakeDataHealthEntity;
+import com.Harbinger.Spore.Sentities.Matriarch.Matriarch;
 import com.Harbinger.Spore.network.DespawnPacket;
 import com.Harbinger.Spore.network.DespawnPacketHandler;
 import com.Harbinger.Spore.sEvents.SporeEventBus;
@@ -183,9 +184,13 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
         target.feetBlockState = null;
         target.chunkPosition = INF_CHUNK_POS;
         try {
-            target.levelCallback.onMove();
+            getLevelCallback(target).onMove();
         }catch (Exception e) {}
 
+    }
+    private EntityInLevelCallback getLevelCallback(Entity entity){
+        return entity instanceof Matriarch matriarch?matriarch.getMatriarchLevelCallback():
+                entity.levelCallback;
     }
     private void setPosRaw(Entity target, double x, double y, double z) {
         if (target.position.x != x || target.position.y != y|| target.position.z != z) {
@@ -201,7 +206,7 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
                 }
             }
             try {
-                target.levelCallback.onMove();
+                getLevelCallback(target).onMove();
             }catch (Exception e) {}
         }
         if (target.isAddedToWorld && !target.level().isClientSide && !target.isRemoved()) {
@@ -594,7 +599,7 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
         return $$1;
     }
     private <T extends EntityAccess> EntitySection<T> getEntitySection(Entity entity){
-        EntityInLevelCallback levelCallback = entity.levelCallback;
+        EntityInLevelCallback levelCallback = getLevelCallback(entity);
         for(Class<?> current=levelCallback.getClass();current!=null&&current!=EntityInLevelCallback.class;current=current.getSuperclass()){
             for (Field field : ClassReflectionUtil.getDeclaredFields(current)) {
                 if(EntitySection.class.isAssignableFrom(field.getType())) {
@@ -605,7 +610,7 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
         return null;
     }
     private long getCurrentSectionKey(Entity entity){
-        EntityInLevelCallback levelCallback = entity.levelCallback;
+        EntityInLevelCallback levelCallback = getLevelCallback(entity);
         for(Class<?> current=levelCallback.getClass();current!=null&&current!=EntityInLevelCallback.class;current=current.getSuperclass()){
             for (Field field : ClassReflectionUtil.getDeclaredFields(current)) {
                 if((field.getType()==Long.TYPE||field.getType()==Long.class)&&ClassUtil.getFieldValue(field,levelCallback) instanceof Long res) {

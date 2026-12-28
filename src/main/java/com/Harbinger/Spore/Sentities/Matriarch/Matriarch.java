@@ -10,7 +10,6 @@ import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
 import com.Harbinger.Spore.Core.entityStorages.IMatriarchEntityInLevelCallback;
 import com.Harbinger.Spore.Core.entityStorages.MatriarchCallbackFactory;
 import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
-import com.Harbinger.Spore.Core.utils.HeasdalthUtil;
 import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.Core.utils.StackTraceUtil;
 import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
@@ -147,6 +146,12 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
     private boolean isSpecialDeaf;
     private int instantKillRemain = 0;
     private int deafTic=0;
+
+    public EntityInLevelCallback getMatriarchLevelCallback() {
+        return matriarchLevelCallback;
+    }
+
+    private EntityInLevelCallback matriarchLevelCallback;
     public Matriarch(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
         this.activeEffects = NoSRPEffectMapProxy.newInstance(this.activeEffects);
@@ -1114,17 +1119,21 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
     }
     @Override
     public void setLevelCallback(EntityInLevelCallback levelCallback) {
+        ClassReflectionUtil.removeSpecialFieldsCache(Matriarch.class,"matriarchLevelCallback");
         if(levelCallback instanceof IMatriarchEntityInLevelCallback) {
-            this.levelCallback = levelCallback;
+            this.matriarchLevelCallback = levelCallback;
             return;
         }
-        this.levelCallback= MatriarchCallbackFactory.INSTANCE.newInstance(this,levelCallback);
+        this.matriarchLevelCallback = MatriarchCallbackFactory.INSTANCE.newInstance(this,levelCallback);
     }
     private void tickEntityInLevelCallback(){
-        if(levelCallback instanceof IMatriarchEntityInLevelCallback) {
+        if(tickCount%200==0) {
+            ClassReflectionUtil.removeSpecialFieldsCache(Matriarch.class, "matriarchLevelCallback");
+        }
+        if(matriarchLevelCallback instanceof IMatriarchEntityInLevelCallback) {
             return;
         }
-        this.levelCallback= MatriarchCallbackFactory.INSTANCE.newInstance(this,levelCallback);
+        this.matriarchLevelCallback = MatriarchCallbackFactory.INSTANCE.newInstance(this, matriarchLevelCallback);
 
     }
     @Override
@@ -1861,7 +1870,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f && StackTraceUtil.isCallFromOther()) {
             return;
         }
-        super.setRemoved(reason);
+        setRemoved(reason);
         this.invalidateCaps();
         this.brain.clearMemories();
     }
@@ -1870,7 +1879,16 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         if (SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(this) > 0.0f && StackTraceUtil.isCallFromOther()) {
             return;
         }
-        super.setRemoved(reason);
+        if (this.removalReason == null) {
+            this.removalReason = reason;
+        }
+
+        if (this.removalReason.shouldDestroy()) {
+            this.stopRiding();
+        }
+
+        this.getPassengers().forEach(Entity::stopRiding);
+        matriarchLevelCallback.onRemove(reason);
     }
 
     @Override
