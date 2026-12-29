@@ -51,7 +51,8 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
                 ILaunchPluginService.Phase.BEFORE,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMinecraftScreenFieldPlugin",
                 ILaunchPluginService.Phase.AFTER,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMobGetTargetCallSitePlugin",
                 ILaunchPluginService.Phase.BEFORE,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeSRPSetHealthCallSitePlugin",
-                ILaunchPluginService.Phase.BEFORE,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMinecraftForgeEventBusPlugin"
+                ILaunchPluginService.Phase.BEFORE,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMinecraftForgeEventBusPlugin",
+                ILaunchPluginService.Phase.AFTER,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeLevelEntityGetterCallSitePlugin"
         );
         //假设所有Constructor都是无参构造
         for (Map.Entry<ILaunchPluginService.Phase, List<Class<?>>> entry : pluginClasses.entrySet()) {

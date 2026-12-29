@@ -4,13 +4,11 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
 import net.minecraft.util.AbortableIterationConsumer;
 import net.minecraft.util.ClassInstanceMultiMap;
+import net.minecraft.world.level.entity.EntityAccess;
 import net.minecraft.world.level.entity.EntitySection;
 import net.minecraft.world.level.entity.LevelEntityGetter;
 
-import java.util.Collection;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -72,4 +70,10 @@ public interface IEntityStorageHooks {
     void exitServerTick(Object receiver);
     void enterClientTick(Object receiver);
     void exitClientTick(Object receiver);
+
+    Object entityGetterGetHook(Object entity, int id);
+
+    Object entityGetterGetHook(Object entity, UUID id);
+
+    Iterable<?> entityGetterGetAllHook(Iterable<?> entities);
 }

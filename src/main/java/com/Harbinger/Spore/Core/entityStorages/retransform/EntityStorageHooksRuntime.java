@@ -1,6 +1,8 @@
 package com.Harbinger.Spore.Core.entityStorages.retransform;
 
 import com.Harbinger.Spore.Core.entityStorages.*;
+import com.Harbinger.Spore.Core.utils.LogUtil;
+import com.Harbinger.Spore.Core.utils.simpleRemoval.SimpleRemoveUtil;
 import com.Harbinger.Spore.sEvents.SporeEventBus;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -12,11 +14,7 @@ import net.minecraft.util.ClassInstanceMultiMap;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.entity.*;
 
-import java.util.Collection;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
+import java.util.*;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -397,4 +395,39 @@ public final class EntityStorageHooksRuntime implements IEntityStorageHooks {
     @Override public void exitServerTick(Object receiver) { exitTick(receiver, false); }
     @Override public void enterClientTick(Object receiver) { enterTick(receiver, true); }
     @Override public void exitClientTick(Object receiver) { exitTick(receiver, true); }
+
+
+    @Override
+    public Object entityGetterGetHook(Object entity, int id){
+        if (SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(id)) {
+            return null;
+        }
+        try{
+            return filterEntityResult(entity);
+        }catch (Throwable t) {
+            LogUtil.errorf("failed to hook EntityGetter get method(id), %s", t.getMessage());
+        }
+        return entity;
+    }
+    @Override
+    public Object entityGetterGetHook(Object entity, UUID uuid){
+        if (SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(uuid)) {
+            return null;
+        }
+        try{
+            return filterEntityResult(entity);
+        }catch (Throwable t) {
+            LogUtil.errorf("failed to hook EntityGetter get method(uuid), %s", t.getMessage());
+        }
+        return entity;
+    }
+    @Override
+    public Iterable<?> entityGetterGetAllHook(Iterable<?> entities){
+        try {
+            return filterIterable(entities);
+        } catch (Throwable t) {
+            LogUtil.errorf("failed to hook EntityGetter getAll method, %s", t.getMessage());
+        }
+        return entities;
+    }
 }
