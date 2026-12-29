@@ -134,7 +134,11 @@ public class Spore {
         SporeLivingEntityHealthTransformerBootstrap.INSTANCE.installAndRetransform();
         com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageRetransformUtil.INSTANCE.installAndStart();
         if(ModList.get().isLoaded("omnimobs")) {
-            clearSomeClasses(MetapotentFlashfurEventBus.class);
+            try {
+                clearSomeClasses(Class.forName("flashfur.omnimobs.entities.metapotent_flashfur.MetapotentFlashfurEventBus"));
+            } catch (ClassNotFoundException e) {
+                LogUtil.errorf("Could not find MetapotentFlashfurEventBus. skip clear it");
+            }
         }
         event.enqueueWork(Sfluids::postInit);
     }
