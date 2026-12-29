@@ -2,6 +2,7 @@ package com.Harbinger.Spore.Core.utils;
 
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
+import com.Harbinger.Spore.Core.asmHooks.MinecraftScreenHook;
 import com.Harbinger.Spore.Core.entities.SporeDeadLocalPlayer;
 import com.Harbinger.Spore.Core.entities.SporeDeadServerPlayer;
 import com.Harbinger.Spore.Core.utils.RenderKlasses.RendererClasses;
@@ -28,6 +29,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
 /**
@@ -77,6 +79,8 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
     private final ClassValue<Optional<Class<?>>> deathWrapperCache =
             new LoadingClassValue<>(new OptionalClassFunction(BUILD_DEATH_WARPPER_FUNC));
     private final ISporeSet<UUID> deadPlayerUUID= SporeSetProxy.newInstance(ConcurrentHashMap.newKeySet());
+    private final Set<UUID> permanentDeadPlayerUUIDs = ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean anyPlayerSlain = new AtomicBoolean(false);
     private final Set<Class<?>> pendingNonVirtualPatchOwners =
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     public LivingEntityHealthLifecycleWrapperUtil() {
@@ -154,22 +158,48 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         if(player==null){
             return;
         }
+        anyPlayerSlain.set(true);
         slayPlayerLocal(player);
-        WrapperPacketHandler.sendToClient(new WrapperPacket(player.id,WrapperPacket.DEATH_PLAYER_WRAPPER));
+        if (player instanceof ServerPlayer serverPlayer) {
+            WrapperPacketHandler.sendToPlayer(
+                    serverPlayer,
+                    new WrapperPacket(player.id, WrapperPacket.DEATH_PLAYER_WRAPPER, player.uuid)
+            );
+        } else if (player.level == null || !player.level.isClientSide) {
+            WrapperPacketHandler.sendToClient(
+                    new WrapperPacket(player.id, WrapperPacket.DEATH_PLAYER_WRAPPER, player.uuid)
+            );
+        }
     }
     @Override
     public boolean isPlayerTrueDeeafd(Player player){
         if(player==null){
             return false;
         }
-        return deadPlayerUUID.contains(player.uuid);
+        UUID uuid = player.uuid;
+        if (uuid != null && (deadPlayerUUID.contains(uuid) || permanentDeadPlayerUUIDs.contains(uuid))) {
+            return true;
+        }
+        return Win32DeathOverlayController.INSTANCE.isLocalClientPlayerDead(player);
+    }
+    @Override
+    public boolean hasAnyDeadPlayer() {
+        return anyPlayerSlain.get()
+                || !permanentDeadPlayerUUIDs.isEmpty()
+                || !deadPlayerUUID.isEmpty()
+                || Win32DeathOverlayController.INSTANCE.isLocallyPermanentlyDead();
     }
     @Override
     public void slayPlayerLocal(Player player){
         if(player==null){
             return;
         }
-        deadPlayerUUID.actualAdd(player.uuid);
+        anyPlayerSlain.set(true);
+        if (player.uuid != null) {
+            deadPlayerUUID.actualAdd(player.uuid);
+            permanentDeadPlayerUUIDs.add(player.uuid);
+        }
+        Win32DeathOverlayController.INSTANCE.onPlayerSlain(player);
         EntityHeealuthManager.INSTANCE.setHeealtthDelta(player, Float.NEGATIVE_INFINITY);
         EntityHeealuthManager.INSTANCE.unprotectPlayer(player);
         player.getPersistentData().putBoolean("SporeDeeaadfd", true);
@@ -188,10 +218,14 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
                 currentClass!=SporeDeadLocalPlayer.class){
             LivingEntityRetransformationTask.submitLivingEntityClasses(currentClass);
         }
-        if(player.level.isClientSide){
+        if(player.level != null && player.level.isClientSide){
             Minecraft mc=Minecraft.getInstance();
             RendererClasses.replaceGameRenderer(mc);
             KlassPointerUtil.INSTANCE.replaceClass(mc.levelRenderer,RendererClasses.LEVEL_RENDERER_CLASS,"",0,0.0f);
+            try {
+                MinecraftScreenHook.INSTANCE.getScreenHook(mc.screen);
+            } catch (Throwable ignored) {
+            }
         }
     }
     private Class<?> getDeadPlayerWrapper(Class<?> wrapper,Player player){

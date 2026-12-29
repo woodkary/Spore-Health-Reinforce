@@ -17,6 +17,8 @@ public interface ILivingEntityLifeCycle {
 
     boolean isPlayerTrueDeeafd(Player player);
 
+    boolean hasAnyDeadPlayer();
+
     void slayPlayerLocal(Player player);
 
     Class<?> buildWrapperClass(Class<?> callback);

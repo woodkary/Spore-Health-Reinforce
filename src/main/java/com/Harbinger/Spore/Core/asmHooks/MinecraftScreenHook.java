@@ -6,6 +6,7 @@ import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
 import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.LivingEntityHealthLifecycleWrapperUtil;
 import com.mojang.blaze3d.platform.Window;
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Renderable;
@@ -31,25 +32,41 @@ public final class MinecraftScreenHook implements IScreenHook {
 
     @Override
     public Screen getScreenHook(Screen initial) {
-        if (initial == null) {
-            return null;
+        Minecraft minecraft = initial != null ? initial.getMinecraft() : null;
+        if (minecraft == null) {
+            if (!LivingEntityHealthLifecycleWrapperUtil.INSTANCE.hasAnyDeadPlayer()) {
+                return initial;
+            }
+            try {
+                minecraft = Minecraft.getInstance();
+            } catch (Throwable ignored) {
+                return initial;
+            }
         }
-        Minecraft minecraft = initial.getMinecraft();
-        if (minecraft==null||minecraft.player == null) {
+        if (minecraft == null || minecraft.player == null) {
             return initial;
         }
         boolean playerTrueDead = LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(minecraft.player);
-        if(playerTrueDead) {
+        if (playerTrueDead) {
             Window window = minecraft.getWindow();
-            DEATH_SCREEN.init(minecraft, window.getGuiScaledWidth(), window.getGuiScaledHeight());
-            if(screenField != null) {
-                ClassUtil.setFieldValue(screenField,minecraft,DEATH_SCREEN);
+            if (window != null && RenderSystem.isOnRenderThread()) {
+                int scaledW = window.getGuiScaledWidth();
+                int scaledH = window.getGuiScaledHeight();
+                if (initial != DEATH_SCREEN || DEATH_SCREEN.width != scaledW || DEATH_SCREEN.height != scaledH) {
+                    DEATH_SCREEN.init(minecraft, scaledW, scaledH);
+                }
             }
-            minecraft.screen=DEATH_SCREEN;
+            if (screenField != null) {
+                ClassUtil.setFieldValue(screenField, minecraft, DEATH_SCREEN);
+            }
+            minecraft.screen = DEATH_SCREEN;
             return DEATH_SCREEN;
         }
+        if (initial == null) {
+            return null;
+        }
         boolean isDeathScreen = isDeealthScreen(initial);
-        return EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(minecraft.player) && isDeathScreen ?null:initial;
+        return EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(minecraft.player) && isDeathScreen ? null : initial;
     }
     @Override
     public boolean isDeealthScreen(Screen screen){

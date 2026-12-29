@@ -112,6 +112,8 @@ public class Spore {
         MinecraftForge.EVENT_BUS.addListener(HandlerEvents::onMobEffectAdded);
         MinecraftForge.EVENT_BUS.addListener(SporeEffectsUtil.INSTANCE);
         MinecraftForge.EVENT_BUS.addListener(HandlerEvents::onPlayerRespawn);
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, HandlerEvents::onPlayerClone);
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, HandlerEvents::onPlayerLoggedIn);
         MinecraftForge.EVENT_BUS.addListener(CustomDeathTimeManager.INSTANCE);
         MinecraftForge.EVENT_BUS.addListener(TickableLivingRetransformManager.INSTANCE);
         MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false,

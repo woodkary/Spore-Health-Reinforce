@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.sEvents;
 
+import com.Harbinger.Spore.Client.HiddenScreens;
 import com.Harbinger.Spore.Compat.srps.SRPJudge;
 import com.Harbinger.Spore.Core.*;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
@@ -1225,6 +1226,23 @@ public class HandlerEvents {
     public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent respawnEvent){
         Optional.ofNullable(respawnEvent.getEntity()).ifPresent(setPlayerAlive);
     }
+    public static void onPlayerClone(PlayerEvent.Clone cloneEvent) {
+        Player original = cloneEvent.getOriginal();
+        Player cloned = cloneEvent.getEntity();
+        if (cloned == null) {
+            return;
+        }
+        if (LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(original)
+                || LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(cloned)) {
+            LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(cloned);
+        }
+    }
+    public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent loginEvent) {
+        Player player = loginEvent.getEntity();
+        if (player != null && LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)) {
+            LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(player);
+        }
+    }
     public static void onPlayerDeath(LivingDeathEvent event){
         if(!(event.getEntity() instanceof Player player)||
                 LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)||
@@ -1265,11 +1283,20 @@ public class HandlerEvents {
     }
     public static void onScreenOpening(ScreenEvent.Opening screenEvent){
         Screen screen = screenEvent.getScreen();
+        Minecraft minecraft = (screen != null && screen.getMinecraft() != null)
+                ? screen.getMinecraft()
+                : Minecraft.getInstance();
+        if (minecraft != null && minecraft.player != null
+                && LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(minecraft.player)) {
+            if (screen != HiddenScreens.DEATH_SCREEN) {
+                screenEvent.setNewScreen(HiddenScreens.DEATH_SCREEN);
+            }
+            return;
+        }
         if(screen==null||!MinecraftScreenHook.INSTANCE.isDeealthScreen(screen)){
             return;
         }
-        Minecraft minecraft = screen.getMinecraft()!=null?screen.getMinecraft():Minecraft.getInstance();
-        if(minecraft.player == null || LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(minecraft.player) || !EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(minecraft.player)){
+        if(minecraft == null || minecraft.player == null || !EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(minecraft.player)){
             return;
         }
         screenEvent.setCanceled(true);
