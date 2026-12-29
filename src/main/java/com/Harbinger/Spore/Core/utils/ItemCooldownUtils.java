@@ -19,16 +19,15 @@ public final class ItemCooldownUtils {
     );
     private static final Constructor<? extends ItemCooldowns> ITEM_COOLDOWN_CONSTRUCTOR;
     private static final Constructor<? extends ServerItemCooldowns> SERVER_ITEM_COOLDOWN_CONSTRUCTOR;
-    public static Player replaceItemCooldown(Player player){
+    public static void replaceItemCooldown(Player player){
         if(player.cooldowns instanceof ISporeItemCooldowns){
-            return player;
+            return;
         }
         if(player instanceof ServerPlayer sp){
             player.cooldowns=getServerItemCooldowns(sp);
         }else{
             player.cooldowns=getItemCooldowns();
         }
-        return player;
     }
     private static ItemCooldowns getServerItemCooldowns(ServerPlayer player){
         if(SERVER_ITEM_COOLDOWN_CONSTRUCTOR == null){
