@@ -48,7 +48,8 @@ public final class SuperNameCache implements ISuperName {
         }
     }
 
-    static boolean isSameOrSubclass(String owner, String baseClass) {
+    @Override
+    public boolean isSameOrSubclass(String owner, String baseClass) {
         if (owner == null || baseClass == null) {
             return false;
         }
@@ -72,7 +73,8 @@ public final class SuperNameCache implements ISuperName {
         return false;
     }
 
-    static boolean isSameOrSubtype(String owner, String targetType) {
+    @Override
+    public boolean isSameOrSubtype(String owner, String targetType) {
         if (owner == null || targetType == null) {
             return false;
         }
@@ -136,7 +138,7 @@ public final class SuperNameCache implements ISuperName {
         return false;
     }
 
-    private static List<String> copyInterfaces(List<String> interfaces) {
+    private List<String> copyInterfaces(List<String> interfaces) {
         if (interfaces.isEmpty()) {
             return List.of();
         }
@@ -150,7 +152,7 @@ public final class SuperNameCache implements ISuperName {
         return copy.isEmpty() ? List.of() : List.copyOf(copy);
     }
 
-    private static boolean isJdkInternal(String internalName) {
+    private boolean isJdkInternal(String internalName) {
         return internalName.startsWith("java/")
                 || internalName.startsWith("javax/")
                 || internalName.startsWith("jdk/")
@@ -158,7 +160,7 @@ public final class SuperNameCache implements ISuperName {
                 || internalName.startsWith("com/sun/");
     }
 
-    private static String readHierarchy(String owner) {
+    private String readHierarchy(String owner) {
         try (InputStream stream = openClassResource(owner + ".class")) {
             if (stream == null) {
                 return null;
@@ -179,7 +181,7 @@ public final class SuperNameCache implements ISuperName {
         }
     }
 
-    private static InputStream openClassResource(String name) {
+    private InputStream openClassResource(String name) {
         ClassLoader context = Thread.currentThread().getContextClassLoader();
         InputStream stream = context == null ? null : context.getResourceAsStream(name);
         ClassLoader defining = SuperNameCache.class.getClassLoader();

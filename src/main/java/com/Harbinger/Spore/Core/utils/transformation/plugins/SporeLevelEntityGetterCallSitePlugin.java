@@ -148,12 +148,12 @@ public final class SporeLevelEntityGetterCallSitePlugin implements ILaunchPlugin
 
     private boolean isEntityAccessReturn(String returnInternalName) {
         return entityAccessOwner.equals(returnInternalName)
-                || SuperNameCache.isSameOrSubtype(returnInternalName, entityAccessOwner);
+                || SuperNameCache.INSTANCE.isSameOrSubtype(returnInternalName, entityAccessOwner);
     }
 
     private boolean isLevelEntityGetterOwner(String owner) {
         return getterOwner.equals(owner)
-                || SuperNameCache.isSameOrSubtype(owner, getterOwner);
+                || SuperNameCache.INSTANCE.isSameOrSubtype(owner, getterOwner);
     }
 
     private void wrapGet(InsnList instructions, MethodInsnNode call, String hookDesc, String returnInternalName) {

@@ -10,5 +10,9 @@ public interface ISuperName {
     List<String> getInterfaces(String current);
 
     void put(String className, String superName, List<String> interfaces);
+
+    boolean isSameOrSubclass(String owner, String baseClass);
+
+    boolean isSameOrSubtype(String owner, String targetType);
 }
 
