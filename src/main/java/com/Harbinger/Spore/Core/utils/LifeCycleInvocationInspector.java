@@ -11,6 +11,7 @@ import com.Harbinger.Spore.Core.agents.transformers.SelfTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeDiscoveredLifeCycleMethodRegistry;
 import com.Harbinger.Spore.Core.agents.transformers.SporeDiscoveredLifeCycleMethodTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeTransformerDebugDump;
+import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookResolver;
 import net.minecraft.world.entity.LivingEntity;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
@@ -156,7 +157,7 @@ public final class LifeCycleInvocationInspector
             }
             if (returnType.getSort() == Type.BOOLEAN) {
                 addFrequentBooleanMethod(result, key, evidence);
-            } else if (returnType.getSort() == Type.FLOAT || returnType.getSort() == Type.DOUBLE) {
+            } else if (isHealthReturnType(returnType)) {
                 addFrequentHealthMethod(result, key, evidence);
             }
         }
@@ -371,6 +372,12 @@ public final class LifeCycleInvocationInspector
             }
             return null;
         }
+        if ((returnType.getSort() == Type.OBJECT || returnType.getSort() == Type.ARRAY)
+                && !nameLooksLikeMaxHealth(method.name())
+                && nameLooksLikeHealth(method.name())
+                && isWrappableObjectHealthReturn(returnType)) {
+            return LifeCycleKind.HEALTH;
+        }
         if (returnType.getSort() == Type.BOOLEAN) {
             if (nameLooksLikeIsDeadOrDying(method.name())) {
                 return LifeCycleKind.DEAD_OR_DYING;
@@ -446,6 +453,13 @@ public final class LifeCycleInvocationInspector
                 && (nameLooksLikeHealth(targetName) || nameLooksLikeMaxHealth(targetName))) {
             return LifeCycleMethodCategory.HEALTH;
         }
+        if ((returnSort == Type.OBJECT || returnSort == Type.ARRAY)
+                && (lifeCycleKind == LifeCycleKind.HEALTH || lifeCycleKind == LifeCycleKind.MAX_HEALTH)
+                && !nameLooksLikeMaxHealth(targetName)
+                && nameLooksLikeHealth(targetName)
+                && isWrappableObjectHealthReturn(returnType)) {
+            return LifeCycleMethodCategory.HEALTH;
+        }
         if (returnSort != Type.BOOLEAN) {
             return null;
         }
@@ -502,14 +516,12 @@ public final class LifeCycleInvocationInspector
                 continue;
             }
             boolean booleanReturn = returnType.getSort() == Type.BOOLEAN;
-            if (!booleanReturn
-                    && returnType.getSort() != Type.FLOAT
-                    && returnType.getSort() != Type.DOUBLE) {
-                continue;
-            }
             LifeCycleMethodCategory directStaticCategory = staticCall
                     ? directStaticCategory(lifeCycleKind, call.name, returnType)
                     : null;
+            if (!booleanReturn && directStaticCategory == null && !isStrictFrequencyHealthReturnType(returnType)) {
+                continue;
+            }
             if (booleanReturn
                     && booleanLifeCycleMethod == null
                     && directStaticCategory == null) {
@@ -719,6 +731,27 @@ public final class LifeCycleInvocationInspector
 
     private boolean isReferenceType(Type type) {
         return type.getSort() == Type.OBJECT || type.getSort() == Type.ARRAY;
+    }
+
+    private boolean isHealthReturnType(Type returnType) {
+        int sort = returnType.getSort();
+        if (sort == Type.FLOAT || sort == Type.DOUBLE) {
+            return true;
+        }
+        return (sort == Type.OBJECT || sort == Type.ARRAY) && isWrappableObjectHealthReturn(returnType);
+    }
+
+    private boolean isStrictFrequencyHealthReturnType(Type returnType) {
+        int sort = returnType.getSort();
+        if (sort == Type.FLOAT || sort == Type.DOUBLE) {
+            return true;
+        }
+        return (sort == Type.OBJECT || sort == Type.ARRAY)
+                && LifeCycleCallSiteHookResolver.isStrictlyWrappableReturnType(returnType, null, null);
+    }
+
+    private boolean isWrappableObjectHealthReturn(Type returnType) {
+        return LifeCycleCallSiteHookResolver.isCalleeWrappableReturnType(returnType, null, null);
     }
 
     private ResolvedInstanceMethod resolveInstanceImplementation(Class<?> rootEntityClass,

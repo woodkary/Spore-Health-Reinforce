@@ -3,6 +3,7 @@ package com.Harbinger.Spore.Core.agents.transformers;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.MethodHandleUtil;
+import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookResolver;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
@@ -11,8 +12,10 @@ import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.InsnList;
+import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.VarInsnNode;
 
 import java.lang.invoke.MethodHandle;
@@ -26,6 +29,8 @@ public final class SporeDiscoveredLifeCycleMethodTransformer
     private static final String HOOK_INTERFACE = "com/Harbinger/Spore/Core/asmHooks/IEntityHealth";
     private static final String FLOAT_OBJECT_HEALTH_DESC = "(FLjava/lang/Object;)F";
     private static final String DOUBLE_OBJECT_HEALTH_DESC = "(DLjava/lang/Object;)D";
+    private static final String OBJECT_OBJECT_HEALTH_DESC =
+            LifeCycleCallSiteHookResolver.DISCOVERED_OBJECT_HEALTH_HOOK_DESC;
     private static final String BOOLEAN_OBJECT_DESC = "(ZLjava/lang/Object;)Z";
     private static final Class<?> TRANSFORM_CLASS = resolveTransformerClass();
     private static MethodHandle constructor;
@@ -98,7 +103,7 @@ public final class SporeDiscoveredLifeCycleMethodTransformer
                     );
                     continue;
                 }
-                HookSpec hookSpec = resolveHookSpec(method, target);
+                HookSpec hookSpec = resolveHookSpec(classNode.name, method, target, loader);
                 if (hookSpec == null || alreadyCallsHook(method, hookSpec)) {
                     continue;
                 }
@@ -124,7 +129,10 @@ public final class SporeDiscoveredLifeCycleMethodTransformer
         return null;
     }
 
-    private HookSpec resolveHookSpec(MethodNode method, LifeCycleMethodTarget target) {
+    private HookSpec resolveHookSpec(String ownerInternalName,
+                                     MethodNode method,
+                                     LifeCycleMethodTarget target,
+                                     ClassLoader loader) {
         Type returnType;
         try {
             returnType = Type.getReturnType(method.desc);
@@ -134,20 +142,26 @@ public final class SporeDiscoveredLifeCycleMethodTransformer
         if (target.category() == LifeCycleMethodCategory.HEALTH) {
             if (returnType.getSort() == Type.FLOAT) {
                 return new HookSpec("getHeealth", FLOAT_OBJECT_HEALTH_DESC,
-                        Opcodes.FRETURN, Opcodes.FSTORE, Opcodes.FLOAD);
+                        Opcodes.FRETURN, Opcodes.FSTORE, Opcodes.FLOAD, null, false);
             }
             if (returnType.getSort() == Type.DOUBLE) {
                 return new HookSpec("getHeealth", DOUBLE_OBJECT_HEALTH_DESC,
-                        Opcodes.DRETURN, Opcodes.DSTORE, Opcodes.DLOAD);
+                        Opcodes.DRETURN, Opcodes.DSTORE, Opcodes.DLOAD, null, false);
+            }
+            if ((returnType.getSort() == Type.OBJECT || returnType.getSort() == Type.ARRAY)
+                    && LifeCycleCallSiteHookResolver.isCalleeWrappableReturnType(returnType, ownerInternalName, loader)) {
+                boolean needsCheckCast = !"java/lang/Object".equals(returnType.getInternalName());
+                return new HookSpec("getHeealth", OBJECT_OBJECT_HEALTH_DESC,
+                        Opcodes.ARETURN, Opcodes.ASTORE, Opcodes.ALOAD, returnType, needsCheckCast);
             }
         } else if (returnType.getSort() == Type.BOOLEAN) {
             if (target.category() == LifeCycleMethodCategory.ALIVE) {
                 return new HookSpec("isAlliive", BOOLEAN_OBJECT_DESC,
-                        Opcodes.IRETURN, Opcodes.ISTORE, Opcodes.ILOAD);
+                        Opcodes.IRETURN, Opcodes.ISTORE, Opcodes.ILOAD, null, false);
             }
             if (target.category() == LifeCycleMethodCategory.DEAD_OR_DYING) {
                 return new HookSpec("isDeeadfOrDyaging", BOOLEAN_OBJECT_DESC,
-                        Opcodes.IRETURN, Opcodes.ISTORE, Opcodes.ILOAD);
+                        Opcodes.IRETURN, Opcodes.ISTORE, Opcodes.ILOAD, null, false);
             }
         }
         LogUtil.errorf("Skip discovered lifecycle method %s%s: category %s is incompatible with return %s",
@@ -189,6 +203,9 @@ public final class SporeDiscoveredLifeCycleMethodTransformer
                     }
                 }
                 inject.add(new VarInsnNode(hookSpec.loadOpcode(), resultLocal));
+                if (hookSpec.needsCheckCast()) {
+                    inject.add(new TypeInsnNode(Opcodes.CHECKCAST, hookSpec.declaredReturnType().getInternalName()));
+                }
                 method.instructions.insertBefore(instruction, inject);
                 modified = true;
             }
@@ -206,6 +223,9 @@ public final class SporeDiscoveredLifeCycleMethodTransformer
         ));
         inject.add(new VarInsnNode(hookSpec.loadOpcode(), resultLocal));
         inject.add(new VarInsnNode(Opcodes.ALOAD, entityLocal));
+        if (hookSpec.declaredReturnType() != null) {
+            inject.add(new LdcInsnNode(hookSpec.declaredReturnType()));
+        }
         inject.add(new MethodInsnNode(
                 Opcodes.INVOKEINTERFACE,
                 HOOK_INTERFACE,
@@ -288,6 +308,8 @@ public final class SporeDiscoveredLifeCycleMethodTransformer
                             String descriptor,
                             int returnOpcode,
                             int storeOpcode,
-                            int loadOpcode) {
+                            int loadOpcode,
+                            Type declaredReturnType,
+                            boolean needsCheckCast) {
     }
 }

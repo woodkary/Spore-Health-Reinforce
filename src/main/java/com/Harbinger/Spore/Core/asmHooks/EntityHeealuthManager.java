@@ -3,10 +3,12 @@ package com.Harbinger.Spore.Core.asmHooks;
 import com.Harbinger.Spore.Compat.srps.SRPJudge;
 import com.Harbinger.Spore.Core.customEntityData.UnmodifiableEntityData;
 import com.Harbinger.Spore.Core.utils.*;
+import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookResolver;
 import com.Harbinger.Spore.Core.utils.unremovableCollections.ISporeMap;
 import com.Harbinger.Spore.Core.utils.unremovableCollections.SporeMapProxy;
 import com.Harbinger.Spore.network.HealthDeltaPacket;
 import com.Harbinger.Spore.network.HealthDeltaPacketHandler;
+import com.google.common.collect.MapMaker;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.nbt.CompoundTag;
@@ -24,24 +26,31 @@ import net.minecraft.world.level.entity.EntityTickList;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
+import java.lang.reflect.Array;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.Proxy;
+import java.math.BigDecimal;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ConcurrentMap;
 
 public final class EntityHeealuthManager implements IEntityHealth {
     public static final IEntityHealth INSTANCE;
     public static final Object NULL_OBJECT=new Object();
     private static final int REMOVE_ENTITIES_COUNT=10;
     private static final int MAX_QUEUE_SIZE=1000;
+    private static final int MAX_OBJECT_HEALTH_DEPTH=4;
     private static final String SPORE_DEAD_FLAG = "SporeDeeaadfd";
     private final ISporeMap<LivingEntity,IFloatEntry> heaalthDeltaMap= SporeMapProxy.newInstance(new ConcurrentHashMap<>());
-    private final Map<Entity,Boolean> serverNoRecurs=new WeakHashMap<>();
+    private final Map<Entity,Boolean> serverNoRecurs=new MapMaker().weakKeys().makeMap();
     private final ISporeMap<UUID,Object> serverProtectedPlayers=SporeMapProxy.newInstance(new WeakHashMap<>());
     private final ISporeMap<UUID,Object> clientProtectedPlayers=SporeMapProxy.newInstance(new WeakHashMap<>());
     private final Queue<Entity> pendingEntities= new ConcurrentLinkedQueue<>();
     private final Map<Entity,Object> queuingEntities= new ConcurrentHashMap<>();
+    private final ConcurrentMap<LivingEntity, ConcurrentMap<Object, Object>> healthProxyCache = new MapMaker().weakKeys().makeMap();
     @OnlyIn(Dist.CLIENT)
-    private final Map<Entity,Boolean> clientNoRecurs=new WeakHashMap<>();
+    private final Map<Entity,Boolean> clientNoRecurs=new MapMaker().weakKeys().makeMap();
     private int tickCount=0;
 
     @Override
@@ -60,23 +69,35 @@ public final class EntityHeealuthManager implements IEntityHealth {
                 clientProtectedPlayers.actualRemove(player.uuid,NULL_OBJECT):
                 serverProtectedPlayers.actualRemove(player.uuid,NULL_OBJECT);
     }
+    private boolean isClientSide(Entity entity) {
+        return entity != null && entity.level != null && entity.level.isClientSide;
+    }
     private boolean isProtectedPlayer(Player player){
-        return player.level.isClientSide?
+        return isClientSide(player)?
                 clientProtectedPlayers.containsKey(player.uuid):
                 serverProtectedPlayers.containsKey(player.uuid);
     }
     private boolean isTrueDeeauthCalled(Entity entity) {
-        return entity.level.isClientSide?
+        if (entity == null) {
+            return false;
+        }
+        return isClientSide(entity)?
                 clientNoRecurs.getOrDefault(entity,false):
                 serverNoRecurs.getOrDefault(entity,false);
     }
     private Boolean setTrueDeeauthCalled(Entity entity,boolean value){
-        return entity.level.isClientSide?
+        if (entity == null) {
+            return Boolean.FALSE;
+        }
+        return isClientSide(entity)?
                 clientNoRecurs.put(entity,value):
                 serverNoRecurs.put(entity,value);
     }
     private Boolean removeTrueDeeauthMark(Entity entity){
-        return entity.level.isClientSide?
+        if (entity == null) {
+            return Boolean.FALSE;
+        }
+        return isClientSide(entity)?
                 clientNoRecurs.remove(entity):
                 serverNoRecurs.remove(entity);
     }
@@ -265,6 +286,413 @@ public final class EntityHeealuthManager implements IEntityHealth {
     public boolean rawIsAlliive(Entity entity){
         return entity.isAlive();
     }
+    @Override
+    public Object getHeealth(LivingEntity entity, Object initialHealth, Class<?> declaredReturnType) {
+        if (entity == null || initialHealth == null) {
+            return initialHealth;
+        }
+        return getHeealthObjectInternal(entity, initialHealth, declaredReturnType, 0);
+    }
+
+    @Override
+    public Object getHeealth(Object initialHealth, Object entity, Class<?> declaredReturnType) {
+        if (initialHealth == null || !(entity instanceof LivingEntity living)) {
+            return initialHealth;
+        }
+        return getHeealthObjectInternal(living, initialHealth, declaredReturnType, 0);
+    }
+
+    @Override
+    public Object getHeealth(LivingEntity entity, Object initialHealth, String declaredHealthClassName) {
+        if (entity == null || initialHealth == null) {
+            return initialHealth;
+        }
+        Class<?> declaredClass = resolveDeclaredClassByName(declaredHealthClassName, initialHealth.getClass());
+        return getHeealthObjectInternal(entity, initialHealth, declaredClass, 0);
+    }
+
+    private Object getHeealthObjectInternal(LivingEntity entity,
+                                            Object initialHealth,
+                                            Class<?> declaredReturnType,
+                                            int depth) {
+        if (entity == null || initialHealth == null || depth > MAX_OBJECT_HEALTH_DEPTH) {
+            return initialHealth;
+        }
+        if (initialHealth instanceof Float fHealth) {
+            return getHeealth(entity, fHealth);
+        }
+        if (initialHealth instanceof Double dHealth) {
+            return getHeealth(entity, dHealth);
+        }
+        if (initialHealth instanceof OptionalDouble optionalDouble) {
+            if (optionalDouble.isEmpty()) {
+                return optionalDouble;
+            }
+            double original = optionalDouble.getAsDouble();
+            double adjusted = getHeealth(entity, original);
+            return Double.doubleToRawLongBits(adjusted) == Double.doubleToRawLongBits(original)
+                    ? optionalDouble
+                    : OptionalDouble.of(adjusted);
+        }
+        if (initialHealth instanceof Optional<?> optional) {
+            if (optional.isEmpty()) {
+                return optional;
+            }
+            Object inner = optional.get();
+            Object mapped = getHeealthObjectInternal(entity, inner, null, depth + 1);
+            return mapped == inner ? optional : Optional.ofNullable(mapped);
+        }
+        if (initialHealth instanceof BigDecimal decimalHealth) {
+            return adjustBigDecimalHealth(entity, decimalHealth);
+        }
+
+        Class<?> healthValueClass = initialHealth.getClass();
+        if (healthValueClass.isArray()) {
+            return adjustArrayHealth(entity, initialHealth, healthValueClass, declaredReturnType, depth);
+        }
+        return wrapHealthInterfaceIfEligible(entity, initialHealth, healthValueClass, declaredReturnType);
+    }
+
+    private BigDecimal adjustBigDecimalHealth(LivingEntity entity, BigDecimal initialHealth) {
+        if (isSporeEntity(entity)) {
+            return BigDecimal.valueOf(SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(entity));
+        }
+        if (entity instanceof Player player) {
+            if (LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)) {
+                return BigDecimal.ZERO;
+            }
+            if (isSpectatorOrCreative(player)) {
+                return BigDecimal.valueOf(Math.max(20.0, player.getMaxHealth()));
+            }
+        }
+        double asDouble = initialHealth.doubleValue();
+        double probe = Double.isFinite(asDouble)
+                ? asDouble
+                : (initialHealth.signum() < 0 ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY);
+        double adjusted = getHeealth(entity, probe);
+        if (adjusted == 0.0 && (trueDeeauth(entity) || initialHealth.signum() > 0)) {
+            return BigDecimal.ZERO;
+        }
+        if (Double.isFinite(adjusted)) {
+            if (!Double.isFinite(asDouble) || Double.doubleToRawLongBits(adjusted) != Double.doubleToRawLongBits(asDouble)) {
+                BigDecimal capped = BigDecimal.valueOf(adjusted);
+                if (initialHealth.compareTo(capped) != 0) {
+                    return capped;
+                }
+            }
+        }
+        return initialHealth;
+    }
+
+    private Object adjustArrayHealth(LivingEntity entity,
+                                     Object initialHealth,
+                                     Class<?> healthValueClass,
+                                     Class<?> declaredReturnType,
+                                     int depth) {
+        if (initialHealth instanceof float[] floatArray) {
+            float[] copy = null;
+            for (int i = 0; i < floatArray.length; i++) {
+                float original = floatArray[i];
+                float adjusted = getHeealth(entity, original);
+                if (Float.floatToRawIntBits(adjusted) != Float.floatToRawIntBits(original)) {
+                    if (copy == null) {
+                        copy = floatArray.clone();
+                    }
+                    copy[i] = adjusted;
+                }
+            }
+            return copy != null ? copy : floatArray;
+        }
+        if (initialHealth instanceof double[] doubleArray) {
+            double[] copy = null;
+            for (int i = 0; i < doubleArray.length; i++) {
+                double original = doubleArray[i];
+                double adjusted = getHeealth(entity, original);
+                if (Double.doubleToRawLongBits(adjusted) != Double.doubleToRawLongBits(original)) {
+                    if (copy == null) {
+                        copy = doubleArray.clone();
+                    }
+                    copy[i] = adjusted;
+                }
+            }
+            return copy != null ? copy : doubleArray;
+        }
+        Class<?> actualComponentType = healthValueClass.getComponentType();
+        if (actualComponentType == null || actualComponentType.isPrimitive()) {
+            return initialHealth;
+        }
+        Class<?> declaredComponentType = (declaredReturnType != null && declaredReturnType.isArray())
+                ? declaredReturnType.getComponentType()
+                : actualComponentType;
+        Object[] originalArray = (Object[]) initialHealth;
+        Object[] mappedElements = null;
+        boolean allFitActualComponent = true;
+        for (int i = 0; i < originalArray.length; i++) {
+            Object original = originalArray[i];
+            Object mapped = getHeealthObjectInternal(entity, original, declaredComponentType, depth + 1);
+            if (mapped != original) {
+                if (mappedElements == null) {
+                    mappedElements = originalArray.clone();
+                }
+                if (mapped != null && !actualComponentType.isInstance(mapped)) {
+                    allFitActualComponent = false;
+                }
+                if (allFitActualComponent) {
+                    mappedElements[i] = mapped;
+                } else {
+                    if (mappedElements.getClass() == healthValueClass) {
+                        Object[] widened = (Object[]) Array.newInstance(
+                                declaredComponentType != null ? declaredComponentType : Object.class,
+                                originalArray.length
+                        );
+                        System.arraycopy(mappedElements, 0, widened, 0, originalArray.length);
+                        mappedElements = widened;
+                    }
+                    if (mapped == null || mappedElements.getClass().getComponentType().isInstance(mapped)) {
+                        mappedElements[i] = mapped;
+                    } else {
+                        return initialHealth;
+                    }
+                }
+            }
+        }
+        return mappedElements != null ? mappedElements : originalArray;
+    }
+
+    private Object wrapHealthInterfaceIfEligible(LivingEntity entity,
+                                                 Object initialHealth,
+                                                 Class<?> healthValueClass,
+                                                 Class<?> declaredReturnType) {
+        if (HeasdalthUtil.INSTANCE.isHealthProxy(initialHealth)) {
+            try {
+                if (Proxy.getInvocationHandler(initialHealth) instanceof IHealthInvocationHandler existingHandler) {
+                    if (existingHandler.boundHealthEntity() == entity
+                            && (declaredReturnType == null || declaredReturnType.isInstance(initialHealth))) {
+                        return initialHealth;
+                    }
+                    Object unwrapped = existingHandler.unwrapHealthTarget();
+                    if (unwrapped == null || unwrapped == initialHealth) {
+                        return initialHealth;
+                    }
+                    initialHealth = unwrapped;
+                    healthValueClass = unwrapped.getClass();
+                } else {
+                    return initialHealth;
+                }
+            } catch (Throwable ignored) {
+                return initialHealth;
+            }
+        }
+
+        Class<?> primaryInterface = null;
+        if (declaredReturnType != null && declaredReturnType != Object.class) {
+            if (!LifeCycleCallSiteHookResolver.isRuntimeProxyableHealthInterface(declaredReturnType)) {
+                return initialHealth;
+            }
+            if (!declaredReturnType.isInstance(initialHealth)) {
+                return initialHealth;
+            }
+            primaryInterface = declaredReturnType;
+        } else {
+            if (LifeCycleCallSiteHookResolver.isNonWrappableConcreteRuntimeClass(healthValueClass)
+                    || implementsBlacklistedHierarchyInterface(healthValueClass)) {
+                return initialHealth;
+            }
+            primaryInterface = findPrimaryProxyableInterface(healthValueClass);
+            if (primaryInterface == null) {
+                return initialHealth;
+            }
+        }
+
+        ConcurrentMap<Object, Object> perEntity = healthProxyCache.get(entity);
+        if (perEntity != null) {
+            Object cachedProxy = perEntity.get(initialHealth);
+            if (cachedProxy != null && primaryInterface.isInstance(cachedProxy)) {
+                return cachedProxy;
+            }
+        }
+
+        Class<?>[] proxyInterfaces = collectProxyInterfaces(primaryInterface, healthValueClass);
+        Object created = tryCreateHealthProxy(entity, initialHealth, primaryInterface, healthValueClass, proxyInterfaces);
+        if (created == null && proxyInterfaces.length > 1) {
+            created = tryCreateHealthProxy(
+                    entity,
+                    initialHealth,
+                    primaryInterface,
+                    healthValueClass,
+                    new Class<?>[]{primaryInterface}
+            );
+        }
+        if (created == null) {
+            return initialHealth;
+        }
+
+        if (perEntity == null) {
+            ConcurrentMap<Object, Object> createdMap = new MapMaker().weakKeys().weakValues().makeMap();
+            ConcurrentMap<Object, Object> existing = healthProxyCache.putIfAbsent(entity, createdMap);
+            perEntity = existing != null ? existing : createdMap;
+        }
+        perEntity.put(initialHealth, created);
+        return created;
+    }
+
+    private Object tryCreateHealthProxy(LivingEntity entity,
+                                        Object initialHealth,
+                                        Class<?> primaryInterface,
+                                        Class<?> healthValueClass,
+                                        Class<?>[] interfaces) {
+        ClassLoader loader = selectProxyClassLoader(primaryInterface, healthValueClass, interfaces);
+        if (loader == null && !allBootstrapInterfaces(interfaces)) {
+            return null;
+        }
+        try {
+            return Proxy.newProxyInstance(
+                    loader,
+                    interfaces,
+                    HealthTargetInvocationHandler.newInstance(initialHealth, entity)
+            );
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private Class<?>[] collectProxyInterfaces(Class<?> primaryInterface, Class<?> healthValueClass) {
+        LinkedHashSet<Class<?>> collected = new LinkedHashSet<>();
+        collected.add(primaryInterface);
+        boolean primaryNonPublic = !Modifier.isPublic(primaryInterface.getModifiers());
+        ClassLoader requiredNonPublicLoader = primaryNonPublic ? primaryInterface.getClassLoader() : null;
+        String requiredNonPublicPkg = primaryNonPublic ? packageName(primaryInterface) : null;
+
+        for (Class<?> cursor = healthValueClass; cursor != null && cursor != Object.class; cursor = cursor.getSuperclass()) {
+            for (Class<?> iface : cursor.getInterfaces()) {
+                if (iface == null || !iface.isInterface() || iface.isAnnotation() || iface.isSealed()) {
+                    continue;
+                }
+                if (Modifier.isPublic(iface.getModifiers())) {
+                    collected.add(iface);
+                } else if (primaryNonPublic
+                        && iface.getClassLoader() == requiredNonPublicLoader
+                        && Objects.equals(packageName(iface), requiredNonPublicPkg)) {
+                    collected.add(iface);
+                }
+            }
+        }
+        return collected.toArray(new Class<?>[0]);
+    }
+
+    private ClassLoader selectProxyClassLoader(Class<?> primaryInterface,
+                                               Class<?> healthValueClass,
+                                               Class<?>[] interfaces) {
+        for (Class<?> iface : interfaces) {
+            if (!Modifier.isPublic(iface.getModifiers())) {
+                ClassLoader defining = iface.getClassLoader();
+                return areAllInterfacesVisible(defining, interfaces) ? defining : null;
+            }
+        }
+        ClassLoader[] candidates = new ClassLoader[]{
+                primaryInterface.getClassLoader(),
+                healthValueClass.getClassLoader(),
+                EntityHeealuthManager.class.getClassLoader(),
+                Thread.currentThread().getContextClassLoader()
+        };
+        for (ClassLoader candidate : candidates) {
+            if (candidate != null && areAllInterfacesVisible(candidate, interfaces)) {
+                return candidate;
+            }
+        }
+        return allBootstrapInterfaces(interfaces) ? null : EntityHeealuthManager.class.getClassLoader();
+    }
+
+    private boolean areAllInterfacesVisible(ClassLoader loader, Class<?>[] interfaces) {
+        for (Class<?> iface : interfaces) {
+            try {
+                if (Class.forName(iface.getName(), false, loader) != iface) {
+                    return false;
+                }
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean allBootstrapInterfaces(Class<?>[] interfaces) {
+        for (Class<?> iface : interfaces) {
+            if (iface.getClassLoader() != null) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private Class<?> findPrimaryProxyableInterface(Class<?> valueClass) {
+        for (Class<?> cursor = valueClass; cursor != null && cursor != Object.class; cursor = cursor.getSuperclass()) {
+            for (Class<?> iface : cursor.getInterfaces()) {
+                if (LifeCycleCallSiteHookResolver.isRuntimeProxyableHealthInterface(iface)) {
+                    return iface;
+                }
+            }
+        }
+        return null;
+    }
+
+    private boolean implementsBlacklistedHierarchyInterface(Class<?> valueClass) {
+        ArrayDeque<Class<?>> queue = new ArrayDeque<>();
+        Set<Class<?>> visited = new HashSet<>();
+        for (Class<?> cursor = valueClass; cursor != null && cursor != Object.class; cursor = cursor.getSuperclass()) {
+            for (Class<?> iface : cursor.getInterfaces()) {
+                queue.addLast(iface);
+            }
+        }
+        while (!queue.isEmpty()) {
+            Class<?> current = queue.removeFirst();
+            if (current == null || !visited.add(current)) {
+                continue;
+            }
+            if (LifeCycleCallSiteHookResolver.isHierarchyBlacklistedInterface(current.getName().replace('.', '/'))) {
+                return true;
+            }
+            for (Class<?> parent : current.getInterfaces()) {
+                if (parent != null && !visited.contains(parent)) {
+                    queue.addLast(parent);
+                }
+            }
+        }
+        return false;
+    }
+
+    private Class<?> resolveDeclaredClassByName(String declaredHealthClassName, Class<?> fallbackValueClass) {
+        if (declaredHealthClassName == null || declaredHealthClassName.isEmpty()) {
+            return null;
+        }
+        String binaryName = declaredHealthClassName.replace('/', '.');
+        ClassLoader[] loaders = new ClassLoader[]{
+                fallbackValueClass == null ? null : fallbackValueClass.getClassLoader(),
+                EntityHeealuthManager.class.getClassLoader(),
+                Thread.currentThread().getContextClassLoader()
+        };
+        for (ClassLoader loader : loaders) {
+            if (loader == null) {
+                continue;
+            }
+            try {
+                return Class.forName(binaryName, false, loader);
+            } catch (Throwable ignored) {
+            }
+        }
+        try {
+            return Class.forName(binaryName, false, null);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private String packageName(Class<?> clazz) {
+        String name = clazz.getName();
+        int dot = name.lastIndexOf('.');
+        return dot >= 0 ? name.substring(0, dot) : "";
+    }
+    @Override
     public float getMaaxxHeaaltsh(LivingEntity entity,float initialHealth){
         if(entity instanceof Player player){
             return LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)?0.0f:Math.max(initialHealth,20.0f);

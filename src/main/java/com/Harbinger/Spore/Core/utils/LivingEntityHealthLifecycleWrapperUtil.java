@@ -8,6 +8,7 @@ import com.Harbinger.Spore.Core.entities.SporeDeadServerPlayer;
 import com.Harbinger.Spore.Core.utils.RenderKlasses.RendererClasses;
 import com.Harbinger.Spore.Core.utils.inventory.SporeEmptyInventory;
 import com.Harbinger.Spore.Core.utils.threads.LivingEntityRetransformationTask;
+import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookResolver;
 import com.Harbinger.Spore.Core.utils.unremovableCollections.ISporeSet;
 import com.Harbinger.Spore.Core.utils.unremovableCollections.SporeSetProxy;
 import com.Harbinger.Spore.network.WrapperPacket;
@@ -43,6 +44,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
     private static final String LIVING_ENTITY_INTERNAL = "net/minecraft/world/entity/LivingEntity";
     private static final String HOOK_OWNER = "com/Harbinger/Spore/Core/asmHooks/EntityHeealuthManager";
     private static final String IENTITY_HEALTH_INTERNAL = "com/Harbinger/Spore/Core/asmHooks/IEntityHealth";
+    private static final String OBJECT_HEALTH_HOOK_DESC = LifeCycleCallSiteHookResolver.HEALTH_OBJECT_HOOK_DESC;
     private static final String RESPAWN_DESC = "()V";
     private static final String RESPAWN_NAME = "respawn";
     private static final String RESPAWN_OBF_NAME = "m_7583_";
@@ -380,7 +382,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
             boolean isPlayerClass = Player.class.isAssignableFrom(callback);
             Map<Class<?>, Map<String, HotSpotMethodBytecodePatchSupport.DeathBytecodeTemplate>> skippedNonVirtualPatches =
                     isPlayerClass ? null : new IdentityHashMap<>();
-            emitDeathStateMethods(node, callback, prep, skippedNonVirtualPatches);
+            emitDeathStateMethods(node, callback, superName, prep, skippedNonVirtualPatches);
             if (isPlayerClass) {
                 emitPlayerRespawnNoopMethods(node, callback, prep);
             }
@@ -498,7 +500,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
                     continue;
                 }
 
-                HookSpec spec = resolveHook(method);
+                HookSpec spec = resolveHook(method, callback);
                 if (spec == null) {
                     continue;
                 }
@@ -516,44 +518,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
                     continue;
                 }
                 int access = Modifier.isPublic(mod) ? Opcodes.ACC_PUBLIC : Opcodes.ACC_PROTECTED;
-                MethodVisitor mv = node.visitMethod(access, method.getName(), desc, null, null);
-                mv.visitCode();
-
-                // super.xxx(args...)
-                mv.visitVarInsn(Opcodes.ALOAD, 0);
-                Type[] args = Type.getArgumentTypes(desc);
-                int slot = 1;
-                for (Type arg : args) {
-                    mv.visitVarInsn(arg.getOpcode(Opcodes.ILOAD), slot);
-                    slot += arg.getSize();
-                }
-                mv.visitMethodInsn(Opcodes.INVOKESPECIAL, superName, method.getName(), desc, false);
-
-                // EntityHeealltuth.INSTANCE.hook(this, superRet)
-                Type ret = Type.getType(method.getReturnType());
-                int local = slot;
-                if (ret.getSort() == Type.DOUBLE) {
-                    mv.visitVarInsn(Opcodes.DSTORE, local);
-                } else {
-                    mv.visitVarInsn(ret.getOpcode(Opcodes.ISTORE), local);
-                }
-                mv.visitFieldInsn(
-                        Opcodes.GETSTATIC,
-                        HOOK_OWNER,
-                        "INSTANCE",
-                        "L" + IENTITY_HEALTH_INTERNAL + ";"
-                );
-                mv.visitVarInsn(Opcodes.ALOAD, 0);
-                if (ret.getSort() == Type.DOUBLE) {
-                    mv.visitVarInsn(Opcodes.DLOAD, local);
-                } else {
-                    mv.visitVarInsn(ret.getOpcode(Opcodes.ILOAD), local);
-                }
-                mv.visitMethodInsn(Opcodes.INVOKEINTERFACE, IENTITY_HEALTH_INTERNAL, spec.hookMethodName, spec.hookDesc, true);
-                mv.visitInsn(spec.returnOpcode);
-
-                mv.visitMaxs(0, 0);
-                mv.visitEnd();
+                emitHookedSuperDelegate(node, access, method, desc, superName, spec);
             }
         }
         if (!skippedNonVirtual.isEmpty()) {
@@ -561,9 +526,63 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
                     callback.getName(), skippedNonVirtual);
         }
     }
+
+    private void emitHookedSuperDelegate(ClassNode node,
+                                         int access,
+                                         Method method,
+                                         String desc,
+                                         String superName,
+                                         HookSpec spec) {
+        MethodVisitor mv = node.visitMethod(access, method.getName(), desc, null, null);
+        mv.visitCode();
+
+        // super.xxx(args...)
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        Type[] args = Type.getArgumentTypes(desc);
+        int slot = 1;
+        for (Type arg : args) {
+            mv.visitVarInsn(arg.getOpcode(Opcodes.ILOAD), slot);
+            slot += arg.getSize();
+        }
+        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, superName, method.getName(), desc, false);
+
+        // EntityHeealuthManager.INSTANCE.hook(this, superRet[, declaredReturnType])
+        Type ret = Type.getType(method.getReturnType());
+        int local = slot;
+        if (ret.getSort() == Type.DOUBLE) {
+            mv.visitVarInsn(Opcodes.DSTORE, local);
+        } else {
+            mv.visitVarInsn(ret.getOpcode(Opcodes.ISTORE), local);
+        }
+        mv.visitFieldInsn(
+                Opcodes.GETSTATIC,
+                HOOK_OWNER,
+                "INSTANCE",
+                "L" + IENTITY_HEALTH_INTERNAL + ";"
+        );
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        if (ret.getSort() == Type.DOUBLE) {
+            mv.visitVarInsn(Opcodes.DLOAD, local);
+        } else {
+            mv.visitVarInsn(ret.getOpcode(Opcodes.ILOAD), local);
+        }
+        if (spec.declaredReturnType != null) {
+            mv.visitLdcInsn(spec.declaredReturnType);
+        }
+        mv.visitMethodInsn(Opcodes.INVOKEINTERFACE, IENTITY_HEALTH_INTERNAL, spec.hookMethodName, spec.hookDesc, true);
+        if (spec.needsCheckCast) {
+            mv.visitTypeInsn(Opcodes.CHECKCAST, spec.declaredReturnType.getInternalName());
+        }
+        mv.visitInsn(spec.returnOpcode);
+
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+    }
+
     private void emitDeathStateMethods(
             ClassNode node,
             Class<?> callback,
+            String superName,
             HotSpotInstanceKlassSupport.PreparedSubclassInfo prep,
             Map<Class<?>, Map<String, HotSpotMethodBytecodePatchSupport.DeathBytecodeTemplate>> skippedNonVirtualOut) {
         Set<String> visited = new HashSet<>();
@@ -604,7 +623,12 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
                     continue;
                 }
 
+                int access = Modifier.isPublic(mod) ? Opcodes.ACC_PUBLIC : Opcodes.ACC_PROTECTED;
                 if (template == null) {
+                    HookSpec objectSpec = resolveObjectHealthHook(method, callback);
+                    if (objectSpec != null) {
+                        emitDeathObjectHealthMethod(node, access, method, desc, superName, objectSpec);
+                    }
                     continue;
                 }
                 int valueOpcode;
@@ -631,7 +655,6 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
                     }
                 }
 
-                int access = Modifier.isPublic(mod) ? Opcodes.ACC_PUBLIC : Opcodes.ACC_PROTECTED;
                 MethodVisitor mv = node.visitMethod(access, method.getName(), desc, null, null);
                 mv.visitCode();
                 mv.visitInsn(valueOpcode);
@@ -644,6 +667,58 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
             LogUtil.logf("LivingEntityHealthLifecycleWrapperUtil skipped non-virtual (vt<0) death state methods for %s: %s",
                     callback.getName(), skippedNonVirtual);
         }
+    }
+
+    private void emitDeathObjectHealthMethod(ClassNode node,
+                                             int access,
+                                             Method method,
+                                             String desc,
+                                             String superName,
+                                             HookSpec objectSpec) {
+        Type ret = objectSpec.declaredReturnType;
+        if (ret != null && ret.getSort() == Type.OBJECT) {
+            String internal = ret.getInternalName();
+            if ("java/lang/Float".equals(internal)) {
+                MethodVisitor mv = node.visitMethod(access, method.getName(), desc, null, null);
+                mv.visitCode();
+                mv.visitInsn(Opcodes.FCONST_0);
+                mv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Float", "valueOf", "(F)Ljava/lang/Float;", false);
+                mv.visitInsn(Opcodes.ARETURN);
+                mv.visitMaxs(0, 0);
+                mv.visitEnd();
+                return;
+            }
+            if ("java/lang/Double".equals(internal)) {
+                MethodVisitor mv = node.visitMethod(access, method.getName(), desc, null, null);
+                mv.visitCode();
+                mv.visitInsn(Opcodes.DCONST_0);
+                mv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Double", "valueOf", "(D)Ljava/lang/Double;", false);
+                mv.visitInsn(Opcodes.ARETURN);
+                mv.visitMaxs(0, 0);
+                mv.visitEnd();
+                return;
+            }
+            if ("java/util/OptionalDouble".equals(internal)) {
+                MethodVisitor mv = node.visitMethod(access, method.getName(), desc, null, null);
+                mv.visitCode();
+                mv.visitInsn(Opcodes.DCONST_0);
+                mv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/util/OptionalDouble", "of", "(D)Ljava/util/OptionalDouble;", false);
+                mv.visitInsn(Opcodes.ARETURN);
+                mv.visitMaxs(0, 0);
+                mv.visitEnd();
+                return;
+            }
+            if ("java/math/BigDecimal".equals(internal)) {
+                MethodVisitor mv = node.visitMethod(access, method.getName(), desc, null, null);
+                mv.visitCode();
+                mv.visitFieldInsn(Opcodes.GETSTATIC, "java/math/BigDecimal", "ZERO", "Ljava/math/BigDecimal;");
+                mv.visitInsn(Opcodes.ARETURN);
+                mv.visitMaxs(0, 0);
+                mv.visitEnd();
+                return;
+            }
+        }
+        emitHookedSuperDelegate(node, access, method, desc, superName, objectSpec);
     }
 
     private HotSpotMethodBytecodePatchSupport.DeathBytecodeTemplate resolveDeathPatchTemplate(Method method) {
@@ -1045,11 +1120,11 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         mv.visitEnd();
     }
 
-    private HookSpec resolveHook(Method method) {
+    private HookSpec resolveHook(Method method, Class<?> accessOwner) {
         Type ret = Type.getType(method.getReturnType());
         String name = method.getName();
         if (!isFloatDoubleOrBoolean(ret)) {
-            return null;
+            return resolveObjectHealthHook(method, accessOwner);
         }
         if (!nameLooksLikeHealth(name)
                 && !nameLooksLikeMaxHealth(name)
@@ -1087,6 +1162,34 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
             }
         }
         return null;
+    }
+
+    private HookSpec resolveObjectHealthHook(Method method, Class<?> accessOwner) {
+        if (method == null) {
+            return null;
+        }
+        Class<?> returnClass = method.getReturnType();
+        if (returnClass.isPrimitive()) {
+            return null;
+        }
+        String name = method.getName();
+        if (nameLooksLikeMaxHealth(name) || !nameLooksLikeHealth(name)) {
+            return null;
+        }
+        if (!LifeCycleCallSiteHookResolver.isRuntimeCalleeWrappableReturnType(
+                returnClass, method.getDeclaringClass(), accessOwner)) {
+            return null;
+        }
+        Type ret = Type.getType(returnClass);
+        boolean needsCheckCast = !"java/lang/Object".equals(ret.getInternalName());
+        return new HookSpec(
+                "getHeealth",
+                OBJECT_HEALTH_HOOK_DESC,
+                Opcodes.NOP,
+                Opcodes.ARETURN,
+                ret,
+                needsCheckCast
+        );
     }
 
     private boolean isFloatDoubleOrBoolean(Type type) {
@@ -1133,12 +1236,25 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         final String hookDesc;
         final int swapOpcode;
         final int returnOpcode;
+        final Type declaredReturnType;
+        final boolean needsCheckCast;
 
         HookSpec(String hookMethodName, String hookDesc, int swapOpcode, int returnOpcode) {
+            this(hookMethodName, hookDesc, swapOpcode, returnOpcode, null, false);
+        }
+
+        HookSpec(String hookMethodName,
+                 String hookDesc,
+                 int swapOpcode,
+                 int returnOpcode,
+                 Type declaredReturnType,
+                 boolean needsCheckCast) {
             this.hookMethodName = hookMethodName;
             this.hookDesc = hookDesc;
             this.swapOpcode = swapOpcode;
             this.returnOpcode = returnOpcode;
+            this.declaredReturnType = declaredReturnType;
+            this.needsCheckCast = needsCheckCast;
         }
     }
 }

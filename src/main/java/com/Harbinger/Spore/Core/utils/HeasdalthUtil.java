@@ -255,15 +255,30 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
                 if(invokeTarget == null||isHealthProxy(invokeTarget)) {
                     continue;
                 }
-                Object proxy= Proxy.newProxyInstance(
-                    invokeTarget.getClass().getClassLoader(),
-                        new Class<?>[]{type},
-                        HealthTargetInvocationHandler.newInstance(invokeTarget,entity));
-                ClassUtil.setFieldValue(field, entity, proxy);
+                if (!com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookResolver
+                        .isRuntimeProxyableHealthInterface(type)) {
+                    continue;
+                }
+                try {
+                    ClassLoader loader = type.getClassLoader();
+                    if (loader == null) {
+                        loader = invokeTarget.getClass().getClassLoader();
+                    }
+                    if (loader == null) {
+                        loader = HeasdalthUtil.class.getClassLoader();
+                    }
+                    Object proxy = Proxy.newProxyInstance(
+                            loader,
+                            new Class<?>[]{type},
+                            HealthTargetInvocationHandler.newInstance(invokeTarget, entity));
+                    ClassUtil.setFieldValue(field, entity, proxy);
+                } catch (Throwable ignored) {
+                }
             }
         }
     }
-    private boolean isHealthProxy(Object value) {
+    @Override
+    public boolean isHealthProxy(Object value) {
         if (value == null||!Proxy.isProxyClass(value.getClass())) {
             return false;
         }
@@ -272,6 +287,20 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
                     instanceof IHealthInvocationHandler;
         } catch (IllegalArgumentException | SecurityException ignored) {}
         return false;
+    }
+
+    @Override
+    public Object unwrapHealthProxy(Object value) {
+        if (value == null || !Proxy.isProxyClass(value.getClass())) {
+            return value;
+        }
+        try {
+            if (Proxy.getInvocationHandler(value) instanceof IHealthInvocationHandler handler) {
+                return handler.unwrapHealthTarget();
+            }
+        } catch (IllegalArgumentException | SecurityException ignored) {
+        }
+        return value;
     }
 
     private void setAllSetHeeaatthMethods(Object entity, float health) {

@@ -1,4 +1,7 @@
 package com.Harbinger.Spore.Core.utils;
 
-interface IHealthInvocationHandler {
+public interface IHealthInvocationHandler {
+    Object unwrapHealthTarget();
+
+    Object boundHealthEntity();
 }

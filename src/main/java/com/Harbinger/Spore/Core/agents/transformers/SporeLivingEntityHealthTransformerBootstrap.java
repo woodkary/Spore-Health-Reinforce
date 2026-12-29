@@ -19,6 +19,8 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
     private static final String[] RETRANSFORM_HOOK_DEPENDENCIES = {
             "com.Harbinger.Spore.Core.asmHooks.ISporeEntityHealth",
             "com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager",
+            "com.Harbinger.Spore.Core.asmHooks.IEntityHealth",
+            "com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager",
             "com.Harbinger.Spore.Core.asmHooks.IDeathTimeManager",
             "com.Harbinger.Spore.Core.asmHooks.CustomDeathTimeManager",
             "com.Harbinger.Spore.Sentities.BaseEntities.CustomDeathTimeEntity",

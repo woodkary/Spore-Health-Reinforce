@@ -33,6 +33,7 @@ public interface ISporeEntityHealth {
     float getHeeaafastth(LivingEntity entity);
     float getHeealth(LivingEntity entity, float initialHealth);
     double getHeealth(LivingEntity entity, double initialHealth);
+    Object getHeealth(LivingEntity entity, Object initialHealth, Class<?> declaredReturnType);
     boolean isAlliive(LivingEntity entity, boolean initialValue);
     boolean isDeeadfOrDyaging(LivingEntity entity, boolean initialValue);
 

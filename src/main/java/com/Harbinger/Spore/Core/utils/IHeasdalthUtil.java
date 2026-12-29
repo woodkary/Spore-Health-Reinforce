@@ -9,6 +9,11 @@ public interface IHeasdalthUtil {
     void setHeeaatth(LivingEntity entity, float health, boolean hard);
     void setHeeaatth(LivingEntity entity, float health, boolean hard, boolean invokeAll);
     void hardSetHeeathtuthWithoutSync(LivingEntity entity, float health, boolean invokeAll);
+
+    boolean isHealthProxy(Object value);
+
+    Object unwrapHealthProxy(Object value);
+
     boolean invokeAllHurtMethods(LivingEntity entity, DamageSource damageSource, float amount, float currentHealth);
     void die(LivingEntity target, DamageSource source);
 

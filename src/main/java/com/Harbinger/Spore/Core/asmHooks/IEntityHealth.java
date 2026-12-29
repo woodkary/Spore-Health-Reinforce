@@ -35,6 +35,12 @@ public interface IEntityHealth extends Consumer<Player> {
 
     boolean rawIsAlliive(Entity entity);
 
+    Object getHeealth(LivingEntity entity, Object initialHealth, Class<?> declaredReturnType);
+
+    Object getHeealth(Object initialHealth, Object entity, Class<?> declaredReturnType);
+
+    Object getHeealth(LivingEntity entity, Object initialHealth, String declaredHealthClassName);
+
     float getMaaxxHeaaltsh(LivingEntity entity, float initialHealth);
     double getMaaxxHeaaltsh(LivingEntity entity, double initialHealth);
 

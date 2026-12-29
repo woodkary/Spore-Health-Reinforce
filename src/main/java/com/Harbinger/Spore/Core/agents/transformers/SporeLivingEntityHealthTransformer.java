@@ -3,6 +3,7 @@ package com.Harbinger.Spore.Core.agents.transformers;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.MethodHandleUtil;
+import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookResolver;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
@@ -11,8 +12,10 @@ import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.InsnList;
+import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.VarInsnNode;
 
 import java.io.IOException;
@@ -27,6 +30,7 @@ public final class SporeLivingEntityHealthTransformer implements SelfTransformer
     private static final String LIVING_ENTITY_INTERNAL = "net/minecraft/world/entity/LivingEntity";
     private static final String HOOK_OWNER = "com/Harbinger/Spore/Core/asmHooks/SporeEntityHeeaafastthManager";
     private static final String HOOK_INTERFACE = "com/Harbinger/Spore/Core/asmHooks/ISporeEntityHealth";
+    private static final String OBJECT_HEALTH_DESC = LifeCycleCallSiteHookResolver.HEALTH_OBJECT_HOOK_DESC;
     private static final String INIT_METHOD = "initSporeEntity";
     private static final Class<?> TRANSFORM_CLASS =
             BytecodeUtil.resolveHiddenClassOrSelf(
@@ -69,7 +73,7 @@ public final class SporeLivingEntityHealthTransformer implements SelfTransformer
             if (!isLivingEntityOrSubclass(classNode, loader)) {
                 return null;
             }
-            if (transformLivingEntity(classNode)) {
+            if (transformLivingEntity(classNode, loader)) {
                 return toBytes(loader, effectiveClassName, classfileBuffer, classNode);
             }
         } catch (Throwable t) {
@@ -141,7 +145,7 @@ public final class SporeLivingEntityHealthTransformer implements SelfTransformer
         }
     }
 
-    private boolean transformLivingEntity(ClassNode classNode) {
+    private boolean transformLivingEntity(ClassNode classNode, ClassLoader loader) {
         boolean modified = (classNode.name.startsWith("com/Harbinger/Spore/")||classNode.name.equals(LIVING_ENTITY_INTERNAL))
                 &&patchConstructors(classNode);
         List<MethodNode> methods = classNode.methods;
@@ -149,13 +153,15 @@ public final class SporeLivingEntityHealthTransformer implements SelfTransformer
             if (!canPatch(method) || alreadyCallsHook(method)) {
                 continue;
             }
-            HookKind hookKind = resolveHookKind(method);
+            HookKind hookKind = resolveHookKind(classNode, method, loader);
             if (hookKind == HookKind.NONE) {
                 continue;
             }
             boolean changed;
             if (hookKind == HookKind.HEALTH || hookKind == HookKind.MAX_HEALTH) {
                 changed = patchFloatOrDoubleReturnMethod(method, hookKind);
+            } else if (hookKind == HookKind.HEALTH_OBJECT) {
+                changed = patchObjectReturnMethod(method);
             } else {
                 changed = patchBooleanReturnMethod(method, hookKind);
             }
@@ -230,7 +236,8 @@ public final class SporeLivingEntityHealthTransformer implements SelfTransformer
         if ("<init>".equals(method.name) || "<clinit>".equals(method.name)) {
             return false;
         }
-        if ((method.access & (Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0) {
+        if ((method.access & (Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE
+                | Opcodes.ACC_SYNTHETIC | Opcodes.ACC_BRIDGE)) != 0) {
             return false;
         }
         return !method.name.contains("checkLivingFleshSize");
@@ -248,7 +255,7 @@ public final class SporeLivingEntityHealthTransformer implements SelfTransformer
         return false;
     }
 
-    private HookKind resolveHookKind(MethodNode method) {
+    private HookKind resolveHookKind(ClassNode classNode, MethodNode method, ClassLoader loader) {
         Type ret = Type.getReturnType(method.desc);
         int sort = ret.getSort();
         if (sort == Type.FLOAT || sort == Type.DOUBLE) {
@@ -266,6 +273,12 @@ public final class SporeLivingEntityHealthTransformer implements SelfTransformer
             if (nameLooksLikeIsAlive(method.name)) {
                 return HookKind.ALIVE;
             }
+        }
+        if ((sort == Type.OBJECT || sort == Type.ARRAY)
+                && !nameLooksLikeMaxHealth(method.name)
+                && nameLooksLikeHealth(method.name)
+                && LifeCycleCallSiteHookResolver.isCalleeWrappableReturnType(ret, classNode.name, loader)) {
+            return HookKind.HEALTH_OBJECT;
         }
         return HookKind.NONE;
     }
@@ -333,6 +346,44 @@ public final class SporeLivingEntityHealthTransformer implements SelfTransformer
                         desc,
                         true
                 ));
+                method.instructions.insertBefore(insn, inject);
+                modified = true;
+            }
+            insn = next;
+        }
+        return modified;
+    }
+
+    private boolean patchObjectReturnMethod(MethodNode method) {
+        Type ret = Type.getReturnType(method.desc);
+        int retLocal = allocateTempLocal(method, ret);
+        boolean needsCheckCast = !"java/lang/Object".equals(ret.getInternalName());
+        boolean modified = false;
+
+        for (AbstractInsnNode insn = method.instructions.getFirst(); insn != null; ) {
+            AbstractInsnNode next = insn.getNext();
+            if (insn.getOpcode() == Opcodes.ARETURN) {
+                InsnList inject = new InsnList();
+                inject.add(new VarInsnNode(Opcodes.ASTORE, retLocal));
+                inject.add(new FieldInsnNode(
+                        Opcodes.GETSTATIC,
+                        HOOK_OWNER,
+                        "INSTANCE",
+                        "L" + HOOK_INTERFACE + ";"
+                ));
+                inject.add(new VarInsnNode(Opcodes.ALOAD, 0));
+                inject.add(new VarInsnNode(Opcodes.ALOAD, retLocal));
+                inject.add(new LdcInsnNode(ret));
+                inject.add(new MethodInsnNode(
+                        Opcodes.INVOKEINTERFACE,
+                        HOOK_INTERFACE,
+                        "getHeealth",
+                        OBJECT_HEALTH_DESC,
+                        true
+                ));
+                if (needsCheckCast) {
+                    inject.add(new TypeInsnNode(Opcodes.CHECKCAST, ret.getInternalName()));
+                }
                 method.instructions.insertBefore(insn, inject);
                 modified = true;
             }
@@ -409,6 +460,7 @@ public final class SporeLivingEntityHealthTransformer implements SelfTransformer
     private enum HookKind {
         NONE,
         HEALTH,
+        HEALTH_OBJECT,
         MAX_HEALTH,
         DEAD_OR_DYING,
         ALIVE

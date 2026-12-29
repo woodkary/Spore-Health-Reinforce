@@ -71,6 +71,13 @@ public final class HotSpotMethodBytecodePatchSupport {
 
     /**
      * Constant-return bytecode templates requiring zero constant-pool entries (1-2 bytes).
+     *
+     * <p>Reference/array return types are intentionally excluded: invoking {@code EntityHeealuthManager}
+     * requires new constant-pool entries that cannot be added in-place to a live {@code ConstMethod},
+     * while a zero-CP {@code aconst_null; areturn} prefix would trigger {@link NullPointerException}
+     * on boxed {@code Float}/{@code Double}, {@code Supplier}, or array callers. Non-primitive health
+     * methods are handled by call-site wrapping, JVMTI/hidden-define transformation, and dynamic
+     * wrapper subclasses instead.
      */
     public enum DeathBytecodeTemplate {
         FLOAT_ZERO(new byte[]{0x0B, (byte) 0xAE}, 1),      // fconst_0; freturn

@@ -9,8 +9,10 @@ import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.InsnList;
+import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.VarInsnNode;
 
 import java.io.InputStream;
@@ -54,10 +56,15 @@ public final class SporeLifeCycleCallSitePlugin implements ILaunchPluginService 
             for (AbstractInsnNode instruction = method.instructions.getFirst(); instruction != null; ) {
                 AbstractInsnNode next = instruction.getNext();
                 if (instruction instanceof MethodInsnNode call && canWrap(call)) {
-                    LifeCycleCallSiteHookSpec hook =
-                            LifeCycleCallSiteHookResolver.resolve(call.name, call.desc);
+                    LifeCycleCallSiteHookSpec hook = LifeCycleCallSiteHookResolver.resolve(
+                            classNode.name,
+                            call.name,
+                            call.desc,
+                            getClass().getClassLoader()
+                    );
                     if (hook != null
                             && isLivingEntityOrSubclass(call.owner)
+                            && !shouldSkipIgnoredObjectResult(call, hook)
                             && !isAlreadyWrapped(call, hook)) {
                         wrapCallSite(method, call, hook);
                         modified = true;
@@ -132,6 +139,9 @@ public final class SporeLifeCycleCallSitePlugin implements ILaunchPluginService 
         ));
         after.add(new VarInsnNode(Opcodes.ALOAD, ownerLocal));
         after.add(new VarInsnNode(returnType.getOpcode(Opcodes.ILOAD), resultLocal));
+        if (hook.declaredReturnType() != null) {
+            after.add(new LdcInsnNode(hook.declaredReturnType()));
+        }
         after.add(new MethodInsnNode(
                 Opcodes.INVOKEINTERFACE,
                 HOOK_INTERFACE,
@@ -139,7 +149,18 @@ public final class SporeLifeCycleCallSitePlugin implements ILaunchPluginService 
                 hook.hookMethodDescriptor(),
                 true
         ));
+        if (hook.needsCheckCast()) {
+            after.add(new TypeInsnNode(Opcodes.CHECKCAST, hook.declaredReturnType().getInternalName()));
+        }
         method.instructions.insert(call, after);
+    }
+
+    private boolean shouldSkipIgnoredObjectResult(MethodInsnNode call, LifeCycleCallSiteHookSpec hook) {
+        if (hook.declaredReturnType() == null) {
+            return false;
+        }
+        AbstractInsnNode next = nextInstruction(call);
+        return next != null && next.getOpcode() == Opcodes.POP;
     }
 
     private int minimumLocals(MethodNode method) {
@@ -180,11 +201,27 @@ public final class SporeLifeCycleCallSitePlugin implements ILaunchPluginService 
         }
 
         cursor = nextInstruction(cursor);
-        return cursor instanceof MethodInsnNode hookCall
-                && hookCall.getOpcode() == Opcodes.INVOKEINTERFACE
-                && HOOK_INTERFACE.equals(hookCall.owner)
-                && hook.hookMethodName().equals(hookCall.name)
-                && hook.hookMethodDescriptor().equals(hookCall.desc);
+        if (hook.declaredReturnType() != null) {
+            if (!(cursor instanceof LdcInsnNode declaredTypeLoad)
+                    || !hook.declaredReturnType().equals(declaredTypeLoad.cst)) {
+                return false;
+            }
+            cursor = nextInstruction(cursor);
+        }
+        if (!(cursor instanceof MethodInsnNode hookCall)
+                || hookCall.getOpcode() != Opcodes.INVOKEINTERFACE
+                || !HOOK_INTERFACE.equals(hookCall.owner)
+                || !hook.hookMethodName().equals(hookCall.name)
+                || !hook.hookMethodDescriptor().equals(hookCall.desc)) {
+            return false;
+        }
+        if (!hook.needsCheckCast()) {
+            return true;
+        }
+        cursor = nextInstruction(cursor);
+        return cursor instanceof TypeInsnNode checkCast
+                && checkCast.getOpcode() == Opcodes.CHECKCAST
+                && hook.declaredReturnType().getInternalName().equals(checkCast.desc);
     }
 
     private AbstractInsnNode nextInstruction(AbstractInsnNode instruction) {
