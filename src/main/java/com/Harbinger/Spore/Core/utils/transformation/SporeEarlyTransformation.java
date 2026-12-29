@@ -75,6 +75,7 @@ public final class SporeEarlyTransformation {
                 SporeClassFilter.class.getName();
                 SuperNameCache.class.getName();
                 LifeCycleCallSiteHookResolver.class.getName();
+                LifeCycleCallSiteHookResolver.InterfaceInspectResult.class.getName();
                 LifeCycleCallSiteHookSpec.class.getName();
                 System.setProperty(STATE, "complete");
             }

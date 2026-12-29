@@ -796,11 +796,11 @@ public final class LifeCycleCallSiteHookResolver {
         return ClassLoader.getSystemResourceAsStream(resourceName);
     }
 
-    private record InterfaceInspectResult(boolean isInterface,
-                                          boolean isPublic,
-                                          boolean rejected,
-                                          boolean hasDirectHealthMethod,
-                                          List<String> superInterfaces) {
+    public record InterfaceInspectResult(boolean isInterface,
+                                         boolean isPublic,
+                                         boolean rejected,
+                                         boolean hasDirectHealthMethod,
+                                         List<String> superInterfaces) {
         boolean proxyableInterface() {
             return isInterface && !rejected && hasDirectHealthMethod;
         }
