@@ -86,7 +86,7 @@ public final class SporeMobGetTargetCallSitePlugin implements ILaunchPluginServi
                 && !call.itf
                 && ("getTarget".equals(call.name) || "m_5448_".equals(call.name))
                 && ("()" + livingDescriptor).equals(call.desc)
-                && SuperNameCache.isSameOrSubclass(call.owner, mobOwner);
+                && SuperNameCache.INSTANCE.isSameOrSubclass(call.owner, mobOwner);
     }
 
     private void wrap(InsnList instructions, MethodInsnNode call) {
