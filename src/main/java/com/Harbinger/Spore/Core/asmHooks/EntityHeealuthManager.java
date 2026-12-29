@@ -9,6 +9,7 @@ import com.Harbinger.Spore.network.HealthDeltaPacket;
 import com.Harbinger.Spore.network.HealthDeltaPacketHandler;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
@@ -371,7 +372,8 @@ public final class EntityHeealuthManager implements IEntityHealth {
     }
     @Override
     public boolean hasSporeDeadFlag(Entity entity) {
-        return entity.getPersistentData().contains(SPORE_DEAD_FLAG);
+        CompoundTag data = entity.getPersistentData();
+        return data!=null&&data.contains(SPORE_DEAD_FLAG);
     }
     public boolean isDeeadfOrDyaging(LivingEntity entity,boolean initialValue){
         if(isSporeEntity(entity)){
