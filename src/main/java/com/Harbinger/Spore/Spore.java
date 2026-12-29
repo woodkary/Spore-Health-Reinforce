@@ -13,6 +13,7 @@ import com.Harbinger.Spore.Core.utils.RenderKlasses.RendererClasses;
 import com.Harbinger.Spore.Core.utils.effects.SporeEffectsUtil;
 import com.Harbinger.Spore.Core.utils.entityCollection.EntityCollectionCleaner;
 import com.Harbinger.Spore.Core.utils.threads.TickableLivingRetransformManager;
+import com.Harbinger.Spore.Core.utils.transformation.SporeEarlyTransformation;
 import com.Harbinger.Spore.ExtremelySusThings.BiomeModification;
 import com.Harbinger.Spore.ExtremelySusThings.SporePacketHandler;
 import com.Harbinger.Spore.ExtremelySusThings.StructureModification;
@@ -47,6 +48,7 @@ import java.util.Objects;
 public class Spore {
     static {
         initHookClass();
+        SporeEarlyTransformation.ensureInstalled();
     }
     public  static Spore instance;
     public static final String MODID = "spore";
@@ -71,6 +73,7 @@ public class Spore {
     }
     public Spore()
     {
+        SporeEarlyTransformation.ensureInstalled();
         instance = this;
         final IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, SConfig.DATAGEN_SPEC ,DATA_ID);
