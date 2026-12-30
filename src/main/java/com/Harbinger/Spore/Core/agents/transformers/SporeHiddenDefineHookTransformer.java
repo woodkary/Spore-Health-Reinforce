@@ -4,7 +4,7 @@ import com.Harbinger.Spore.Core.asmHooks.HiddenDefineHook;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.MethodHandleUtil;
-import com.Harbinger.Spore.Core.utils.StackTraceUtil;
+import com.Harbinger.Spore.Core.utils.SporeClassFilter;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
@@ -35,6 +35,10 @@ public final class SporeHiddenDefineHookTransformer implements SelfTransformer {
     private static final String HOOK_OWNER = "com/Harbinger/Spore/Core/asmHooks/HiddenDefineHook";
     private static final String DEFINE_HIDDEN_CLASS_DESC =
             "([BZ" + CLASS_OPTION_ARRAY_DESC + ")Ljava/lang/invoke/MethodHandles$Lookup;";
+    private static final String DEFINE_HIDDEN_CLASS_WITH_DATA_DESC =
+            "([BLjava/lang/Object;Z" + CLASS_OPTION_ARRAY_DESC + ")Ljava/lang/invoke/MethodHandles$Lookup;";
+    private static final String UNSAFE_DEFINE_CLASS_DESC =
+            "(Ljava/lang/String;[BIILjava/lang/ClassLoader;Ljava/security/ProtectionDomain;)Ljava/lang/Class;";
     private static final String FIND_STATIC_DESC =
             "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;";
     private static final String METHOD_INVOKE_DESC =
@@ -75,7 +79,7 @@ public final class SporeHiddenDefineHookTransformer implements SelfTransformer {
             return null;
         }
         if(className != null && !className.isEmpty()
-                && (shouldSkipClass(className) || !StackTraceUtil.isBadModName(className))) {
+                && (shouldSkipClass(className) || !SporeClassFilter.isBadModNamePure(className))) {
             return null;
         }
         try {
@@ -85,7 +89,7 @@ public final class SporeHiddenDefineHookTransformer implements SelfTransformer {
             if (shouldSkipClass(reader.getClassName())) return null;
             ClassNode classNode = new ClassNode();
             reader.accept(classNode, ClassReader.EXPAND_FRAMES);
-            if (classNode.name == null || shouldSkipClass(classNode.name) || !StackTraceUtil.isBadModName(classNode.name)) {
+            if (classNode.name == null || shouldSkipClass(classNode.name) || !SporeClassFilter.isBadModNamePure(classNode.name)) {
                 return null;
             }
             String effectiveClassName = className == null || className.isEmpty() ? classNode.name : className;
@@ -151,6 +155,20 @@ public final class SporeHiddenDefineHookTransformer implements SelfTransformer {
                         patchRecordHiddenLookup(method, methodInsn);
                         modified = true;
                     }
+                } else if (isDefineHiddenClassWithClassDataCall(methodInsn)) {
+                    if (!hasHookBefore(methodInsn, "lookupDefineHiddenClassHook", 10)) {
+                        patchDefineHiddenClassWithClassDataCall(method, methodInsn);
+                        modified = true;
+                    }
+                    if (!hasHookAfter(methodInsn, "recordHiddenLookup", 1)) {
+                        patchRecordHiddenLookup(method, methodInsn);
+                        modified = true;
+                    }
+                } else if (isUnsafeDefineClassCall(methodInsn)) {
+                    if (!hasHookBefore(methodInsn, "unsafeDefineClassHook", 10)) {
+                        patchUnsafeDefineClassCall(method, methodInsn);
+                        modified = true;
+                    }
                 } else if (isFindStaticCall(methodInsn)
                         && !hasHookAfter(methodInsn, "lookupFindDefineClass0StaticHook", 1)) {
                     patchFindStaticCall(method, methodInsn);
@@ -170,6 +188,92 @@ public final class SporeHiddenDefineHookTransformer implements SelfTransformer {
         return LOOKUP_OWNER.equals(methodInsn.owner)
                 && "defineHiddenClass".equals(methodInsn.name)
                 && DEFINE_HIDDEN_CLASS_DESC.equals(methodInsn.desc);
+    }
+
+    private boolean isDefineHiddenClassWithClassDataCall(MethodInsnNode methodInsn) {
+        return LOOKUP_OWNER.equals(methodInsn.owner)
+                && "defineHiddenClassWithClassData".equals(methodInsn.name)
+                && DEFINE_HIDDEN_CLASS_WITH_DATA_DESC.equals(methodInsn.desc);
+    }
+
+    private boolean isUnsafeDefineClassCall(MethodInsnNode methodInsn) {
+        return ("sun/misc/Unsafe".equals(methodInsn.owner) || "jdk/internal/misc/Unsafe".equals(methodInsn.owner))
+                && "defineClass".equals(methodInsn.name)
+                && UNSAFE_DEFINE_CLASS_DESC.equals(methodInsn.desc);
+    }
+
+    private void patchDefineHiddenClassWithClassDataCall(MethodNode method, MethodInsnNode methodInsn) {
+        int classOptionsLocal = allocateTempLocal(method, Type.getType(CLASS_OPTION_ARRAY_DESC));
+        int initializeLocal = allocateTempLocal(method, Type.BOOLEAN_TYPE);
+        int classDataLocal = allocateTempLocal(method, Type.getType("Ljava/lang/Object;"));
+        int bytesLocal = allocateTempLocal(method, Type.getType("[B"));
+        int lookupLocal = allocateTempLocal(method, Type.getObjectType(LOOKUP_OWNER));
+
+        InsnList inject = new InsnList();
+        inject.add(new VarInsnNode(Opcodes.ASTORE, classOptionsLocal));
+        inject.add(new VarInsnNode(Opcodes.ISTORE, initializeLocal));
+        inject.add(new VarInsnNode(Opcodes.ASTORE, classDataLocal));
+        inject.add(new VarInsnNode(Opcodes.ASTORE, bytesLocal));
+        inject.add(new VarInsnNode(Opcodes.ASTORE, lookupLocal));
+        inject.add(new VarInsnNode(Opcodes.ALOAD, lookupLocal));
+        inject.add(new VarInsnNode(Opcodes.ALOAD, bytesLocal));
+        inject.add(new MethodInsnNode(
+                Opcodes.INVOKESTATIC,
+                HOOK_OWNER,
+                "lookupDefineHiddenClassHook",
+                DEFINE_HIDDEN_HOOK_DESC,
+                false
+        ));
+        inject.add(new VarInsnNode(Opcodes.ASTORE, bytesLocal));
+        inject.add(new VarInsnNode(Opcodes.ALOAD, lookupLocal));
+        inject.add(new VarInsnNode(Opcodes.ALOAD, bytesLocal));
+        inject.add(new VarInsnNode(Opcodes.ALOAD, classDataLocal));
+        inject.add(new VarInsnNode(Opcodes.ILOAD, initializeLocal));
+        inject.add(new VarInsnNode(Opcodes.ALOAD, classOptionsLocal));
+        method.instructions.insertBefore(methodInsn, inject);
+    }
+
+    private void patchUnsafeDefineClassCall(MethodNode method, MethodInsnNode methodInsn) {
+        int pdLocal = allocateTempLocal(method, Type.getType("Ljava/security/ProtectionDomain;"));
+        int loaderLocal = allocateTempLocal(method, Type.getType("Ljava/lang/ClassLoader;"));
+        int lenLocal = allocateTempLocal(method, Type.INT_TYPE);
+        int offLocal = allocateTempLocal(method, Type.INT_TYPE);
+        int bytesLocal = allocateTempLocal(method, Type.getType("[B"));
+        int nameLocal = allocateTempLocal(method, Type.getType("Ljava/lang/String;"));
+        int unsafeLocal = allocateTempLocal(method, Type.getType("Ljava/lang/Object;"));
+
+        InsnList inject = new InsnList();
+        inject.add(new VarInsnNode(Opcodes.ASTORE, pdLocal));
+        inject.add(new VarInsnNode(Opcodes.ASTORE, loaderLocal));
+        inject.add(new VarInsnNode(Opcodes.ISTORE, lenLocal));
+        inject.add(new VarInsnNode(Opcodes.ISTORE, offLocal));
+        inject.add(new VarInsnNode(Opcodes.ASTORE, bytesLocal));
+        inject.add(new VarInsnNode(Opcodes.ASTORE, nameLocal));
+        inject.add(new VarInsnNode(Opcodes.ASTORE, unsafeLocal));
+
+        inject.add(new VarInsnNode(Opcodes.ALOAD, loaderLocal));
+        inject.add(new VarInsnNode(Opcodes.ALOAD, nameLocal));
+        inject.add(new VarInsnNode(Opcodes.ALOAD, bytesLocal));
+        inject.add(new VarInsnNode(Opcodes.ILOAD, offLocal));
+        inject.add(new VarInsnNode(Opcodes.ILOAD, lenLocal));
+        inject.add(new MethodInsnNode(
+                Opcodes.INVOKESTATIC,
+                HOOK_OWNER,
+                "unsafeDefineClassHook",
+                "(Ljava/lang/ClassLoader;Ljava/lang/String;[BII)[B",
+                false
+        ));
+        inject.add(new VarInsnNode(Opcodes.ASTORE, bytesLocal));
+
+        inject.add(new VarInsnNode(Opcodes.ALOAD, unsafeLocal));
+        inject.add(new VarInsnNode(Opcodes.ALOAD, nameLocal));
+        inject.add(new VarInsnNode(Opcodes.ALOAD, bytesLocal));
+        inject.add(new InsnNode(Opcodes.ICONST_0));
+        inject.add(new VarInsnNode(Opcodes.ALOAD, bytesLocal));
+        inject.add(new InsnNode(Opcodes.ARRAYLENGTH));
+        inject.add(new VarInsnNode(Opcodes.ALOAD, loaderLocal));
+        inject.add(new VarInsnNode(Opcodes.ALOAD, pdLocal));
+        method.instructions.insertBefore(methodInsn, inject);
     }
 
     private boolean isFindStaticCall(MethodInsnNode methodInsn) {

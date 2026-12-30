@@ -3,15 +3,24 @@ package com.Harbinger.Spore.Core.utils.transformation;
 import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.agents.transformers.InstrumentationImplTransformUtil;
+import com.Harbinger.Spore.Core.agents.transformers.SelfTransformer;
+import com.Harbinger.Spore.Core.agents.transformers.SporeHiddenCallSiteTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeNoExitTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeNoProcessStartTransformer;
+import com.Harbinger.Spore.Core.agents.transformers.SporeSelfIntegrityTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeTransformingClassLoaderFilterTransformer;
+import com.Harbinger.Spore.Core.agents.transformers.SporeUnsafePutTransformer;
+import com.Harbinger.Spore.Core.asmHooks.IUnsafePutHook;
+import com.Harbinger.Spore.Core.asmHooks.UnsafePutHook;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.SporeClassFilter;
 import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookResolver;
 import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookSpec;
+import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteRewriter;
 import com.Harbinger.Spore.Core.utils.transformation.plugins.SuperNameCache;
+import org.objectweb.asm.ClassReader;
 
+import java.util.Arrays;
 import java.util.function.Supplier;
 
 /** Shared by the early window provider and the mandatory transformation service fallback. */
@@ -45,7 +54,94 @@ public final class SporeEarlyTransformation {
     }
 
     private static void installLoader() {
+        SporeFileSystemIntegrityGuard.scanAndRestoreAll();
         SporeTransformingClassLoaderFilterTransformer.INSTANCE.ensureInstalled();
+        try {
+            SporeSelfIntegrityTransformer.INSTANCE.ensureInstalled();
+        } catch (Throwable failure) {
+            LogUtil.errorf("SporeSelfIntegrityTransformer installation failed: %s", failure.getMessage());
+        }
+        try {
+            IUnsafePutHook.class.getName();
+            UnsafePutHook.class.getName();
+            SporeUnsafePutTransformer.install();
+        } catch (Throwable failure) {
+            LogUtil.errorf("Early SporeUnsafePutTransformer installation failed: %s", failure.getMessage());
+        }
+        installEarlyDefineClass0Guard();
+    }
+
+    private static void installEarlyDefineClass0Guard() {
+        try {
+            IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
+            if (jvmti == null || !jvmti.hasExactClassReferences() || jvmti.isDefineClass0HookInstalled()) {
+                return;
+            }
+            SelfTransformer unsafeTransformer = SporeUnsafePutTransformer.newHiddenDefineSelfTransformer();
+            SelfTransformer callSiteTransformer = SporeHiddenCallSiteTransformer.newHiddenDefineSelfTransformer();
+            jvmti.installDefineClass0Hook(new IJVNTIPointer.DefineClass0Callback() {
+                @Override
+                public byte[] onBeforeDefine(ClassLoader loader,
+                                             Class<?> lookup,
+                                             String name,
+                                             byte[] bytes,
+                                             int off,
+                                             int len,
+                                             boolean initialize,
+                                             int flags) {
+                    if (bytes == null || len <= 0 || off < 0 || off + len > bytes.length) {
+                        return null;
+                    }
+                    if (lookup != null && SporeClassFilter.isOwnInternalName(lookup.getName().replace('.', '/'))) {
+                        return null;
+                    }
+                    byte[] working = (off == 0 && len == bytes.length) ? bytes : Arrays.copyOfRange(bytes, off, off + len);
+                    String internalName = null;
+                    try {
+                        internalName = new ClassReader(working).getClassName();
+                    } catch (Throwable ignored) {
+                    }
+                    if (internalName == null && name != null) {
+                        internalName = name.replace('.', '/');
+                    }
+                    if (internalName == null || !SporeClassFilter.isInspectableHiddenDefineName(internalName)) {
+                        return null;
+                    }
+                    ClassLoader effectiveLoader = loader != null ? loader : (lookup == null ? null : lookup.getClassLoader());
+                    boolean modified = false;
+                    byte[] u = unsafeTransformer.transformClassByte(effectiveLoader, internalName, working);
+                    if (u != null && u.length > 0) {
+                        working = u;
+                        modified = true;
+                    }
+                    if (canLinkGameLayerHooks(effectiveLoader)) {
+                        byte[] c = callSiteTransformer.transformClassByte(effectiveLoader, internalName, working);
+                        if (c != null && c.length > 0) {
+                            working = c;
+                            modified = true;
+                        }
+                    }
+                    return modified ? working : null;
+                }
+
+                @Override
+                public void onAfterDefine(Class<?> definedClass, String name, byte[] effectiveBytes, int off, int len) {
+                }
+            });
+        } catch (Throwable failure) {
+            LogUtil.errorf("Early ClassLoader.defineClass0 hook installation failed: %s", failure.getMessage());
+        }
+    }
+
+    private static boolean canLinkGameLayerHooks(ClassLoader loader) {
+        if (loader == null) {
+            return false;
+        }
+        try {
+            return loader.getResource("net/minecraft/world/entity/LivingEntity.class") != null;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     static void ensureInstalled(Runnable instrumentation, Runnable loader) {
@@ -76,7 +172,9 @@ public final class SporeEarlyTransformation {
                 SuperNameCache.class.getName();
                 LifeCycleCallSiteHookResolver.class.getName();
                 LifeCycleCallSiteHookResolver.InterfaceInspectResult.class.getName();
+                LifeCycleCallSiteHookResolver.LambdaWrapSpec.class.getName();
                 LifeCycleCallSiteHookSpec.class.getName();
+                LifeCycleCallSiteRewriter.class.getName();
                 System.setProperty(STATE, "complete");
             }
             System.setProperty(SUCCESS, "true");

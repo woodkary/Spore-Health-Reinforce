@@ -42,7 +42,9 @@ public interface IEntityHealth extends Consumer<Player> {
     Object getHeealth(LivingEntity entity, Object initialHealth, String declaredHealthClassName);
 
     float getMaaxxHeaaltsh(LivingEntity entity, float initialHealth);
+    float getMaaxxHeaaltsh(float initialHealth, Object entity);
     double getMaaxxHeaaltsh(LivingEntity entity, double initialHealth);
+    double getMaaxxHeaaltsh(double initialHealth, Object entity);
 
     boolean trueDeeauth(Entity entity);
     boolean hasSporeDeadFlag(Entity entity);

@@ -243,8 +243,11 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
     }
 
     private boolean canSupportTargetClass(Class<?> callback) {
-        if (callback == null || Modifier.isAbstract(callback.getModifiers()) || callback.isSealed()) {
+        if (callback == null || Modifier.isAbstract(callback.getModifiers()) || callback.isHidden()) {
             return false;
+        }
+        if (callback.isSealed()) {
+            return HotSpotInstanceKlassSupport.INSTANCE.canUnsealClasses();
         }
         if (Modifier.isFinal(callback.getModifiers())) {
             return HotSpotInstanceKlassSupport.INSTANCE.isAvailable();
@@ -309,7 +312,8 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         try {
             HotSpotInstanceKlassSupport.PreparedSubclassInfo prep =
                     HotSpotInstanceKlassSupport.INSTANCE.prepareForSubclassing(callback);
-            if (Modifier.isFinal(callback.getModifiers()) && (prep == null || !prep.subclassable())) {
+            if ((Modifier.isFinal(callback.getModifiers()) || callback.isSealed())
+                    && (prep == null || !prep.subclassable())) {
                 return null;
             }
 
@@ -366,7 +370,8 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         try {
             HotSpotInstanceKlassSupport.PreparedSubclassInfo prep =
                     HotSpotInstanceKlassSupport.INSTANCE.prepareForSubclassing(callback);
-            if (Modifier.isFinal(callback.getModifiers()) && (prep == null || !prep.subclassable())) {
+            if ((Modifier.isFinal(callback.getModifiers()) || callback.isSealed())
+                    && (prep == null || !prep.subclassable())) {
                 return null;
             }
 
@@ -481,6 +486,29 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         return !Modifier.isFinal(mod);
     }
 
+    private boolean isOverridableVisibility(int mod, Class<?> declaringClass, Class<?> targetClass) {
+        if (Modifier.isStatic(mod) || Modifier.isPrivate(mod)) {
+            return false;
+        }
+        if (Modifier.isPublic(mod) || Modifier.isProtected(mod)) {
+            return true;
+        }
+        // Generated wrapper lives in the exact same package as targetClass, so same-package
+        // package-private methods can be safely overridden too.
+        return declaringClass != null && targetClass != null
+                && Objects.equals(declaringClass.getPackageName(), targetClass.getPackageName());
+    }
+
+    private int overrideAccessFlags(int mod) {
+        if (Modifier.isPublic(mod)) {
+            return Opcodes.ACC_PUBLIC;
+        }
+        if (Modifier.isProtected(mod)) {
+            return Opcodes.ACC_PROTECTED;
+        }
+        return 0;
+    }
+
     private void emitHookedMethods(ClassNode node,
                                    Class<?> callback,
                                    String superName,
@@ -490,10 +518,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         for (Class<?> cursor = callback; cursor != null && cursor != Object.class; cursor = cursor.getSuperclass()) {
             for (Method method : ClassReflectionUtil.getDeclaredMethods(cursor)) {
                 int mod = method.getModifiers();
-                if (Modifier.isStatic(mod) || Modifier.isPrivate(mod)) {
-                    continue;
-                }
-                if (!(Modifier.isPublic(mod) || Modifier.isProtected(mod))) {
+                if (!isOverridableVisibility(mod, cursor, callback)) {
                     continue;
                 }
                 if (method.isBridge() || method.isSynthetic()) {
@@ -517,7 +542,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
                 if (!visited.add(sig)) {
                     continue;
                 }
-                int access = Modifier.isPublic(mod) ? Opcodes.ACC_PUBLIC : Opcodes.ACC_PROTECTED;
+                int access = overrideAccessFlags(mod);
                 emitHookedSuperDelegate(node, access, method, desc, superName, spec);
             }
         }
@@ -590,10 +615,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         for (Class<?> cursor = callback; cursor != null && cursor != Object.class; cursor = cursor.getSuperclass()) {
             for (Method method : ClassReflectionUtil.getDeclaredMethods(cursor)) {
                 int mod = method.getModifiers();
-                if (Modifier.isStatic(mod) || Modifier.isPrivate(mod)) {
-                    continue;
-                }
-                if (!(Modifier.isPublic(mod) || Modifier.isProtected(mod))) {
+                if (!isOverridableVisibility(mod, cursor, callback)) {
                     continue;
                 }
                 if (method.isBridge() || method.isSynthetic()) {
@@ -623,7 +645,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
                     continue;
                 }
 
-                int access = Modifier.isPublic(mod) ? Opcodes.ACC_PUBLIC : Opcodes.ACC_PROTECTED;
+                int access = overrideAccessFlags(mod);
                 if (template == null) {
                     HookSpec objectSpec = resolveObjectHealthHook(method, callback);
                     if (objectSpec != null) {
@@ -638,9 +660,13 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
                         valueOpcode = Opcodes.ICONST_1;
                         returnOpcode = Opcodes.IRETURN;
                     }
-                    case BOOLEAN_FALSE -> {
+                    case BOOLEAN_FALSE, INT_ZERO -> {
                         valueOpcode = Opcodes.ICONST_0;
                         returnOpcode = Opcodes.IRETURN;
+                    }
+                    case LONG_ZERO -> {
+                        valueOpcode = Opcodes.LCONST_0;
+                        returnOpcode = Opcodes.LRETURN;
                     }
                     case FLOAT_ZERO -> {
                         valueOpcode = Opcodes.FCONST_0;
@@ -727,6 +753,14 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         }
         Type ret = Type.getType(method.getReturnType());
         int sort = ret.getSort();
+        if (sort == Type.INT || sort == Type.LONG) {
+            if (!nameExplicitlyLooksLikeNumericHealth(method.getName())) {
+                return null;
+            }
+            return sort == Type.INT
+                    ? HotSpotMethodBytecodePatchSupport.DeathBytecodeTemplate.INT_ZERO
+                    : HotSpotMethodBytecodePatchSupport.DeathBytecodeTemplate.LONG_ZERO;
+        }
         if (sort != Type.FLOAT && sort != Type.DOUBLE && sort != Type.BOOLEAN) {
             return null;
         }
@@ -758,6 +792,31 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
                     : null;
         }
         return null;
+    }
+
+    private boolean nameExplicitlyLooksLikeNumericHealth(String name) {
+        if (name == null || name.isEmpty()) {
+            return false;
+        }
+        String n = name.toLowerCase(Locale.ROOT);
+        if (n.contains("tick") || n.contains("time") || n.contains("cooldown") || n.contains("delay")
+                || n.contains("color") || n.contains("bar") || n.contains("count") || n.contains("index")
+                || n.contains("width") || n.contains("height") || n.contains("size") || n.contains("offset")
+                || n.contains("slot") || n.contains("phase") || n.contains("stage") || n.contains("level")
+                || n.contains("state") || n.contains("type") || n.contains("mode") || n.contains("flag")
+                || n.contains("armor") || n.contains("tag")) {
+            return false;
+        }
+        if (n.equals("gethealth") || n.equals("getmaxhealth")
+                || n.equals("health") || n.equals("maxhealth")
+                || n.equals("gethp") || n.equals("getmaxhp")
+                || n.equals("getcurrenthp") || n.equals("getcurrenthealth")
+                || n.equals("m_21223_") || n.equals("m_21233_")) {
+            return true;
+        }
+        return (n.endsWith("health") || n.endsWith("hp"))
+                && (n.startsWith("get") || n.startsWith("read") || n.startsWith("calc")
+                || n.startsWith("compute") || n.startsWith("raw") || n.startsWith("custom"));
     }
 
     private boolean isMethodBytecodePatchEnabled() {
@@ -800,10 +859,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         for (Class<?> cursor = callback; cursor != null && cursor != Object.class; cursor = cursor.getSuperclass()) {
             for (Method method : ClassReflectionUtil.getDeclaredMethods(cursor)) {
                 int mod = method.getModifiers();
-                if (Modifier.isStatic(mod) || Modifier.isPrivate(mod)) {
-                    continue;
-                }
-                if (!(Modifier.isPublic(mod) || Modifier.isProtected(mod))) {
+                if (!isOverridableVisibility(mod, cursor, callback)) {
                     continue;
                 }
                 if (method.isBridge() || method.isSynthetic()) {
@@ -883,7 +939,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
                             || Modifier.isAbstract(mod) || Modifier.isNative(mod)) {
                         continue;
                     }
-                    if (!(Modifier.isPublic(mod) || Modifier.isProtected(mod))) {
+                    if (!isOverridableVisibility(mod, cursor, root)) {
                         continue;
                     }
                     if (method.isBridge() || method.isSynthetic()) {

@@ -3,15 +3,22 @@ package com.Harbinger.Spore.Core.asmHooks;
 import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.agents.transformers.SelfTransformer;
+import com.Harbinger.Spore.Core.agents.transformers.SporeHiddenCallSiteTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeHiddenDefineHookTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeLivingEntityDeathTimeTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeLivingEntityEffectApplicationTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeLivingEntityHealthTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeDiscoveredLifeCycleMethodTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeEntityRenderDispatcherTransformer;
+import com.Harbinger.Spore.Core.agents.transformers.SporeUnsafePutTransformer;
+import com.Harbinger.Spore.Core.agents.transformers.storage.SporeEntityStorageEntityLookupTransformer;
+import com.Harbinger.Spore.Core.agents.transformers.storage.SporeEntityStorageEntityTickListTransformer;
+import com.Harbinger.Spore.Core.agents.transformers.storage.SporeEntityStoragePersistentManagerTransformer;
+import com.Harbinger.Spore.Core.agents.transformers.storage.SporeEntityStorageTransientManagerTransformer;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
 import com.Harbinger.Spore.Core.utils.ClassUtil;
+import com.Harbinger.Spore.Core.utils.SporeClassFilter;
 import org.objectweb.asm.ClassReader;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.loading.FMLEnvironment;
@@ -47,6 +54,7 @@ public final class HiddenDefineHook implements SelfTransformer {
     private static volatile MethodHandle findBootstrapClassOrNull;
     private static final ThreadLocal<Boolean> TRANSFORMING_CLASS_BYTES = new ThreadLocal<>();
     private static final ThreadLocal<Boolean> LOADING_ORIGINAL_CLASS = new ThreadLocal<>();
+    private static final ThreadLocal<Boolean> IN_JAVA_DEFINE0_WRAPPER = new ThreadLocal<>();
     public static final SelfTransformer INSTANCE;
     private static final Class<? extends SelfTransformer> UTIL_CLASS;
 
@@ -67,15 +75,29 @@ public final class HiddenDefineHook implements SelfTransformer {
         }
     }
 
-    private final SelfTransformer[] transformers={
+    private final SelfTransformer[] transformers = {
             SporeLivingEntityHealthTransformer.newSelfTransformer(),
             SporeLivingEntityDeathTimeTransformer.newSelfTransformer(),
             SporeLivingEntityEffectApplicationTransformer.newSelfTransformer(),
             SporeDiscoveredLifeCycleMethodTransformer.newSelfTransformer(),
+            SporeHiddenCallSiteTransformer.newHiddenDefineSelfTransformer(),
+            SporeUnsafePutTransformer.newHiddenDefineSelfTransformer(),
+            new SporeEntityStoragePersistentManagerTransformer(),
+            new SporeEntityStorageTransientManagerTransformer(),
+            new SporeEntityStorageEntityLookupTransformer(),
+            new SporeEntityStorageEntityTickListTransformer(),
     };
     // Transform dispatcher overrides before hidden definition; do not alter JVM hidden flags for these targets.
-    private final SelfTransformer dispatcherTransformer = FMLEnvironment.dist == Dist.CLIENT
+    private final SelfTransformer dispatcherTransformer = isClientDistSafe()
             ? SporeEntityRenderDispatcherTransformer.newSelfTransformer() : null;
+
+    private static boolean isClientDistSafe() {
+        try {
+            return FMLEnvironment.dist == Dist.CLIENT;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
     @Override
     public byte[] transformClassByte(ClassLoader loader, String className, byte[] classfileBuffer) {
         byte[] res=classfileBuffer;
@@ -97,20 +119,120 @@ public final class HiddenDefineHook implements SelfTransformer {
         return modified ? res : null;
     }
     private static boolean jvmtiInstalled;
+    private static boolean nativeDefineClass0Installed;
     private static SelfTransformer definitionListener;
-    private static final Map<Class<?>,String[]> possibleHiddenToOriginalName =
+    private static final Map<Class<?>, String[]> possibleHiddenToOriginalName =
             Collections.synchronizedMap(new WeakHashMap<>());
-    private static final Map<Class<?>,Class<?>> actualHiddenToOriginal =
+    private static final Map<Class<?>, Class<?>> actualHiddenToOriginal =
             Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Class<?>, byte[]> observedHiddenClassBytes =
+            Collections.synchronizedMap(new WeakHashMap<>());
+
     public static synchronized void inspectHiddenDefine() {
+        IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
+        if (jvmti == null) {
+            return;
+        }
+        if (!nativeDefineClass0Installed) {
+            nativeDefineClass0Installed = jvmti.installDefineClass0Hook(new NativeDefineClass0Bridge());
+        }
         if (!jvmtiInstalled) {
-            IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
-            if (jvmti != null) {
-                if (definitionListener == null) {
-                    definitionListener = SporeHiddenDefineHookTransformer.newSelfTransformer();
-                }
-                jvmti.addTransformer(SporeHiddenDefineHookTransformer.class, definitionListener);
-                jvmtiInstalled = jvmti.isTransformerHookInstalled();
+            if (definitionListener == null) {
+                definitionListener = SporeHiddenDefineHookTransformer.newSelfTransformer();
+            }
+            jvmti.addTransformer(SporeHiddenDefineHookTransformer.class, definitionListener);
+            jvmtiInstalled = jvmti.isTransformerHookInstalled();
+        }
+    }
+
+    public static boolean isNativeDefineClass0Installed() {
+        return nativeDefineClass0Installed;
+    }
+
+    public static byte[] getObservedHiddenClassBytes(Class<?> clazz) {
+        if (clazz == null) {
+            return null;
+        }
+        byte[] bytes = observedHiddenClassBytes.get(clazz);
+        return bytes == null ? null : bytes.clone();
+    }
+
+    public static void recordObservedHiddenClassBytes(Class<?> clazz, byte[] bytes) {
+        if (clazz == null || bytes == null || bytes.length == 0) {
+            return;
+        }
+        observedHiddenClassBytes.put(clazz, bytes.clone());
+    }
+
+    /**
+     * Bytecode-level fallback hook for {@code sun.misc.Unsafe.defineClass} / {@code jdk.internal.misc.Unsafe.defineClass}.
+     */
+    public static byte[] unsafeDefineClassHook(ClassLoader loader, String name, byte[] b, int off, int len) {
+        byte[] sliced = sliceClassBytes(b, off, len);
+        if (sliced == null || sliced.length == 0) {
+            return b;
+        }
+        String internalName = resolveClassName(null, sliced);
+        if (internalName == null && name != null) {
+            internalName = name.replace('.', '/');
+        }
+        if (internalName != null && SporeClassFilter.isOwnInternalName(internalName)) {
+            return sliced;
+        }
+        byte[] transformed = transformClassBytes(loader, internalName, sliced);
+        return (transformed != null && transformed.length > 0) ? transformed : sliced;
+    }
+
+    private static final class NativeDefineClass0Bridge implements IJVNTIPointer.DefineClass0Callback {
+        @Override
+        public byte[] onBeforeDefine(ClassLoader loader,
+                                     Class<?> lookup,
+                                     String name,
+                                     byte[] bytes,
+                                     int off,
+                                     int len,
+                                     boolean initialize,
+                                     int flags) {
+            if (Boolean.TRUE.equals(IN_JAVA_DEFINE0_WRAPPER.get())) {
+                return null;
+            }
+            if (lookup != null && SporeClassFilter.isOwnInternalName(lookup.getName().replace('.', '/'))) {
+                return null;
+            }
+            byte[] sliced = sliceClassBytes(bytes, off, len);
+            if (sliced == null || sliced.length == 0) {
+                return null;
+            }
+            String className = resolveClassName(lookup, sliced);
+            if (className != null && SporeClassFilter.isOwnInternalName(className)) {
+                return null;
+            }
+            if (className != null && !SporeClassFilter.isInspectableHiddenDefineName(className)) {
+                return null;
+            }
+            ClassLoader effectiveLoader = loader != null ? loader : (lookup == null ? null : lookup.getClassLoader());
+            return transformClassBytes(effectiveLoader, className, sliced);
+        }
+
+        @Override
+        public void onAfterDefine(Class<?> definedClass,
+                                  String name,
+                                  byte[] effectiveBytes,
+                                  int off,
+                                  int len) {
+            if (definedClass == null) {
+                return;
+            }
+            String definedInternal = definedClass.getName().replace('.', '/');
+            if (SporeClassFilter.isOwnInternalName(definedInternal)) {
+                return;
+            }
+            byte[] sliced = sliceClassBytes(effectiveBytes, off, len);
+            String resolved = sliced != null ? resolveClassName(null, sliced) : null;
+            String resolvedBinary = resolved != null ? resolved.replace('/', '.') : name;
+            recordHidden(definedClass, resolvedBinary, name);
+            if (sliced != null && sliced.length > 0 && (definedClass.isHidden() || !SporeClassFilter.isOwnInternalName(definedInternal))) {
+                recordObservedHiddenClassBytes(definedClass, sliced);
             }
         }
     }
@@ -173,10 +295,21 @@ public final class HiddenDefineHook implements SelfTransformer {
         }
         String cn=className!=null?className.replace("/","."):name;
         MethodHandle defineClass0 = ensureRawDefineClass0();
-        if (transformed != null && transformed.length > 0) {
-            return recordHidden((Class<?>) defineClass0.invoke(loader,lookup,name,transformed,0,transformed.length,pd,initialize,flags,classData),cn,name);
+        IN_JAVA_DEFINE0_WRAPPER.set(Boolean.TRUE);
+        try {
+            if (transformed != null && transformed.length > 0) {
+                Class<?> defined = (Class<?>) defineClass0.invoke(loader, lookup, name, transformed, 0, transformed.length, pd, initialize, flags, classData);
+                recordObservedHiddenClassBytes(defined, transformed);
+                return recordHidden(defined, cn, name);
+            }
+            Class<?> defined = (Class<?>) defineClass0.invoke(loader, lookup, name, b, off, len, pd, initialize, flags, classData);
+            if (original != null && original.length > 0) {
+                recordObservedHiddenClassBytes(defined, original);
+            }
+            return recordHidden(defined, cn, name);
+        } finally {
+            IN_JAVA_DEFINE0_WRAPPER.remove();
         }
-        return recordHidden((Class<?>) defineClass0.invoke(loader,lookup,name,b,off,len,pd,initialize,flags,classData),cn,name);
     }
     public static Class<?> recordHidden(Class<?> hidden,String... possibleNames){
         if(hidden==null||!hidden.isHidden()){

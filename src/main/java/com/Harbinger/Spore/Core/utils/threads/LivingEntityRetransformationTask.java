@@ -47,9 +47,11 @@ public final class LivingEntityRetransformationTask implements IStopStatusAccess
     }
     
     
+    private static final int FORCE_VERIFY_INTERVAL_TICKS = 20;
     private final Class<?>[] livingEntityClasses;
     private final Set<Class<?>> dynamicLivingEntityClasses;
     private final Strategy strategy;
+    private int dynamicExecutionCount;
 
     public LivingEntityRetransformationTask(Strategy strategy,Class<?>... livingEntityClasses) {
         this.livingEntityClasses = livingEntityClasses == null ? EMPTY_CLASSES : livingEntityClasses.clone();
@@ -90,7 +92,16 @@ public final class LivingEntityRetransformationTask implements IStopStatusAccess
                     ? livingEntityClasses
                     : dynamicLivingEntityClasses.toArray(EMPTY_CLASSES);
             if (classes.length != 0) {
-                strategy.execute(classes);
+                if (dynamicLivingEntityClasses != null) {
+                    boolean forceVerify = (++dynamicExecutionCount % FORCE_VERIFY_INTERVAL_TICKS) == 0;
+                    if (forceVerify) {
+                        SporeLivingEntityHealthTransformerBootstrap.INSTANCE.retransformMaybeHiddenClasses(true, classes);
+                    } else {
+                        strategy.execute(classes);
+                    }
+                } else {
+                    strategy.execute(classes);
+                }
             }
         } catch (Throwable throwable) {
             LogUtil.errorf("LivingEntity retransform task failed. %s",throwable.getMessage());

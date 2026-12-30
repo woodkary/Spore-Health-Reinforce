@@ -4,6 +4,7 @@ import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.KlassPointerUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
+import com.Harbinger.Spore.Core.utils.transformation.SporeFileSystemIntegrityGuard;
 import com.Harbinger.Spore.Core.utils.transformation.pluginMap.SporePluginHashMap;
 import com.Harbinger.Spore.Core.utils.transformation.plugins.SporePluginPackageHost;
 import cpw.mods.modlauncher.*;
@@ -42,52 +43,29 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
     private final Map<String,Class<?>> protectedPluginsClasses;
     private final Class<?> classLoaderClass;
     public SporeTransformationBootStrap() {
+        SporeFileSystemIntegrityGuard.scanAndRestoreAll();
         Map<String, ILaunchPluginService> t1=new HashMap<>();
         Map<ILaunchPluginService.Phase, List<ILaunchPluginService>> t2=new HashMap<>();
         Map<String,Class<?>> t3=new HashMap<>();
-        //每个受保护插件只注册到其处理的阶段
-        Map<ILaunchPluginService.Phase,List<Class<?>>> pluginClasses = resolveHiddenPlugins(
-                ILaunchPluginService.Phase.BEFORE,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeLifeCycleCallSitePlugin",
-                ILaunchPluginService.Phase.BEFORE,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMinecraftScreenFieldPlugin",
-                ILaunchPluginService.Phase.AFTER,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMobGetTargetCallSitePlugin",
-                ILaunchPluginService.Phase.BEFORE,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeSRPSetHealthCallSitePlugin",
-                ILaunchPluginService.Phase.BEFORE,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMinecraftForgeEventBusPlugin",
-                ILaunchPluginService.Phase.AFTER,"com.Harbinger.Spore.Core.utils.transformation.plugins.SporeLevelEntityGetterCallSitePlugin"
-        );
-        //假设所有Constructor都是无参构造
-        for (Map.Entry<ILaunchPluginService.Phase, List<Class<?>>> entry : pluginClasses.entrySet()) {
-            for (Class<?> pluginClass : entry.getValue()) {
-                Constructor constructor=null;
-                try {
-                    constructor = pluginClass.getDeclaredConstructor();
-                }catch (NoSuchMethodException e) {
-                    LogUtil.errorf("failed to find constructor for class %s", pluginClass.getName());
-                }
-                if(constructor!=null&&ClassUtil._new(pluginClass, constructor) instanceof ILaunchPluginService plugin){
-                    t1.put(plugin.name(), plugin);
-                    t2.computeIfAbsent(entry.getKey(),this).add(plugin);
-                    t3.put(plugin.name(), pluginClass);
-                    continue;
-                }
-                MethodHandles.Lookup lookup = ClassUtil.getLookup();
-                if(lookup==null){
-                    continue;
-                }
-                try {
-                    MethodType ctorType = MethodType.methodType(void.class);
-                    MethodHandle handleCtor = lookup.findConstructor(pluginClass, ctorType);
-                    Object instance = handleCtor.invoke();
-                    if (instance instanceof ILaunchPluginService plugin) {
-                        t1.put(plugin.name(), plugin);
-                        t2.computeIfAbsent(entry.getKey(),this).add(plugin);
-                        t3.put(plugin.name(), pluginClass);
-                    }
-                } catch (Throwable t) {
-                    LogUtil.error("failed to instantiate class by lookup, fallback to reflection.");
-                }
-            }
-
-        }
+        // 受保护隐藏插件：每个类仅定义和实例化一次，可同时注册到 BEFORE 和 AFTER 两个阶段
+        registerHiddenPlugin(t1, t2, t3,
+                EnumSet.of(ILaunchPluginService.Phase.BEFORE, ILaunchPluginService.Phase.AFTER),
+                "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeLifeCycleCallSitePlugin");
+        registerHiddenPlugin(t1, t2, t3,
+                EnumSet.of(ILaunchPluginService.Phase.BEFORE),
+                "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMinecraftScreenFieldPlugin");
+        registerHiddenPlugin(t1, t2, t3,
+                EnumSet.of(ILaunchPluginService.Phase.AFTER),
+                "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMobGetTargetCallSitePlugin");
+        registerHiddenPlugin(t1, t2, t3,
+                EnumSet.of(ILaunchPluginService.Phase.BEFORE),
+                "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeSRPSetHealthCallSitePlugin");
+        registerHiddenPlugin(t1, t2, t3,
+                EnumSet.of(ILaunchPluginService.Phase.BEFORE),
+                "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeMinecraftForgeEventBusPlugin");
+        registerHiddenPlugin(t1, t2, t3,
+                EnumSet.of(ILaunchPluginService.Phase.AFTER),
+                "com.Harbinger.Spore.Core.utils.transformation.plugins.SporeLevelEntityGetterCallSitePlugin");
         protectedPluginsMap=Map.copyOf(t1);
         Map<ILaunchPluginService.Phase, List<ILaunchPluginService>> t2_5=new HashMap<>();
         for (Map.Entry<ILaunchPluginService.Phase, List<ILaunchPluginService>> entry : t2.entrySet()) {
@@ -241,9 +219,63 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
         }
         return pluginClasses;
     }
+    private void registerHiddenPlugin(Map<String, ILaunchPluginService> pluginsByName,
+                                      Map<ILaunchPluginService.Phase, List<ILaunchPluginService>> pluginsByPhase,
+                                      Map<String, Class<?>> pluginClassesByName,
+                                      EnumSet<ILaunchPluginService.Phase> phases,
+                                      String className) {
+        if (phases == null || phases.isEmpty() || className == null || className.isEmpty()) {
+            return;
+        }
+        Class<?> pluginClass = resolveHiddenPlugin(className);
+        if (pluginClass == null) {
+            return;
+        }
+        ILaunchPluginService plugin = instantiateHiddenPlugin(pluginClass);
+        if (plugin == null) {
+            return;
+        }
+        pluginsByName.put(plugin.name(), plugin);
+        pluginClassesByName.put(plugin.name(), pluginClass);
+        for (ILaunchPluginService.Phase phase : phases) {
+            List<ILaunchPluginService> list = pluginsByPhase.computeIfAbsent(phase, this);
+            if (!list.contains(plugin)) {
+                list.add(plugin);
+            }
+        }
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private ILaunchPluginService instantiateHiddenPlugin(Class<?> pluginClass) {
+        Constructor constructor = null;
+        try {
+            constructor = pluginClass.getDeclaredConstructor();
+        } catch (NoSuchMethodException e) {
+            LogUtil.errorf("failed to find constructor for class %s", pluginClass.getName());
+        }
+        if (constructor != null && ClassUtil._new((Class) pluginClass, constructor) instanceof ILaunchPluginService plugin) {
+            return plugin;
+        }
+        MethodHandles.Lookup lookup = ClassUtil.getLookup();
+        if (lookup == null) {
+            return null;
+        }
+        try {
+            MethodType ctorType = MethodType.methodType(void.class);
+            MethodHandle handleCtor = lookup.findConstructor(pluginClass, ctorType);
+            Object instance = handleCtor.invoke();
+            if (instance instanceof ILaunchPluginService plugin) {
+                return plugin;
+            }
+        } catch (Throwable t) {
+            LogUtil.error("failed to instantiate class by lookup, fallback to reflection.");
+        }
+        return null;
+    }
+
     private Class<?> resolveHiddenPlugin(String className) {
         try {
-            byte[] bytes = BytecodeUtil.loadClassBytes(className);
+            byte[] bytes = BytecodeUtil.loadClassBytesJarFirst(className);
             return ClassUtil.deffineneHiddenClazz(SporePluginPackageHost.class, bytes, true);
         } catch (Throwable throwable) {
             LogUtil.errorf("failed to define hidden launch plugin %s, %s", className, throwable.getMessage());
@@ -319,7 +351,8 @@ public final class SporeTransformationBootStrap implements ITransformationBootSt
 
             ClassUtil.setFieldValue(LaunchPluginHandler.class,"plugins",handler, newMap);
         }
-        //除了初始化Map，还要替换ClassLoader.
+        //除了初始化Map，还要替换ClassLoader，并校验/恢复 UnionFS 与 ModuleReference
+        SporeFileSystemIntegrityGuard.scanAndRestoreAll();
         replaceTransformingClassLoader();
     }
     @Override

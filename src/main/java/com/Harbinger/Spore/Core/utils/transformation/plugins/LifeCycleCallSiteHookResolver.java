@@ -1,9 +1,13 @@
 package com.Harbinger.Spore.Core.utils.transformation.plugins;
 
+import com.Harbinger.Spore.Core.utils.SporeClassFilter;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.InvokeDynamicInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 
 import java.io.InputStream;
@@ -18,7 +22,11 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class LifeCycleCallSiteHookResolver {
+    private static final String LIVING_ENTITY_INTERNAL = "net/minecraft/world/entity/LivingEntity";
+    private static final String ENTITY_INTERNAL = "net/minecraft/world/entity/Entity";
     private static final String LIVING_ENTITY_DESC = "Lnet/minecraft/world/entity/LivingEntity;";
+    public static final String LAMBDA_ADAPTER_OWNER =
+            "com/Harbinger/Spore/Core/asmHooks/LifeCycleCallSiteLambdaAdapter";
     public static final String HEALTH_OBJECT_HOOK_DESC =
             "(" + LIVING_ENTITY_DESC + "Ljava/lang/Object;Ljava/lang/Class;)Ljava/lang/Object;";
     public static final String DISCOVERED_OBJECT_HEALTH_HOOK_DESC =
@@ -36,6 +44,31 @@ public final class LifeCycleCallSiteHookResolver {
             new LifeCycleCallSiteHookSpec("isDeeadfOrDyaging", "(" + LIVING_ENTITY_DESC + "Z)Z");
     private static final LifeCycleCallSiteHookSpec ALIVE =
             new LifeCycleCallSiteHookSpec("isAlliive", "(" + LIVING_ENTITY_DESC + "Z)Z");
+
+    private static final LifeCycleCallSiteHookSpec HEALTH_FLOAT_OBJECT =
+            new LifeCycleCallSiteHookSpec("getHeealth", "(FLjava/lang/Object;)F", null, false, true, -1);
+    private static final LifeCycleCallSiteHookSpec HEALTH_DOUBLE_OBJECT =
+            new LifeCycleCallSiteHookSpec("getHeealth", "(DLjava/lang/Object;)D", null, false, true, -1);
+    private static final LifeCycleCallSiteHookSpec MAX_HEALTH_FLOAT_OBJECT =
+            new LifeCycleCallSiteHookSpec("getMaaxxHeaaltsh", "(FLjava/lang/Object;)F", null, false, true, -1);
+    private static final LifeCycleCallSiteHookSpec MAX_HEALTH_DOUBLE_OBJECT =
+            new LifeCycleCallSiteHookSpec("getMaaxxHeaaltsh", "(DLjava/lang/Object;)D", null, false, true, -1);
+    private static final LifeCycleCallSiteHookSpec DEAD_OR_DYING_OBJECT =
+            new LifeCycleCallSiteHookSpec("isDeeadfOrDyaging", "(ZLjava/lang/Object;)Z", null, false, true, -1);
+    private static final LifeCycleCallSiteHookSpec ALIVE_OBJECT =
+            new LifeCycleCallSiteHookSpec("isAlliive", "(ZLjava/lang/Object;)Z", null, false, true, -1);
+
+    private static final Set<String> EXACT_STATIC_WRAPPER_NAMES = Set.of(
+            "getHealth", "m_21223_",
+            "getMaxHealth", "m_21233_",
+            "isAlive", "m_6084_",
+            "isDeadOrDying", "m_21224_"
+    );
+
+    private static final int KIND_HEALTH = 1;
+    private static final int KIND_MAX_HEALTH = 2;
+    private static final int KIND_ALIVE = 3;
+    private static final int KIND_DEAD_OR_DYING = 4;
 
     private static final Set<String> EXACT_VALUE_TYPES = Set.of(
             "java/lang/Float",
@@ -210,7 +243,355 @@ public final class LifeCycleCallSiteHookResolver {
     }
 
     /**
-     * Strict fail-closed check used at call sites: returns {@code true} only when the declared
+     * Full call-site resolver shared by {@code SporeLifeCycleCallSitePlugin} (BEFORE & AFTER)
+     * and hidden-class call-site transformers.
+     */
+    public static LifeCycleCallSiteHookSpec resolveCallSite(String callerInternalName,
+                                                            MethodInsnNode call,
+                                                            ClassLoader fallbackLoader) {
+        if (call == null || call.owner == null || call.name == null || call.desc == null) {
+            return null;
+        }
+        int opcode = call.getOpcode();
+        if (opcode == Opcodes.INVOKESTATIC) {
+            return resolveStaticCallSite(callerInternalName, call.owner, call.name, call.desc, fallbackLoader);
+        }
+        if (opcode != Opcodes.INVOKEVIRTUAL
+                && opcode != Opcodes.INVOKEINTERFACE
+                && opcode != Opcodes.INVOKESPECIAL) {
+            return null;
+        }
+
+        LifeCycleCallSiteHookSpec base = resolve(callerInternalName, call.name, call.desc, fallbackLoader);
+        if (base == null) {
+            return null;
+        }
+
+        // 1) LivingEntity or subclass: exact strongly-typed (LivingEntity, result) hook.
+        if (SuperNameCache.INSTANCE.isSameOrSubclass(call.owner, LIVING_ENTITY_INTERNAL)) {
+            return base;
+        }
+
+        // 2) Entity (or non-LivingEntity Entity subclass) calling isAlive() / isDeadOrDying():
+        //    Entity declares isAlive() (m_6084_), so callers typed as Entity previously missed wrapping.
+        if (("isAlliive".equals(base.hookMethodName()) || "isDeeadfOrDyaging".equals(base.hookMethodName()))
+                && SuperNameCache.INSTANCE.isSameOrSubclass(call.owner, ENTITY_INTERNAL)) {
+            return toResultFirstObjectSpec(base, -1);
+        }
+
+        // 3) Custom non-framework interface declaring a 0-arg primitive health/lifecycle query.
+        if (opcode == Opcodes.INVOKEINTERFACE
+                && base.declaredReturnType() == null
+                && !SporeClassFilter.isOwnInternalName(call.owner)
+                && !isExcludedFrameworkType(call.owner)
+                && !isDirectlyBlacklistedInterface(call.owner)
+                && !isJdkInternalName(call.owner)
+                && Type.getArgumentTypes(call.desc).length == 0) {
+            return toResultFirstObjectSpec(base, -1);
+        }
+
+        return null;
+    }
+
+    private static LifeCycleCallSiteHookSpec resolveStaticCallSite(String callerInternalName,
+                                                                   String owner,
+                                                                   String name,
+                                                                   String desc,
+                                                                   ClassLoader fallbackLoader) {
+        if (SporeClassFilter.isOwnInternalName(owner)
+                || isJdkInternalName(owner)
+                || isExcludedStaticOwner(owner)) {
+            return null;
+        }
+        Type[] args;
+        try {
+            args = Type.getArgumentTypes(desc);
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+        if (args.length == 0) {
+            return null;
+        }
+
+        LifeCycleCallSiteHookSpec base = resolve(callerInternalName, name, desc, fallbackLoader);
+        if (base == null) {
+            return null;
+        }
+
+        // Case A: Single-argument Object wrapper such as EntityEraser's MethodUtil.getHealth/isAlive/getMaxHealth(Object).
+        if (args.length == 1
+                && args[0].getSort() == Type.OBJECT
+                && "java/lang/Object".equals(args[0].getInternalName())
+                && (EXACT_STATIC_WRAPPER_NAMES.contains(name)
+                || owner.startsWith("net/apphhzp/eraser_re_service/"))) {
+            return toResultFirstObjectSpec(base, 0);
+        }
+
+        // Case B: Static helper whose parameter list explicitly contains a LivingEntity or Entity (for alive/dead).
+        int livingIndex = -1;
+        int entityIndex = -1;
+        for (int i = 0; i < args.length; i++) {
+            if (args[i].getSort() != Type.OBJECT) {
+                continue;
+            }
+            String internal = args[i].getInternalName();
+            if (SuperNameCache.INSTANCE.isSameOrSubclass(internal, LIVING_ENTITY_INTERNAL)) {
+                if (livingIndex >= 0) {
+                    return null; // ambiguous multiple LivingEntity parameters
+                }
+                livingIndex = i;
+            } else if (SuperNameCache.INSTANCE.isSameOrSubclass(internal, ENTITY_INTERNAL)) {
+                if (entityIndex < 0) {
+                    entityIndex = i;
+                }
+            }
+        }
+        if (livingIndex >= 0) {
+            return toResultFirstObjectSpec(base, livingIndex);
+        }
+        if (entityIndex >= 0
+                && (EXACT_STATIC_WRAPPER_NAMES.contains(name)
+                || "isAlliive".equals(base.hookMethodName())
+                || "isDeeadfOrDyaging".equals(base.hookMethodName()))) {
+            return toResultFirstObjectSpec(base, entityIndex);
+        }
+        return null;
+    }
+
+    private static boolean isExcludedStaticOwner(String owner) {
+        return owner.startsWith("org/objectweb/")
+                || owner.startsWith("org/spongepowered/")
+                || owner.startsWith("cpw/mods/")
+                || owner.startsWith("it/unimi/")
+                || owner.startsWith("com/google/")
+                || owner.startsWith("org/apache/")
+                || owner.startsWith("org/slf4j/")
+                || owner.startsWith("io/netty/")
+                || owner.startsWith("org/lwjgl/")
+                || owner.startsWith("org/joml/")
+                || owner.startsWith("net/minecraft/")
+                || owner.startsWith("net/minecraftforge/")
+                || owner.startsWith("com/mojang/");
+    }
+
+    private static LifeCycleCallSiteHookSpec toResultFirstObjectSpec(LifeCycleCallSiteHookSpec base,
+                                                                     int entityArgIndex) {
+        if (base == HEALTH_FLOAT) {
+            return entityArgIndex < 0 ? HEALTH_FLOAT_OBJECT
+                    : new LifeCycleCallSiteHookSpec("getHeealth", "(FLjava/lang/Object;)F", null, false, true, entityArgIndex);
+        }
+        if (base == HEALTH_DOUBLE) {
+            return entityArgIndex < 0 ? HEALTH_DOUBLE_OBJECT
+                    : new LifeCycleCallSiteHookSpec("getHeealth", "(DLjava/lang/Object;)D", null, false, true, entityArgIndex);
+        }
+        if (base == MAX_HEALTH_FLOAT) {
+            return entityArgIndex < 0 ? MAX_HEALTH_FLOAT_OBJECT
+                    : new LifeCycleCallSiteHookSpec("getMaaxxHeaaltsh", "(FLjava/lang/Object;)F", null, false, true, entityArgIndex);
+        }
+        if (base == MAX_HEALTH_DOUBLE) {
+            return entityArgIndex < 0 ? MAX_HEALTH_DOUBLE_OBJECT
+                    : new LifeCycleCallSiteHookSpec("getMaaxxHeaaltsh", "(DLjava/lang/Object;)D", null, false, true, entityArgIndex);
+        }
+        if (base == ALIVE) {
+            return entityArgIndex < 0 ? ALIVE_OBJECT
+                    : new LifeCycleCallSiteHookSpec("isAlliive", "(ZLjava/lang/Object;)Z", null, false, true, entityArgIndex);
+        }
+        if (base == DEAD_OR_DYING) {
+            return entityArgIndex < 0 ? DEAD_OR_DYING_OBJECT
+                    : new LifeCycleCallSiteHookSpec("isDeeadfOrDyaging", "(ZLjava/lang/Object;)Z", null, false, true, entityArgIndex);
+        }
+        if (base.declaredReturnType() != null && "getHeealth".equals(base.hookMethodName())) {
+            return new LifeCycleCallSiteHookSpec(
+                    "getHeealth",
+                    DISCOVERED_OBJECT_HEALTH_HOOK_DESC,
+                    base.declaredReturnType(),
+                    base.needsCheckCast(),
+                    true,
+                    entityArgIndex
+            );
+        }
+        return null;
+    }
+
+    /**
+     * Resolves {@code LambdaMetafactory} method references targeting {@code LivingEntity}/{@code Entity}
+     * lifecycle methods (e.g., {@code LivingEntity::getHealth}, {@code Entity::isAlive}).
+     */
+    public static LambdaWrapSpec resolveLambdaWrap(InvokeDynamicInsnNode indy) {
+        if (indy == null || indy.bsm == null || indy.bsmArgs == null || indy.bsmArgs.length < 2) {
+            return null;
+        }
+        if (!"java/lang/invoke/LambdaMetafactory".equals(indy.bsm.getOwner())) {
+            return null;
+        }
+        if (!(indy.bsmArgs[1] instanceof Handle targetHandle)) {
+            return null;
+        }
+        int tag = targetHandle.getTag();
+        if (tag != Opcodes.H_INVOKEVIRTUAL
+                && tag != Opcodes.H_INVOKEINTERFACE
+                && tag != Opcodes.H_INVOKESPECIAL
+                && tag != Opcodes.H_INVOKESTATIC) {
+            return null;
+        }
+        String targetOwner = targetHandle.getOwner();
+        String targetName = targetHandle.getName();
+        String targetDesc = targetHandle.getDesc();
+        if (targetOwner == null || targetName == null || targetDesc == null) {
+            return null;
+        }
+        int kind = tag == Opcodes.H_INVOKESTATIC
+                ? classifyStaticLambdaTargetKind(targetOwner, targetName, targetDesc)
+                : classifyLambdaTargetKind(targetOwner, targetName, targetDesc);
+        if (kind == 0) {
+            return null;
+        }
+
+        Type[] captureArgs;
+        Type functionalReturn;
+        try {
+            captureArgs = Type.getArgumentTypes(indy.desc);
+            functionalReturn = Type.getReturnType(indy.desc);
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+        if (functionalReturn.getSort() != Type.OBJECT) {
+            return null;
+        }
+        String functionalInternal = functionalReturn.getInternalName();
+
+        if (captureArgs.length == 0) {
+            if ("java/util/function/Function".equals(functionalInternal)) {
+                return new LambdaWrapSpec("wrapFunction",
+                        "(Ljava/util/function/Function;I)Ljava/util/function/Function;", kind, false);
+            }
+            if ("java/util/function/Predicate".equals(functionalInternal)
+                    && (kind == KIND_ALIVE || kind == KIND_DEAD_OR_DYING)) {
+                return new LambdaWrapSpec("wrapPredicate",
+                        "(Ljava/util/function/Predicate;I)Ljava/util/function/Predicate;", kind, false);
+            }
+            if ("java/util/function/ToDoubleFunction".equals(functionalInternal)
+                    && (kind == KIND_HEALTH || kind == KIND_MAX_HEALTH)) {
+                return new LambdaWrapSpec("wrapToDoubleFunction",
+                        "(Ljava/util/function/ToDoubleFunction;I)Ljava/util/function/ToDoubleFunction;", kind, false);
+            }
+            return null;
+        }
+
+        if (captureArgs.length == 1
+                && captureArgs[0].getSort() == Type.OBJECT
+                && SuperNameCache.INSTANCE.isSameOrSubclass(captureArgs[0].getInternalName(), ENTITY_INTERNAL)) {
+            if ("java/util/function/Supplier".equals(functionalInternal)) {
+                return new LambdaWrapSpec("wrapBoundSupplier",
+                        "(Ljava/lang/Object;Ljava/util/function/Supplier;I)Ljava/util/function/Supplier;", kind, true);
+            }
+            if ("java/util/function/DoubleSupplier".equals(functionalInternal)
+                    && (kind == KIND_HEALTH || kind == KIND_MAX_HEALTH)) {
+                return new LambdaWrapSpec("wrapBoundDoubleSupplier",
+                        "(Ljava/lang/Object;Ljava/util/function/DoubleSupplier;I)Ljava/util/function/DoubleSupplier;", kind, true);
+            }
+            if ("java/util/function/BooleanSupplier".equals(functionalInternal)
+                    && (kind == KIND_ALIVE || kind == KIND_DEAD_OR_DYING)) {
+                return new LambdaWrapSpec("wrapBoundBooleanSupplier",
+                        "(Ljava/lang/Object;Ljava/util/function/BooleanSupplier;I)Ljava/util/function/BooleanSupplier;", kind, true);
+            }
+        }
+        return null;
+    }
+
+    private static int classifyLambdaTargetKind(String owner, String name, String desc) {
+        Type ret;
+        try {
+            if (Type.getArgumentTypes(desc).length != 0) {
+                return 0;
+            }
+            ret = Type.getReturnType(desc);
+        } catch (IllegalArgumentException ignored) {
+            return 0;
+        }
+        boolean isLiving = SuperNameCache.INSTANCE.isSameOrSubclass(owner, LIVING_ENTITY_INTERNAL);
+        boolean isEntity = isLiving || SuperNameCache.INSTANCE.isSameOrSubclass(owner, ENTITY_INTERNAL);
+        if (!isEntity) {
+            return 0;
+        }
+        int sort = ret.getSort();
+        if (sort == Type.BOOLEAN) {
+            if (nameLooksLikeIsDeadOrDying(name)) {
+                return KIND_DEAD_OR_DYING;
+            }
+            if (nameLooksLikeIsAlive(name)) {
+                return KIND_ALIVE;
+            }
+            return 0;
+        }
+        if (!isLiving) {
+            return 0;
+        }
+        if (sort == Type.FLOAT || sort == Type.DOUBLE) {
+            if (nameLooksLikeMaxHealth(name)) {
+                return KIND_MAX_HEALTH;
+            }
+            if (nameLooksLikeHealth(name)) {
+                return KIND_HEALTH;
+            }
+        }
+        return 0;
+    }
+
+    private static int classifyStaticLambdaTargetKind(String owner, String name, String desc) {
+        if (SporeClassFilter.isOwnInternalName(owner)
+                || isJdkInternalName(owner)
+                || isExcludedStaticOwner(owner)) {
+            return 0;
+        }
+        Type[] args;
+        Type ret;
+        try {
+            args = Type.getArgumentTypes(desc);
+            ret = Type.getReturnType(desc);
+        } catch (IllegalArgumentException ignored) {
+            return 0;
+        }
+        if (args.length != 1 || args[0].getSort() != Type.OBJECT) {
+            return 0;
+        }
+        String argInternal = args[0].getInternalName();
+        boolean isLiving = SuperNameCache.INSTANCE.isSameOrSubclass(argInternal, LIVING_ENTITY_INTERNAL);
+        boolean isEntity = isLiving || SuperNameCache.INSTANCE.isSameOrSubclass(argInternal, ENTITY_INTERNAL);
+        boolean isObjectWrapper = "java/lang/Object".equals(argInternal)
+                && (EXACT_STATIC_WRAPPER_NAMES.contains(name) || owner.startsWith("net/apphhzp/eraser_re_service/"));
+        if (!isEntity && !isObjectWrapper) {
+            return 0;
+        }
+        int sort = ret.getSort();
+        if (sort == Type.BOOLEAN) {
+            if (nameLooksLikeIsDeadOrDying(name)) {
+                return KIND_DEAD_OR_DYING;
+            }
+            if (nameLooksLikeIsAlive(name)) {
+                return KIND_ALIVE;
+            }
+            return 0;
+        }
+        if (sort == Type.FLOAT || sort == Type.DOUBLE) {
+            if (nameLooksLikeMaxHealth(name)) {
+                return KIND_MAX_HEALTH;
+            }
+            if (nameLooksLikeHealth(name)) {
+                return KIND_HEALTH;
+            }
+        }
+        return 0;
+    }
+
+    public record LambdaWrapSpec(String adapterMethodName,
+                                 String adapterMethodDesc,
+                                 int kind,
+                                 boolean boundEntityCapture) {
+    }
+
+    /**
+     * Strict call-site check (used by {@code SporeLifeCycleCallSitePlugin}): only approves if the
      * return type is statically confirmed to be processed/wrapped by {@code EntityHeealuthManager}
      * rather than falling through to returning the initial value unchanged.
      */
@@ -334,7 +715,12 @@ public final class LifeCycleCallSiteHookResolver {
         }
         String normalized = name.toLowerCase(Locale.ROOT);
         return (normalized.contains("heal") && !normalized.contains("max"))
-                || "m_21223_".equals(name);
+                || "m_21223_".equals(name)
+                || "gethp".equals(normalized)
+                || "getcurrenthp".equals(normalized)
+                || normalized.endsWith("entityhp")
+                || normalized.endsWith("mobhp")
+                || normalized.endsWith("bosshp");
     }
 
     public static boolean nameLooksLikeMaxHealth(String name) {
@@ -346,7 +732,9 @@ public final class LifeCycleCallSiteHookResolver {
         }
         String normalized = name.toLowerCase(Locale.ROOT);
         return (normalized.contains("max") && normalized.contains("heal"))
-                || "m_21233_".equals(name);
+                || "m_21233_".equals(name)
+                || "getmaxhp".equals(normalized)
+                || normalized.endsWith("maxhp");
     }
 
     public static boolean nameLooksLikeIsDeadOrDying(String name) {

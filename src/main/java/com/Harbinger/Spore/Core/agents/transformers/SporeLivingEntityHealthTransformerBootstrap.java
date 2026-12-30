@@ -21,6 +21,7 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
             "com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager",
             "com.Harbinger.Spore.Core.asmHooks.IEntityHealth",
             "com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager",
+            "com.Harbinger.Spore.Core.asmHooks.LifeCycleCallSiteLambdaAdapter",
             "com.Harbinger.Spore.Core.asmHooks.IDeathTimeManager",
             "com.Harbinger.Spore.Core.asmHooks.CustomDeathTimeManager",
             "com.Harbinger.Spore.Sentities.BaseEntities.CustomDeathTimeEntity",
@@ -46,7 +47,12 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
 
     @Override
     public synchronized void retransformMaybeHiddenClasses(Class<?>... classes) {
-        List<Class<?>> pending = collectMaybeHiddenRetransformTargets(classes);
+        retransformMaybeHiddenClasses(false, classes);
+    }
+
+    @Override
+    public synchronized void retransformMaybeHiddenClasses(boolean force, Class<?>... classes) {
+        List<Class<?>> pending = collectMaybeHiddenRetransformTargets(classes, force);
         if (pending.isEmpty()) {
             return;
         }
@@ -78,15 +84,27 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
         retransformBisected(jvmti, List.copyOf(targets), runtimeRetransformedClasses, originalContextLoader);
     }
 
+    @Override
+    public synchronized void invalidateRetransformedCache(Class<?>... classes) {
+        if (classes == null || classes.length == 0) {
+            return;
+        }
+        for (Class<?> target : classes) {
+            if (target != null) {
+                runtimeRetransformedClasses.remove(target);
+            }
+        }
+    }
+
     // The bootstrap monitor protects the weak success cache through preparation and submission.
-    private List<Class<?>> collectMaybeHiddenRetransformTargets(Class<?>[] classes) {
+    private List<Class<?>> collectMaybeHiddenRetransformTargets(Class<?>[] classes, boolean force) {
         if (classes == null || classes.length == 0) {
             return Collections.emptyList();
         }
         Set<Class<?>> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         List<Class<?>> targets = new ArrayList<>();
         for (Class<?> target : classes) {
-            if (target == null || !seen.add(target) || runtimeRetransformedClasses.contains(target)
+            if (target == null || !seen.add(target) || (!force && runtimeRetransformedClasses.contains(target))
                     || target.isArray() || target.isPrimitive() || target.isInterface()
                     || !LivingEntity.class.isAssignableFrom(target)) {
                 continue;
@@ -243,9 +261,11 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
             return 0;
         }
         boolean completed;
+        RetransformCallbackObserver.Observation observation = RetransformCallbackObserver.begin(targets);
         try {
             completed = retransformWithContextLoader(jvmti, targets, originalContextLoader);
         } catch (Throwable failure) {
+            RetransformCallbackObserver.end(observation);
             if (targets.size() == 1) {
                 Class<?> target = targets.get(0);
                 logRetransformError(failure, "Skipped LivingEntity class %s during retransform: %s",
@@ -266,14 +286,54 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
             return retransformBisected(jvmti, targets.subList(0, middle), succeeded, originalContextLoader)
                     + retransformBisected(jvmti, targets.subList(middle, targets.size()), succeeded, originalContextLoader);
         }
+        RetransformCallbackObserver.end(observation);
         if (!completed) {
             return 0;
         }
-        // Only submission failures above trigger splitting. Success bookkeeping is independent.
-        if (succeeded != null) {
-            succeeded.addAll(targets);
+        // Verify that ClassFileLoadHook actually fired instead of returning silently with zero callbacks.
+        List<Class<?>> unconfirmed = null;
+        for (Class<?> target : targets) {
+            if (!observation.wasConfirmed(target)) {
+                if (unconfirmed == null) {
+                    unconfirmed = new ArrayList<>();
+                }
+                unconfirmed.add(target);
+            }
         }
-        return targets.size();
+        RetransformCallbackObserver.Observation retryObservation = null;
+        boolean retryCompleted = false;
+        if (unconfirmed != null && !unconfirmed.isEmpty()) {
+            try {
+                LogUtil.errorf("JVMTI retransform observed NO_CALLBACK for %d class(es); re-asserting CFLH and retrying once.",
+                        unconfirmed.size());
+            } catch (Throwable ignored) {
+            }
+            try {
+                jvmti.reassertClassFileLoadHook();
+            } catch (Throwable ignored) {
+            }
+            retryObservation = RetransformCallbackObserver.begin(unconfirmed);
+            try {
+                retryCompleted = retransformWithContextLoader(jvmti, unconfirmed, originalContextLoader);
+            } catch (Throwable retryFailure) {
+                logRetransformError(retryFailure, "CFLH self-heal retransform retry failed: %s",
+                        retryFailure.getMessage());
+            } finally {
+                RetransformCallbackObserver.end(retryObservation);
+            }
+        }
+        int confirmedCount = 0;
+        for (Class<?> target : targets) {
+            boolean confirmed = observation.wasConfirmed(target)
+                    || (retryCompleted && retryObservation != null && retryObservation.wasConfirmed(target));
+            if (confirmed) {
+                confirmedCount++;
+                if (succeeded != null) {
+                    succeeded.add(target);
+                }
+            }
+        }
+        return confirmedCount;
     }
 
     private boolean retransformWithContextLoader(IJVNTIPointer jvmti, List<Class<?>> targets,

@@ -1,8 +1,17 @@
 package com.Harbinger.Spore.Core.utils;
 
+import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
+import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
+import com.Harbinger.Spore.Core.agents.transformers.HiddenRetransformCoordinator;
+import com.Harbinger.Spore.Core.agents.transformers.SelfTransformer;
 import com.sun.jna.NativeLibrary;
 import com.sun.jna.Pointer;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodNode;
 import sun.misc.Unsafe;
 
 import java.lang.invoke.MethodHandle;
@@ -30,6 +39,9 @@ public final class HotSpotInstanceKlassSupport {
 
     public static final String PROP_DISABLED = "spore.instanceklass.disabled";
     public static final String PROP_DISABLE_JNA = "spore.instanceklass.disableJna";
+    public static final String PROP_DISABLE_UNSEAL = "spore.instanceklass.disableUnseal";
+
+    private static final ThreadLocal<Map<String, FlushSpec>> ACTIVE_DEOPT_FLUSH = new ThreadLocal<>();
 
     private static final int JVM_ACC_PUBLIC = 0x0001;
     private static final int JVM_ACC_PRIVATE = 0x0002;
@@ -119,6 +131,49 @@ public final class HotSpotInstanceKlassSupport {
     }
 
     /**
+     * Returns whether clearing {@code InstanceKlass::_permitted_subclasses} to dynamically subclass
+     * {@code sealed} non-JDK classes is available and enabled.
+     */
+    public boolean canUnsealClasses() {
+        if (Boolean.getBoolean(PROP_DISABLE_UNSEAL)) {
+            return false;
+        }
+        Layout layout = resolveLayout();
+        return layout.available() && layout.ikPermittedSubclassesOffset() >= 0L;
+    }
+
+    /**
+     * Triggers a JVMTI {@code RetransformClasses} safepoint on {@code targets} when the exact
+     * JNI bridge is available, returning identical bytecode so HotSpot actually executes
+     * {@code VM_RedefineClasses} / {@code CodeCache::flush_evol_dependents_on}, deoptimizing
+     * callers that devirtualized/inlined {@code final} or patched methods and clearing
+     * {@code CompiledIC} call sites.
+     */
+    static boolean flushJitEvolutionDependencies(Class<?>... targets) {
+        if (targets == null || targets.length == 0 || ACTIVE_DEOPT_FLUSH.get() != null) {
+            return false;
+        }
+        Map<Class<?>, FlushSpec> specs = new LinkedHashMap<>();
+        for (Class<?> target : targets) {
+            if (target != null) {
+                specs.put(target, FlushSpec.IDENTITY);
+            }
+        }
+        return flushJitEvolutionDependenciesWithSpecs(specs);
+    }
+
+    private static boolean flushJitEvolutionDependenciesWithSpecs(Map<Class<?>, FlushSpec> specs) {
+        if (specs == null || specs.isEmpty() || ACTIVE_DEOPT_FLUSH.get() != null) {
+            return false;
+        }
+        try {
+            return JvmtiDeoptBridge.flush(specs);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
      * Prepares {@code target} and its non-JDK superclass chain for dynamic subclassing
      * under Strategy A:
      * <ul>
@@ -136,34 +191,37 @@ public final class HotSpotInstanceKlassSupport {
             return new PreparedSubclassInfo(null, false, false, false, Map.of(), Map.of());
         }
         boolean targetModifierFinal = Modifier.isFinal(target.getModifiers());
+        boolean targetWasSealed = target.isSealed();
         if (target.isPrimitive() || target.isArray() || target.isInterface()
-                || target.isHidden() || target.isSealed()) {
+                || target.isHidden()) {
             return new PreparedSubclassInfo(target, false, targetModifierFinal, false, Map.of(), Map.of());
         }
         if (isProtectedJdkClass(target)) {
-            return new PreparedSubclassInfo(target, !targetModifierFinal, targetModifierFinal, false, Map.of(), Map.of());
+            return new PreparedSubclassInfo(target, !targetModifierFinal && !targetWasSealed, targetModifierFinal, false, Map.of(), Map.of());
         }
 
         Layout layout = resolveLayout();
         if (!layout.available()) {
-            return new PreparedSubclassInfo(target, !targetModifierFinal, targetModifierFinal, false, Map.of(), Map.of());
+            return new PreparedSubclassInfo(target, !targetModifierFinal && !targetWasSealed, targetModifierFinal, false, Map.of(), Map.of());
         }
 
+        List<Class<?>> deoptFlushTargets = new ArrayList<>();
+        PreparedSubclassInfo result;
         metadataLock.lock();
         try {
             Map<Class<?>, Set<String>> nonVirtualByOwner = new IdentityHashMap<>();
             Map<Class<?>, Set<String>> clearedFinalByOwner = new IdentityHashMap<>();
             boolean targetUnfinalized = false;
-            boolean subclassable = !targetModifierFinal;
+            boolean subclassable = !targetModifierFinal && !targetWasSealed;
 
             for (Class<?> cursor = target;
                  cursor != null && cursor != Object.class && !isProtectedJdkClass(cursor);
                  cursor = cursor.getSuperclass()) {
                 boolean allowUnfinalizeClass = (cursor == target);
-                PreparedClassRecord rec = prepareSingleClassLocked(layout, cursor, allowUnfinalizeClass);
+                PreparedClassRecord rec = prepareSingleClassLocked(layout, cursor, allowUnfinalizeClass, deoptFlushTargets);
                 if (cursor == target) {
                     targetUnfinalized = rec.classUnfinalized();
-                    subclassable = !rec.klassStillFinal();
+                    subclassable = !rec.klassStillFinal() && !rec.klassStillSealed();
                 }
                 if (!rec.nonVirtualSignatures().isEmpty()) {
                     nonVirtualByOwner.put(cursor, rec.nonVirtualSignatures());
@@ -173,7 +231,7 @@ public final class HotSpotInstanceKlassSupport {
                 }
             }
 
-            return new PreparedSubclassInfo(
+            result = new PreparedSubclassInfo(
                     target,
                     subclassable,
                     targetModifierFinal,
@@ -185,7 +243,67 @@ public final class HotSpotInstanceKlassSupport {
             LogUtil.errorf("HotSpotInstanceKlassSupport.prepareForSubclassing failed for %s: %s",
                     target.getName(), t.getMessage());
             LogUtil.printStackTrace(t);
-            return new PreparedSubclassInfo(target, !targetModifierFinal, targetModifierFinal, false, Map.of(), Map.of());
+            return new PreparedSubclassInfo(target, !targetModifierFinal && !targetWasSealed, targetModifierFinal, false, Map.of(), Map.of());
+        } finally {
+            metadataLock.unlock();
+        }
+
+        if (!deoptFlushTargets.isEmpty()) {
+            // Safepoint flush outside metadataLock to deoptimize C1/C2 callers that devirtualized/inlined
+            // previously-final classes or methods, synchronizing class/method ACC_FINAL bits in the
+            // scratch classfile so VM_RedefineClasses passes modifier checks and flushes evol_method
+            // dependencies cleanly.
+            Map<Class<?>, FlushSpec> specs = new LinkedHashMap<>();
+            for (Class<?> flushed : deoptFlushTargets) {
+                PreparedClassRecord rec = preparedClassCache.get(flushed);
+                if (rec != null) {
+                    specs.put(flushed, new FlushSpec(
+                            true,
+                            flushed == target && rec.classUnfinalized(),
+                            rec.clearedFinalSignatures(),
+                            rec.nonVirtualSignatures()
+                    ));
+                } else {
+                    specs.put(flushed, FlushSpec.IDENTITY);
+                }
+            }
+            if (flushJitEvolutionDependenciesWithSpecs(specs)) {
+                reassertClearedFinalBitsAfterFlush(layout, target, deoptFlushTargets);
+            }
+        }
+        return result;
+    }
+
+    private void reassertClearedFinalBitsAfterFlush(Layout layout, Class<?> target, List<Class<?>> flushedClasses) {
+        metadataLock.lock();
+        try {
+            Unsafe unsafe = layout.unsafe();
+            for (Class<?> clazz : flushedClasses) {
+                long klassPtr = readClassKlassPointer(layout, clazz);
+                if (!isValidNativePointer(klassPtr)) {
+                    continue;
+                }
+                PreparedClassRecord rec = preparedClassCache.get(clazz);
+                if (rec == null) {
+                    continue;
+                }
+                if (clazz == target && rec.classUnfinalized()) {
+                    casClearBit(unsafe, klassPtr + layout.klassAccessFlagsOffset(), JVM_ACC_FINAL);
+                }
+                if (!rec.clearedFinalSignatures().isEmpty() || !rec.nonVirtualSignatures().isEmpty()) {
+                    for (MethodMeta meta : inspectClassMethods(layout, clazz, klassPtr)) {
+                        if (meta.isConstructorOrClinit() || meta.signature() == null) {
+                            continue;
+                        }
+                        if (rec.clearedFinalSignatures().contains(meta.signature()) && meta.vtableIndex() >= 0) {
+                            casClearBit(unsafe, meta.methodPtr() + layout.methodAccessFlagsOffset(), JVM_ACC_FINAL);
+                        } else if (rec.nonVirtualSignatures().contains(meta.signature()) && meta.vtableIndex() < 0) {
+                            casSetBit(unsafe, meta.methodPtr() + layout.methodAccessFlagsOffset(), JVM_ACC_FINAL);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
         } finally {
             metadataLock.unlock();
         }
@@ -357,9 +475,12 @@ public final class HotSpotInstanceKlassSupport {
         return layout.unsafe().getIntVolatile(null, klass + layout.klassAccessFlagsOffset());
     }
 
-    private PreparedClassRecord prepareSingleClassLocked(Layout layout, Class<?> clazz, boolean allowUnfinalizeClass) {
+    private PreparedClassRecord prepareSingleClassLocked(Layout layout,
+                                                         Class<?> clazz,
+                                                         boolean allowUnfinalizeClass,
+                                                         List<Class<?>> deoptFlushTargets) {
         PreparedClassRecord existing = preparedClassCache.get(clazz);
-        if (existing != null && (!allowUnfinalizeClass || !existing.klassStillFinal())) {
+        if (existing != null && (!allowUnfinalizeClass || (!existing.klassStillFinal() && !existing.klassStillSealed()))) {
             return existing;
         }
 
@@ -372,7 +493,10 @@ public final class HotSpotInstanceKlassSupport {
         long klassAccAddr = klassPtr + layout.klassAccessFlagsOffset();
         int klassAcc = unsafe.getIntVolatile(null, klassAccAddr);
         boolean klassIsFinal = (klassAcc & JVM_ACC_FINAL) != 0;
+        boolean klassIsSealed = clazz.isSealed();
         boolean unfinalizedNow = false;
+        boolean unsealedNow = false;
+        boolean newlyClearedAnyMethodFinal = false;
 
         // CRITICAL: Never clear Klass::JVM_ACC_FINAL before HotSpot links the class!
         // ClassFileParser::compute_vtable_size() sized the InstanceKlass vtable buffer at LOAD time
@@ -380,7 +504,8 @@ public final class HotSpotInstanceKlassSupport {
         // klassVtable::initialize_vtable() to write new vtable entries past the allocated vtable
         // buffer (Metaspace overflow, fatal especially under -UseCompressedClassPointers).
         // Always link FIRST while Klass::JVM_ACC_FINAL is intact (without triggering <clinit>).
-        if (isClassUnlinked(layout, klassPtr)) {
+        boolean wasInitiallyUnlinked = isClassUnlinked(layout, klassPtr);
+        if (wasInitiallyUnlinked) {
             triggerLinkWithoutClinit(clazz);
         }
 
@@ -415,6 +540,7 @@ public final class HotSpotInstanceKlassSupport {
                 } else {
                     if ((mAcc & JVM_ACC_FINAL) != 0) {
                         if (casClearBit(unsafe, meta.methodPtr() + layout.methodAccessFlagsOffset(), JVM_ACC_FINAL)) {
+                            newlyClearedAnyMethodFinal = true;
                             if (meta.signature() != null) {
                                 clearedFinalSigs.add(meta.signature());
                             }
@@ -452,17 +578,34 @@ public final class HotSpotInstanceKlassSupport {
             }
         }
 
+        // Step 3: Replace InstanceKlass::_permitted_subclasses with HotSpot's empty short array
+        // (same value observed on unsealed probe classes) on sealed target classes when enabled.
+        if (klassIsSealed && allowUnfinalizeClass
+                && !Boolean.getBoolean(PROP_DISABLE_UNSEAL)
+                && layout.ikPermittedSubclassesOffset() >= 0L) {
+            if (casWriteLong(unsafe, klassPtr + layout.ikPermittedSubclassesOffset(),
+                    layout.emptyPermittedSubclassesPtr())) {
+                klassIsSealed = clazz.isSealed();
+                unsealedNow = !klassIsSealed;
+            }
+        }
+
         boolean wasUnfinalized = unfinalizedNow || (existing != null && existing.classUnfinalized());
         if (existing != null && !existing.clearedFinalSignatures().isEmpty()) {
             clearedFinalSigs.addAll(existing.clearedFinalSignatures());
         }
 
-        if (unfinalizedNow || !clearedFinalSigs.isEmpty() || !skippedLogEntries.isEmpty()) {
+        if (!wasInitiallyUnlinked && (unfinalizedNow || newlyClearedAnyMethodFinal)) {
+            deoptFlushTargets.add(clazz);
+        }
+
+        if (unfinalizedNow || unsealedNow || !clearedFinalSigs.isEmpty() || !skippedLogEntries.isEmpty()) {
             LogUtil.logf(
-                    "HotSpotInstanceKlassSupport[%s]: prepared %s (unfinalizedClass=%s, clearedFinalMethods=%d, skippedNonVirtual=%s)",
+                    "HotSpotInstanceKlassSupport[%s]: prepared %s (unfinalizedClass=%s, unsealedClass=%s, clearedFinalMethods=%d, skippedNonVirtual=%s)",
                     layout.mode(),
                     clazz.getName(),
                     unfinalizedNow,
+                    unsealedNow,
                     clearedFinalSigs.size(),
                     skippedLogEntries.isEmpty() ? "[]" : skippedLogEntries.toString()
             );
@@ -471,6 +614,7 @@ public final class HotSpotInstanceKlassSupport {
         PreparedClassRecord record = new PreparedClassRecord(
                 wasUnfinalized,
                 klassIsFinal,
+                klassIsSealed,
                 nonVirtualSigs.isEmpty() ? Set.of() : Collections.unmodifiableSet(nonVirtualSigs),
                 clearedFinalSigs.isEmpty() ? Set.of() : Collections.unmodifiableSet(clearedFinalSigs)
         );
@@ -700,6 +844,172 @@ public final class HotSpotInstanceKlassSupport {
             }
         }
         return (unsafe.getIntVolatile(null, address) & bit) == 0;
+    }
+
+    private static boolean casWriteLong(Unsafe unsafe, long address, long desired) {
+        for (int attempt = 0; attempt < 32; attempt++) {
+            long current = unsafe.getLongVolatile(null, address);
+            if (current == desired) {
+                return true;
+            }
+            if (unsafe.compareAndSwapLong(null, address, current, desired)) {
+                return true;
+            }
+        }
+        return unsafe.getLongVolatile(null, address) == desired;
+    }
+
+    private record PermittedSubclassesInfo(long offset, long emptyPtr) {
+        static final PermittedSubclassesInfo UNAVAILABLE = new PermittedSubclassesInfo(-1L, 0L);
+    }
+
+    /**
+     * Dynamically locates and self-verifies {@code InstanceKlass::_permitted_subclasses} using
+     * built-in sealed/unsealed probes plus a throwaway in-memory sealed probe class.
+     *
+     * <p>Note: under {@code +UseCompressedClassPointers}, {@code InstanceKlass*} resides in
+     * Compressed Class Space while {@code Array<u2>* _permitted_subclasses} resides in
+     * Non-Class Metaspace (same region as {@code InstanceKlass::_methods}), and unsealed classes
+     * share {@code Universe::the_empty_short_array()} (or {@code NULL}).
+     */
+    private static PermittedSubclassesInfo resolveAndVerifyPermittedSubclassesOffset(Unsafe unsafe,
+                                                                                     long classKlassOff,
+                                                                                     long ikMethodsOff,
+                                                                                     long arrLenOff,
+                                                                                     long vmsCandidateOffset) {
+        try {
+            long kSealed2 = unsafe.getLong(ProbeSealedBase.class, classKlassOff);
+            long kSealed1 = unsafe.getLong(ProbeSealedSingle.class, classKlassOff);
+            long kBase = unsafe.getLong(ProbeBase.class, classKlassOff);
+            long kFinal = unsafe.getLong(ProbeFinal.class, classKlassOff);
+            long kSize0 = unsafe.getLong(ProbeSize0.class, classKlassOff);
+            if (!isValidNativePointer(kSealed2) || !isValidNativePointer(kSealed1)
+                    || !isValidNativePointer(kBase) || !isValidNativePointer(kFinal) || !isValidNativePointer(kSize0)) {
+                return PermittedSubclassesInfo.UNAVAILABLE;
+            }
+            long sealed2Methods = unsafe.getLong(kSealed2 + ikMethodsOff);
+            long sealed1Methods = unsafe.getLong(kSealed1 + ikMethodsOff);
+            if (!isValidNativePointer(sealed2Methods) || !isValidNativePointer(sealed1Methods)) {
+                return PermittedSubclassesInfo.UNAVAILABLE;
+            }
+
+            long candidate = -1L;
+            if (vmsCandidateOffset >= 8L && vmsCandidateOffset <= 1024L && (vmsCandidateOffset & 7L) == 0L
+                    && matchesPermittedSubclassesSlot(unsafe, arrLenOff, vmsCandidateOffset,
+                            kSealed2, kSealed1, sealed2Methods, sealed1Methods, kBase, kFinal, kSize0)) {
+                candidate = vmsCandidateOffset;
+            } else {
+                int matches = 0;
+                for (long off = 128L; off <= 768L; off += 8L) {
+                    if (matchesPermittedSubclassesSlot(unsafe, arrLenOff, off,
+                            kSealed2, kSealed1, sealed2Methods, sealed1Methods, kBase, kFinal, kSize0)) {
+                        candidate = off;
+                        matches++;
+                    }
+                }
+                if (matches != 1) {
+                    return PermittedSubclassesInfo.UNAVAILABLE;
+                }
+            }
+            if (candidate < 0L) {
+                return PermittedSubclassesInfo.UNAVAILABLE;
+            }
+            long emptyPtr = unsafe.getLong(kBase + candidate);
+            // Bidirectional runtime proof on a disposable in-memory sealed class:
+            // replacing klass + candidate with emptyPtr must flip Class.isSealed() from true to false
+            // AND allow defining an unlisted subclass without IncompatibleClassChangeError.
+            if (!verifyUnsealOnDisposableProbe(unsafe, classKlassOff, candidate, emptyPtr)) {
+                return PermittedSubclassesInfo.UNAVAILABLE;
+            }
+            return new PermittedSubclassesInfo(candidate, emptyPtr);
+        } catch (Throwable ignored) {
+            return PermittedSubclassesInfo.UNAVAILABLE;
+        }
+    }
+
+    private static boolean matchesPermittedSubclassesSlot(Unsafe unsafe,
+                                                          long arrLenOff,
+                                                          long off,
+                                                          long kSealed2,
+                                                          long kSealed1,
+                                                          long sealed2Methods,
+                                                          long sealed1Methods,
+                                                          long kBase,
+                                                          long kFinal,
+                                                          long kSize0) {
+        long p2 = unsafe.getLong(kSealed2 + off);
+        long p1 = unsafe.getLong(kSealed1 + off);
+        if (!isValidNativePointer(p2) || !isValidNativePointer(p1) || p1 == p2) {
+            return false;
+        }
+        // Both _permitted_subclasses (Array<u2>*) and _methods (Array<Method*>*) live in Non-Class Metaspace.
+        if (Math.abs(p2 - sealed2Methods) > MAX_METASPACE_DELTA
+                || Math.abs(p1 - sealed1Methods) > MAX_METASPACE_DELTA
+                || Math.abs(p2 - p1) > MAX_METASPACE_DELTA) {
+            return false;
+        }
+        if (unsafe.getInt(p2 + arrLenOff) != 2 || unsafe.getInt(p1 + arrLenOff) != 1) {
+            return false;
+        }
+        // Array<u2> payload starts immediately after the 4-byte _length field.
+        long u2DataOff = arrLenOff + 4L;
+        int idx2a = Short.toUnsignedInt(unsafe.getShort(p2 + u2DataOff));
+        int idx2b = Short.toUnsignedInt(unsafe.getShort(p2 + u2DataOff + 2L));
+        int idx1a = Short.toUnsignedInt(unsafe.getShort(p1 + u2DataOff));
+        if (idx2a < 1 || idx2b < 1 || idx2a == idx2b || idx1a < 1) {
+            return false;
+        }
+        // Unsealed classes all share the exact same pointer (Universe::the_empty_short_array() or NULL).
+        long pBase = unsafe.getLong(kBase + off);
+        long pFinal = unsafe.getLong(kFinal + off);
+        long pSize0 = unsafe.getLong(kSize0 + off);
+        if (pBase != pFinal || pBase != pSize0 || pBase == p1 || pBase == p2) {
+            return false;
+        }
+        if (pBase != 0L) {
+            if (!isValidNativePointer(pBase) || unsafe.getInt(pBase + arrLenOff) != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean verifyUnsealOnDisposableProbe(Unsafe unsafe,
+                                                         long classKlassOff,
+                                                         long permittedOff,
+                                                         long emptyPtr) {
+        try {
+            String probeName = "com/Harbinger/Spore/Core/utils/SporeDisposableSealedProbe";
+            ClassWriter cw = new ClassWriter(0);
+            cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, probeName, null, "java/lang/Object", null);
+            cw.visitPermittedSubclass("com/Harbinger/Spore/Core/utils/SporeDisposableSealedProbeSub");
+            cw.visitEnd();
+            byte[] bytes = cw.toByteArray();
+            DisposableSealedLoader loader = new DisposableSealedLoader(HotSpotInstanceKlassSupport.class.getClassLoader());
+            Class<?> probe = loader.define(probeName.replace('/', '.'), bytes);
+            if (probe == null || !probe.isSealed()) {
+                return false;
+            }
+            long probeKlass = unsafe.getLong(probe, classKlassOff);
+            if (!isValidNativePointer(probeKlass)) {
+                return false;
+            }
+            if (!casWriteLong(unsafe, probeKlass + permittedOff, emptyPtr)) {
+                return false;
+            }
+            if (probe.isSealed()) {
+                return false;
+            }
+            // Also verify HotSpot actually allows defining an unlisted subclass after unsealing.
+            String unlistedName = "com/Harbinger/Spore/Core/utils/SporeDisposableUnlistedSub";
+            ClassWriter subCw = new ClassWriter(0);
+            subCw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, unlistedName, null, probeName, null);
+            subCw.visitEnd();
+            Class<?> unlisted = loader.define(unlistedName.replace('/', '.'), subCw.toByteArray());
+            return unlisted != null && probe.isAssignableFrom(unlisted);
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     static boolean isProtectedJdkClass(Class<?> clazz) {
@@ -972,6 +1282,14 @@ public final class HotSpotInstanceKlassSupport {
             long klassLayoutHelperOff = requireField(fields, "Klass::_layout_helper");
             long ikMethodsOff = requireField(fields, "InstanceKlass::_methods");
             long ikInitStateOff = fields.getOrDefault("InstanceKlass::_init_state", -1L);
+            PermittedSubclassesInfo permittedInfo = resolveAndVerifyPermittedSubclassesOffset(
+                    unsafe,
+                    classKlassOff,
+                    ikMethodsOff,
+                    fields.getOrDefault("Array<Method*>::_length",
+                            requireField(fields, "Array<Klass*>::_length")),
+                    fields.getOrDefault("InstanceKlass::_permitted_subclasses", -1L)
+            );
             long arrLenOff = fields.getOrDefault("Array<Method*>::_length",
                     requireField(fields, "Array<Klass*>::_length"));
             long arrDataOff = fields.getOrDefault("Array<Method*>::_data[0]",
@@ -1019,6 +1337,8 @@ public final class HotSpotInstanceKlassSupport {
                     klassLayoutHelperOff,
                     ikMethodsOff,
                     ikInitStateOff,
+                    permittedInfo.offset(),
+                    permittedInfo.emptyPtr(),
                     arrLenOff,
                     arrDataOff,
                     methodAccOff,
@@ -1351,6 +1671,9 @@ public final class HotSpotInstanceKlassSupport {
                 throw new IllegalStateException("Unable to locate Method offsets: acc=" + methodAccOff + ", vt=" + methodVtOff);
             }
 
+            PermittedSubclassesInfo permittedInfo = resolveAndVerifyPermittedSubclassesOffset(
+                    unsafe, classKlassOff, ikMethodsOff, 0L, -1L);
+
             return new Layout(
                     ResolutionMode.PURE_JAVA_SCAN,
                     unsafe,
@@ -1364,6 +1687,8 @@ public final class HotSpotInstanceKlassSupport {
                     layoutHelperOff,
                     ikMethodsOff,
                     -1L,
+                    permittedInfo.offset(),
+                    permittedInfo.emptyPtr(),
                     0L,
                     8L,
                     methodAccOff,
@@ -1404,9 +1729,169 @@ public final class HotSpotInstanceKlassSupport {
     private record PreparedClassRecord(
             boolean classUnfinalized,
             boolean klassStillFinal,
+            boolean klassStillSealed,
             Set<String> nonVirtualSignatures,
             Set<String> clearedFinalSignatures
     ) {
+    }
+
+    private record FlushSpec(
+            boolean syncModifiers,
+            boolean clearClassFinal,
+            Set<String> clearMethodFinals,
+            Set<String> setMethodFinals
+    ) {
+        static final FlushSpec IDENTITY = new FlushSpec(false, false, Set.of(), Set.of());
+    }
+
+    /**
+     * Isolated JVMTI deopt bridge so -Xverify:all without JNA on classpath never fails classloading of
+     * {@link HotSpotInstanceKlassSupport}.
+     */
+    private static final class JvmtiDeoptBridge {
+        private static final SelfTransformer DEOPT_FLUSH_PROBE = new DeoptFlushProbe();
+
+        static boolean flush(Map<Class<?>, FlushSpec> targetSpecs) {
+            IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
+            if (jvmti == null || !jvmti.hasExactClassReferences() || !jvmti.isRetransformClassesSupported()) {
+                return false;
+            }
+            // Always register our keyed probe (idempotent in JVMTIPointerUtil) even if other transformers
+            // already installed the ClassFileLoadHook, so HotSpot receives non-null scratch bytes and
+            // executes VM_RedefineClasses::flush_evol_dependents_on at a Safepoint.
+            jvmti.addTransformer(DeoptFlushProbe.class, DEOPT_FLUSH_PROBE);
+            if (!jvmti.isTransformerHookInstalled()) {
+                return false;
+            }
+            List<Class<?>> ordinary = new ArrayList<>();
+            List<Class<?>> hidden = new ArrayList<>();
+            Map<String, FlushSpec> activeByInternalName = new HashMap<>();
+            for (Map.Entry<Class<?>, FlushSpec> entry : targetSpecs.entrySet()) {
+                Class<?> target = entry.getKey();
+                if (target == null || target.isPrimitive() || target.isArray() || isProtectedJdkClass(target)) {
+                    continue;
+                }
+                FlushSpec spec = entry.getValue() != null ? entry.getValue() : FlushSpec.IDENTITY;
+                String baseInternal = stripHiddenSuffix(target.getName().replace('.', '/'));
+                if (target.isHidden()) {
+                    hidden.add(target);
+                    activeByInternalName.put(baseInternal, spec);
+                } else {
+                    try {
+                        if (jvmti.isModifiableClass(target)) {
+                            ordinary.add(target);
+                            activeByInternalName.put(baseInternal, spec);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            if (ordinary.isEmpty() && hidden.isEmpty()) {
+                return false;
+            }
+            ACTIVE_DEOPT_FLUSH.set(activeByInternalName);
+            boolean flushedAny = false;
+            try {
+                for (Class<?> o : ordinary) {
+                    HiddenRetransformCoordinator.Result res = HiddenRetransformCoordinator.INSTANCE.retransform(jvmti, o);
+                    if (res.successful()) {
+                        flushedAny = true;
+                    } else {
+                        LogUtil.errorf("HotSpotInstanceKlassSupport deopt flush failed for %s: status=%s, err=%s",
+                                o.getName(), res.status(), res.failure());
+                    }
+                }
+                for (Class<?> h : hidden) {
+                    HiddenRetransformCoordinator.Result res = HiddenRetransformCoordinator.INSTANCE.retransform(jvmti, h);
+                    if (res.successful()) {
+                        flushedAny = true;
+                    } else {
+                        LogUtil.errorf("HotSpotInstanceKlassSupport hidden deopt flush failed for %s: status=%s, err=%s",
+                                h.getName(), res.status(), res.failure());
+                    }
+                }
+            } finally {
+                ACTIVE_DEOPT_FLUSH.remove();
+            }
+            return flushedAny;
+        }
+    }
+
+    private static String stripHiddenSuffix(String internalName) {
+        if (internalName == null) {
+            return null;
+        }
+        int slash0x = internalName.indexOf("/0x");
+        if (slash0x > 0) {
+            return internalName.substring(0, slash0x);
+        }
+        int plus0x = internalName.indexOf("+0x");
+        if (plus0x > 0) {
+            return internalName.substring(0, plus0x);
+        }
+        return internalName;
+    }
+
+    private static final class DeoptFlushProbe implements SelfTransformer {
+        @Override
+        public byte[] transformClassByte(ClassLoader loader, String className, byte[] classfileBuffer) {
+            Map<String, FlushSpec> active = ACTIVE_DEOPT_FLUSH.get();
+            if (active == null || active.isEmpty() || classfileBuffer == null || classfileBuffer.length == 0) {
+                return null;
+            }
+            String key = className != null ? stripHiddenSuffix(className.replace('.', '/')) : null;
+            FlushSpec spec = key != null ? active.get(key) : null;
+            if (spec == null) {
+                try {
+                    String parsed = stripHiddenSuffix(new ClassReader(classfileBuffer).getClassName());
+                    spec = parsed != null ? active.get(parsed) : null;
+                } catch (Throwable ignored) {
+                    return null;
+                }
+            }
+            if (spec == null) {
+                return null;
+            }
+            if (!spec.syncModifiers()) {
+                return classfileBuffer.clone();
+            }
+            try {
+                ClassNode node = new ClassNode();
+                new ClassReader(classfileBuffer).accept(node, 0);
+                if (spec.clearClassFinal()) {
+                    node.access &= ~Opcodes.ACC_FINAL;
+                }
+                if (node.methods != null
+                        && (!spec.clearMethodFinals().isEmpty() || !spec.setMethodFinals().isEmpty())) {
+                    for (MethodNode m : node.methods) {
+                        if (m == null || m.name == null || m.desc == null) {
+                            continue;
+                        }
+                        String sig = m.name + m.desc;
+                        if (spec.clearMethodFinals().contains(sig)) {
+                            m.access &= ~Opcodes.ACC_FINAL;
+                        } else if (spec.setMethodFinals().contains(sig)) {
+                            m.access |= Opcodes.ACC_FINAL;
+                        }
+                    }
+                }
+                ClassWriter writer = new ClassWriter(0);
+                node.accept(writer);
+                return writer.toByteArray();
+            } catch (Throwable ignored) {
+                return classfileBuffer.clone();
+            }
+        }
+    }
+
+    private static final class DisposableSealedLoader extends ClassLoader {
+        DisposableSealedLoader(ClassLoader parent) {
+            super(parent);
+        }
+
+        Class<?> define(String name, byte[] bytes) {
+            return defineClass(name, bytes, 0, bytes.length);
+        }
     }
 
     private record Layout(
@@ -1422,6 +1907,8 @@ public final class HotSpotInstanceKlassSupport {
             long klassLayoutHelperOffset,
             long ikMethodsOffset,
             long ikInitStateOffset,
+            long ikPermittedSubclassesOffset,
+            long emptyPermittedSubclassesPtr,
             long arrayLengthOffset,
             long arrayDataOffset,
             long methodAccessFlagsOffset,
@@ -1458,7 +1945,7 @@ public final class HotSpotInstanceKlassSupport {
         static Layout unavailable(String reason) {
             return new Layout(
                     ResolutionMode.UNAVAILABLE, null, false, 0L, 0,
-                    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+                    -1, -1, -1, -1, -1, -1, -1, -1, 0L, -1, -1, -1, -1,
                     -1, -1, -1, -1, -1, -1, -1,
                     null, null, null,
                     -1, -1, -1,
@@ -1482,6 +1969,8 @@ public final class HotSpotInstanceKlassSupport {
             this.probeSize0 = new ProbeSize0();
             this.probeSize2 = new ProbeSize2();
             this.probeSize6 = new ProbeSize6();
+            ProbeSealedBase.class.isSealed();
+            ProbeSealedSingle.class.isSealed();
             Object obj = new Object();
             String str = "spore-hotspot-probe";
             this.classes = new Class<?>[]{
@@ -1586,5 +2075,20 @@ public final class HotSpotInstanceKlassSupport {
 
     public static class ProbeFirstInt {
         int x;
+    }
+
+    public static sealed class ProbeSealedBase permits ProbeSealedSubA, ProbeSealedSubB {
+    }
+
+    public static final class ProbeSealedSubA extends ProbeSealedBase {
+    }
+
+    public static final class ProbeSealedSubB extends ProbeSealedBase {
+    }
+
+    public static sealed class ProbeSealedSingle permits ProbeSealedSingleSub {
+    }
+
+    public static final class ProbeSealedSingleSub extends ProbeSealedSingle {
     }
 }

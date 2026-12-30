@@ -4,6 +4,7 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.IntInsnNode;
+import org.objectweb.asm.tree.InvokeDynamicInsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.LabelNode;
 import org.objectweb.asm.tree.LdcInsnNode;
@@ -37,14 +38,37 @@ public final class BooleanPolarityAnalyzer {
             return BooleanPolarity.UNKNOWN;
         }
         try {
-            return analyzeInternal(method, invocation, invocationFrame);
+            return analyzeInternal(
+                    method,
+                    invocation,
+                    invocation.desc,
+                    invocation.getOpcode() != Opcodes.INVOKESTATIC,
+                    invocationFrame
+            );
+        } catch (AnalyzerException | RuntimeException e) {
+            return BooleanPolarity.UNKNOWN;
+        }
+    }
+
+    public static BooleanPolarity analyze(MethodNode method,
+                                          InvokeDynamicInsnNode invocation,
+                                          Frame<BasicValue> invocationFrame) {
+        if (method == null || invocation == null || invocationFrame == null
+                || method.instructions == null || method.instructions.size() == 0
+                || (method.tryCatchBlocks != null && !method.tryCatchBlocks.isEmpty())) {
+            return BooleanPolarity.UNKNOWN;
+        }
+        try {
+            return analyzeInternal(method, invocation, invocation.desc, false, invocationFrame);
         } catch (AnalyzerException | RuntimeException e) {
             return BooleanPolarity.UNKNOWN;
         }
     }
 
     private static BooleanPolarity analyzeInternal(MethodNode method,
-                                                    MethodInsnNode invocation,
+                                                    AbstractInsnNode invocation,
+                                                    String invocationDesc,
+                                                    boolean hasReceiver,
                                                     Frame<BasicValue> invocationFrame)
             throws AnalyzerException {
         AbstractInsnNode[] instructions = method.instructions.toArray();
@@ -61,7 +85,7 @@ public final class BooleanPolarityAnalyzer {
         }
 
         PolarityInterpreter interpreter = new PolarityInterpreter(invocation);
-        Frame<BasicValue> initialFrame = initialFrame(method, invocation, invocationFrame);
+        Frame<BasicValue> initialFrame = initialFrame(method, invocation, invocationDesc, hasReceiver, invocationFrame);
         Map<StateKey, Frame<BasicValue>> states = new HashMap<>();
         Deque<StateKey> work = new ArrayDeque<>();
         ResultAccumulator result = new ResultAccumulator();
@@ -155,11 +179,13 @@ public final class BooleanPolarityAnalyzer {
     }
 
     private static Frame<BasicValue> initialFrame(MethodNode method,
-                                                  MethodInsnNode invocation,
+                                                  AbstractInsnNode invocation,
+                                                  String invocationDesc,
+                                                  boolean hasReceiver,
                                                   Frame<BasicValue> invocationFrame)
             throws AnalyzerException {
-        Type[] arguments = Type.getArgumentTypes(invocation.desc);
-        int consumedValues = arguments.length + (invocation.getOpcode() == Opcodes.INVOKESTATIC ? 0 : 1);
+        Type[] arguments = Type.getArgumentTypes(invocationDesc);
+        int consumedValues = arguments.length + (hasReceiver ? 1 : 0);
         int remainingStack = invocationFrame.getStackSize() - consumedValues;
         if (remainingStack < 0) {
             throw new AnalyzerException(invocation, "Invocation stack underflow");
@@ -389,9 +415,9 @@ public final class BooleanPolarityAnalyzer {
     }
 
     private static final class PolarityInterpreter extends BasicInterpreter {
-        private final MethodInsnNode targetInvocation;
+        private final AbstractInsnNode targetInvocation;
 
-        private PolarityInterpreter(MethodInsnNode targetInvocation) {
+        private PolarityInterpreter(AbstractInsnNode targetInvocation) {
             super(Opcodes.ASM9);
             this.targetInvocation = targetInvocation;
         }

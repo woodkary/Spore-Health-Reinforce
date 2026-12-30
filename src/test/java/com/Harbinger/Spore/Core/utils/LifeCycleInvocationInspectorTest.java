@@ -7,6 +7,7 @@ import com.Harbinger.Spore.Core.agents.transformers.LifeCycleMethodCategory;
 import com.Harbinger.Spore.Core.agents.transformers.LifeCycleMethodTarget;
 import com.Harbinger.Spore.Core.agents.transformers.SelfTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeDiscoveredLifeCycleMethodRegistry;
+import com.Harbinger.Spore.Core.asmHooks.HiddenDefineHook;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
@@ -14,14 +15,17 @@ import net.minecraft.world.level.Level;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Handle;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodNode;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -1623,6 +1627,128 @@ class LifeCycleInvocationInspectorTest {
         public float calculateValue() {
             return 1.0F;
         }
+    }
+
+    @Test
+    void discoversCustomInvokeDynamicStaticAndBooleanHelpers() throws Exception {
+        LifeCycleInvocationInspector inspector = new LifeCycleInvocationInspector();
+        Handle customBsm = new Handle(
+                Opcodes.H_INVOKESTATIC,
+                "test/ObfDispatch",
+                "bootstrap",
+                "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodHandle;)Ljava/lang/invoke/CallSite;",
+                false
+        );
+        Handle floatTarget = new Handle(Opcodes.H_INVOKESTATIC, "test/IndyHealthUtil", "readHp", "(Ljava/lang/Object;)F", false);
+        Handle boolTarget = new Handle(Opcodes.H_INVOKESTATIC, "test/IndyBoolUtil", "checkFlag", "(Ljava/lang/Object;)Z", false);
+
+        MethodNode health = new MethodNode(Opcodes.ACC_PUBLIC, "getHealth", "()F", null, null);
+        health.visitVarInsn(Opcodes.ALOAD, 0);
+        health.visitInvokeDynamicInsn("d0", "(Ljava/lang/Object;)F", customBsm, floatTarget);
+        health.visitInsn(Opcodes.FRETURN);
+        health.visitMaxs(2, 1);
+
+        MethodNode maxHealth = new MethodNode(Opcodes.ACC_PUBLIC, "getMaxHealth", "()F", null, null);
+        maxHealth.visitVarInsn(Opcodes.ALOAD, 0);
+        maxHealth.visitInvokeDynamicInsn("d1", "(Ljava/lang/Object;)F", customBsm, floatTarget);
+        maxHealth.visitInsn(Opcodes.FRETURN);
+        maxHealth.visitMaxs(2, 1);
+
+        MethodNode alive = new MethodNode(Opcodes.ACC_PUBLIC, "m_6084_", "()Z", null, null);
+        alive.visitVarInsn(Opcodes.ALOAD, 0);
+        alive.visitInvokeDynamicInsn("d2", "(Ljava/lang/Object;)Z", customBsm, boolTarget);
+        alive.visitInsn(Opcodes.IRETURN);
+        alive.visitMaxs(2, 1);
+
+        MethodNode dead = new MethodNode(Opcodes.ACC_PUBLIC, "m_21224_", "()Z", null, null);
+        dead.visitVarInsn(Opcodes.ALOAD, 0);
+        dead.visitInvokeDynamicInsn("d3", "(Ljava/lang/Object;)Z", customBsm, boolTarget);
+        dead.visitInsn(Opcodes.ICONST_1);
+        dead.visitInsn(Opcodes.IXOR);
+        dead.visitInsn(Opcodes.IRETURN);
+        dead.visitMaxs(2, 1);
+
+        inspectMethod(inspector, FinalLifecycleEntity.class, health);
+        inspectMethod(inspector, FinalLifecycleEntity.class, maxHealth);
+        inspectMethod(inspector, FinalLifecycleEntity.class, alive);
+        inspectMethod(inspector, FinalLifecycleEntity.class, dead);
+
+        assertTrue(hasDiscoveredTarget(inspector, "test/IndyHealthUtil", "readHp", EntitySource.STATIC_ARGUMENTS));
+        assertTrue(discoveredTarget(inspector, "test/IndyBoolUtil", "checkFlag",
+                EntitySource.STATIC_ARGUMENTS, LifeCycleMethodCategory.ALIVE) != null);
+    }
+
+    @Test
+    void discoversLambdaMetafactoryCapturedThisHelperInRuntimeHiddenClass() throws Exception {
+        String hiddenName = "com/Harbinger/Spore/Core/utils/RuntimeHiddenLambdaMob";
+        String helperOwner = "test/HiddenLambdaHelper";
+        String helperName = "computeSecretHp";
+        String helperDesc = "(Ljava/lang/Object;)F";
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, hiddenName, null, internalName(ArmorStand.class), null);
+
+        MethodVisitor init = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>",
+                "(Lnet/minecraft/world/entity/EntityType;Lnet/minecraft/world/level/Level;)V", null, null);
+        init.visitCode();
+        init.visitVarInsn(Opcodes.ALOAD, 0);
+        init.visitVarInsn(Opcodes.ALOAD, 1);
+        init.visitVarInsn(Opcodes.ALOAD, 2);
+        init.visitMethodInsn(Opcodes.INVOKESPECIAL, internalName(ArmorStand.class), "<init>",
+                "(Lnet/minecraft/world/entity/EntityType;Lnet/minecraft/world/level/Level;)V", false);
+        init.visitInsn(Opcodes.RETURN);
+        init.visitMaxs(0, 0);
+        init.visitEnd();
+
+        Handle metafactory = new Handle(
+                Opcodes.H_INVOKESTATIC,
+                "java/lang/invoke/LambdaMetafactory",
+                "metafactory",
+                "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/CallSite;",
+                false
+        );
+        Handle lambdaImpl = new Handle(Opcodes.H_INVOKESTATIC, hiddenName, "lambda$getHealth$0", "(Ljava/lang/Object;)D", false);
+
+        MethodVisitor getHealth = cw.visitMethod(Opcodes.ACC_PUBLIC, "getHealth", "()F", null, null);
+        getHealth.visitCode();
+        getHealth.visitVarInsn(Opcodes.ALOAD, 0);
+        getHealth.visitInvokeDynamicInsn("getAsDouble", "(Ljava/lang/Object;)Ljava/util/function/DoubleSupplier;",
+                metafactory, Type.getMethodType("()D"), lambdaImpl, Type.getMethodType("()D"));
+        getHealth.visitMethodInsn(Opcodes.INVOKEINTERFACE, "java/util/function/DoubleSupplier", "getAsDouble", "()D", true);
+        getHealth.visitInsn(Opcodes.D2F);
+        getHealth.visitInsn(Opcodes.FRETURN);
+        getHealth.visitMaxs(0, 0);
+        getHealth.visitEnd();
+
+        MethodVisitor getMaxHealth = cw.visitMethod(Opcodes.ACC_PUBLIC, "getMaxHealth", "()F", null, null);
+        getMaxHealth.visitCode();
+        getMaxHealth.visitVarInsn(Opcodes.ALOAD, 0);
+        getMaxHealth.visitInvokeDynamicInsn("getAsDouble", "(Ljava/lang/Object;)Ljava/util/function/DoubleSupplier;",
+                metafactory, Type.getMethodType("()D"), lambdaImpl, Type.getMethodType("()D"));
+        getMaxHealth.visitMethodInsn(Opcodes.INVOKEINTERFACE, "java/util/function/DoubleSupplier", "getAsDouble", "()D", true);
+        getMaxHealth.visitInsn(Opcodes.D2F);
+        getMaxHealth.visitInsn(Opcodes.FRETURN);
+        getMaxHealth.visitMaxs(0, 0);
+        getMaxHealth.visitEnd();
+
+        MethodVisitor lambda = cw.visitMethod(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC | Opcodes.ACC_SYNTHETIC,
+                "lambda$getHealth$0", "(Ljava/lang/Object;)D", null, null);
+        lambda.visitCode();
+        lambda.visitVarInsn(Opcodes.ALOAD, 0);
+        lambda.visitMethodInsn(Opcodes.INVOKESTATIC, helperOwner, helperName, helperDesc, false);
+        lambda.visitInsn(Opcodes.F2D);
+        lambda.visitInsn(Opcodes.DRETURN);
+        lambda.visitMaxs(0, 0);
+        lambda.visitEnd();
+        cw.visitEnd();
+
+        byte[] hiddenBytes = cw.toByteArray();
+        Class<?> hiddenClass = MethodHandles.lookup().defineHiddenClass(hiddenBytes, false).lookupClass();
+        assertTrue(hiddenClass.isHidden());
+        HiddenDefineHook.recordObservedHiddenClassBytes(hiddenClass, hiddenBytes);
+
+        LifeCycleInvocationInspector inspector = new LifeCycleInvocationInspector();
+        inspector.inspectAndCacheLifeCycleInvocations(hiddenClass);
+        assertTrue(hasDiscoveredTarget(inspector, helperOwner, helperName, EntitySource.STATIC_ARGUMENTS));
     }
 
     private static final class OwnerJvmti implements IJVNTIPointer {

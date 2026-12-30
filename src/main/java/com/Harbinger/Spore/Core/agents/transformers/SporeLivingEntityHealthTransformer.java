@@ -73,7 +73,12 @@ public final class SporeLivingEntityHealthTransformer implements SelfTransformer
             if (!isLivingEntityOrSubclass(classNode, loader)) {
                 return null;
             }
-            if (transformLivingEntity(classNode, loader)) {
+            boolean modified = transformLivingEntity(classNode, loader);
+            RetransformCallbackObserver.recordCallback(loader, effectiveClassName, modified);
+            if (!effectiveClassName.equals(classNode.name)) {
+                RetransformCallbackObserver.recordCallback(loader, classNode.name, modified);
+            }
+            if (modified) {
                 return toBytes(loader, effectiveClassName, classfileBuffer, classNode);
             }
         } catch (Throwable t) {

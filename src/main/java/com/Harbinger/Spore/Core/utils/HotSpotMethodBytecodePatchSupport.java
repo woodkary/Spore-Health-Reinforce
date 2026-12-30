@@ -53,6 +53,7 @@ public final class HotSpotMethodBytecodePatchSupport {
     private static final int JVM_ACC_NOT_COMPILABLE_MASK =
             JVM_ACC_NOT_C2_COMPILABLE | JVM_ACC_NOT_C1_COMPILABLE | JVM_ACC_NOT_C2_OSR_COMPILABLE;
     private static final long[] POST_PATCH_ENFORCE_DELAYS_MS = {15L, 60L, 200L, 600L};
+    private static final long CONTINUOUS_PATROL_INTERVAL_MS = 2000L;
 
     // OpenJDK 17 Method::_flags bits (u2)
     private static final int METHOD_FLAG_CALLER_SENSITIVE = 0x0001;
@@ -82,6 +83,8 @@ public final class HotSpotMethodBytecodePatchSupport {
     public enum DeathBytecodeTemplate {
         FLOAT_ZERO(new byte[]{0x0B, (byte) 0xAE}, 1),      // fconst_0; freturn
         DOUBLE_ZERO(new byte[]{0x0E, (byte) 0xAF}, 2),     // dconst_0; dreturn
+        INT_ZERO(new byte[]{0x03, (byte) 0xAC}, 1),        // iconst_0; ireturn
+        LONG_ZERO(new byte[]{0x09, (byte) 0xAD}, 2),       // lconst_0; lreturn
         BOOLEAN_TRUE(new byte[]{0x04, (byte) 0xAC}, 1),    // iconst_1; ireturn
         BOOLEAN_FALSE(new byte[]{0x03, (byte) 0xAC}, 1),   // iconst_0; ireturn
         VOID_RETURN(new byte[]{(byte) 0xB1}, 0);           // return
@@ -170,8 +173,10 @@ public final class HotSpotMethodBytecodePatchSupport {
 
     private final ReentrantLock patchLock = new ReentrantLock();
     private final Map<Long, MethodPatchSnapshot> patchedByMethodPtr = new ConcurrentHashMap<>();
+    private final Map<Long, Long> methodPtrAliases = new ConcurrentHashMap<>();
     private volatile MethodPatchLayout cachedLayout;
     private volatile ScheduledExecutorService enforcementExecutor;
+    private volatile boolean continuousPatrolScheduled;
 
     // Anti-DCE sink and non-constant invoker for JIT probe warmup (prevents caller inlining of hotIntArg)
     private static volatile float probeWarmupSink;
@@ -268,10 +273,70 @@ public final class HotSpotMethodBytecodePatchSupport {
             return 0;
         }
 
+        // Check whether any requested method still needs patching before paying for a Safepoint flush.
+        Map<String, Long> preFlushMethodPtrs = new HashMap<>();
+        Map<String, MethodPatchSnapshot> existingOwnerSnapshots = new HashMap<>();
+        boolean needsFreshPatch = false;
+        for (HotSpotInstanceKlassSupport.MethodPointerEntry entry : entries) {
+            if (entry.constructorOrClinit() || entry.signature() == null) {
+                continue;
+            }
+            preFlushMethodPtrs.put(entry.signature(), entry.methodPtr());
+            MethodPatchSnapshot prev = patchedByMethodPtr.get(entry.methodPtr());
+            if (prev != null && prev.owner() == owner) {
+                existingOwnerSnapshots.put(entry.signature(), prev);
+            }
+            DeathBytecodeTemplate wanted = targets.get(entry.signature());
+            if (wanted != null && (prev == null || prev.owner() != owner || prev.template != wanted)) {
+                needsFreshPatch = true;
+            }
+        }
+
+        // Pre-mark target methods non-compilable / non-inlinable BEFORE the Safepoint flush so no
+        // concurrent thread can re-inline them while VM_RedefineClasses is running (these bits sit
+        // outside JVM_RECOGNIZED_METHOD_MODIFIERS so RetransformClasses accepts them cleanly).
+        if (needsFreshPatch) {
+            Unsafe unsafe = layout.unsafe();
+            for (HotSpotInstanceKlassSupport.MethodPointerEntry entry : entries) {
+                if (entry.constructorOrClinit() || entry.signature() == null
+                        || !targets.containsKey(entry.signature())) {
+                    continue;
+                }
+                long mPtr = entry.methodPtr();
+                if (HotSpotInstanceKlassSupport.isValidNativePointer(mPtr)) {
+                    casSetBits(unsafe, mPtr + layout.methodAccessFlagsOffset(), JVM_ACC_NOT_COMPILABLE_MASK);
+                    if (layout.methodFlagsOffset() >= 0) {
+                        casSetU2Bit(unsafe, mPtr + layout.methodFlagsOffset(), METHOD_FLAG_DONT_INLINE);
+                    }
+                }
+            }
+            if (HotSpotInstanceKlassSupport.flushJitEvolutionDependencies(owner)) {
+                List<HotSpotInstanceKlassSupport.MethodPointerEntry> refreshed =
+                        HotSpotInstanceKlassSupport.INSTANCE.inspectDeclaredMethods(owner, true);
+                if (!refreshed.isEmpty()) {
+                    entries = refreshed;
+                }
+            }
+        }
+
         int patchedCount = 0;
         List<String> newlyPatched = new ArrayList<>();
         patchLock.lock();
         try {
+            // Rebind any already-patched methods on this owner if the Safepoint flush allocated new Method*.
+            if (!existingOwnerSnapshots.isEmpty()) {
+                for (HotSpotInstanceKlassSupport.MethodPointerEntry entry : entries) {
+                    if (entry.constructorOrClinit() || entry.signature() == null) {
+                        continue;
+                    }
+                    MethodPatchSnapshot oldSnap = existingOwnerSnapshots.get(entry.signature());
+                    if (oldSnap != null && oldSnap.methodPtr != entry.methodPtr()
+                            && !targets.containsKey(entry.signature())) {
+                        rebindPatchedMethodAfterFlushLocked(layout, owner, entry.methodPtr(), oldSnap);
+                    }
+                }
+            }
+
             for (HotSpotInstanceKlassSupport.MethodPointerEntry entry : entries) {
                 if (entry.constructorOrClinit() || entry.signature() == null) {
                     continue;
@@ -280,14 +345,24 @@ public final class HotSpotMethodBytecodePatchSupport {
                 if (template == null) {
                     continue;
                 }
+                Long preFlushPtr = preFlushMethodPtrs.get(entry.signature());
                 MethodPatchSnapshot prev = patchedByMethodPtr.get(entry.methodPtr());
+                if (prev == null && preFlushPtr != null) {
+                    prev = existingOwnerSnapshots.get(entry.signature());
+                }
                 boolean existed = prev != null && prev.owner() == owner;
                 if (patchSingleMethodLocked(layout, owner, entry.signature(), entry.methodPtr(), template)) {
                     patchedCount++;
+                    if (preFlushPtr != null && preFlushPtr != entry.methodPtr()) {
+                        methodPtrAliases.put(preFlushPtr, entry.methodPtr());
+                    }
                     if (!existed) {
                         newlyPatched.add(entry.signature() + "->" + template.name());
                     }
                 }
+            }
+            if (patchedCount > 0) {
+                clearOwnerOsrNmethods(layout, owner);
             }
         } catch (Throwable t) {
             LogUtil.errorf("HotSpotMethodBytecodePatchSupport.patchClassMethods failed for %s: %s",
@@ -297,6 +372,9 @@ public final class HotSpotMethodBytecodePatchSupport {
             patchLock.unlock();
         }
 
+        if (patchedCount > 0) {
+            ensureContinuousPatrolStarted(layout);
+        }
         if (!newlyPatched.isEmpty()) {
             LogUtil.logf("HotSpotMethodBytecodePatchSupport[%s]: patched %s methods=%s",
                     layout.mode(), owner.getName(), newlyPatched);
@@ -304,12 +382,64 @@ public final class HotSpotMethodBytecodePatchSupport {
         return patchedCount;
     }
 
+    private void rebindPatchedMethodAfterFlushLocked(MethodPatchLayout layout,
+                                                     Class<?> owner,
+                                                     long newMethodPtr,
+                                                     MethodPatchSnapshot oldSnap) {
+        if (!HotSpotInstanceKlassSupport.isValidNativePointer(newMethodPtr)) {
+            return;
+        }
+        Unsafe unsafe = layout.unsafe();
+        long newCmPtr = unsafe.getLongVolatile(null, newMethodPtr + layout.methodConstMethodOffset());
+        if (!HotSpotInstanceKlassSupport.isValidNativePointer(newCmPtr)) {
+            return;
+        }
+        casSetBits(unsafe, newMethodPtr + layout.methodAccessFlagsOffset(), JVM_ACC_NOT_COMPILABLE_MASK);
+        if (layout.methodFlagsOffset() >= 0) {
+            casSetU2Bit(unsafe, newMethodPtr + layout.methodFlagsOffset(), METHOD_FLAG_DONT_INLINE);
+        }
+        int maxStack = Short.toUnsignedInt(unsafe.getShortVolatile(null, newCmPtr + layout.constMethodMaxStackOffset()));
+        if (maxStack < oldSnap.template.minStack) {
+            casUpdateU2(unsafe, newCmPtr + layout.constMethodMaxStackOffset(), oldSnap.template.minStack);
+        }
+        casWriteCodePrefix(unsafe, newCmPtr + layout.constMethodHeaderSize(), oldSnap.template.bytes);
+        unsafe.storeFence();
+        resetMethodEntriesToInterpreter(layout, newMethodPtr);
+
+        MethodPatchSnapshot rebound = new MethodPatchSnapshot(
+                owner,
+                oldSnap.signature,
+                newMethodPtr,
+                newCmPtr,
+                oldSnap.template,
+                oldSnap.originalPrefix,
+                oldSnap.originalMaxStack,
+                oldSnap.originalAccessFlags,
+                oldSnap.originalMethodFlags
+        );
+        patchedByMethodPtr.remove(oldSnap.methodPtr, oldSnap);
+        patchedByMethodPtr.put(newMethodPtr, rebound);
+        methodPtrAliases.put(oldSnap.methodPtr, newMethodPtr);
+    }
+
+    private long resolveMethodPtrAlias(long methodPtr) {
+        long current = methodPtr;
+        for (int hops = 0; hops < 8; hops++) {
+            Long mapped = methodPtrAliases.get(current);
+            if (mapped == null || mapped == current) {
+                return current;
+            }
+            current = mapped;
+        }
+        return current;
+    }
+
     public boolean isMethodPatched(long methodPtr) {
-        return patchedByMethodPtr.containsKey(methodPtr);
+        return patchedByMethodPtr.containsKey(resolveMethodPtrAlias(methodPtr));
     }
 
     public MethodPatchSnapshot getSnapshot(long methodPtr) {
-        return patchedByMethodPtr.get(methodPtr);
+        return patchedByMethodPtr.get(resolveMethodPtrAlias(methodPtr));
     }
 
     /**
@@ -359,34 +489,38 @@ public final class HotSpotMethodBytecodePatchSupport {
         if (!layout.available()) {
             return false;
         }
+        long effectivePtr = resolveMethodPtrAlias(methodPtr);
         patchLock.lock();
         Class<?> pinnedOwner = null;
         try {
-            MethodPatchSnapshot snap = patchedByMethodPtr.get(methodPtr);
+            MethodPatchSnapshot snap = patchedByMethodPtr.get(effectivePtr);
             pinnedOwner = (snap != null) ? snap.owner() : null;
             if (snap == null || pinnedOwner == null) {
                 if (snap != null) {
-                    patchedByMethodPtr.remove(methodPtr, snap);
+                    patchedByMethodPtr.remove(effectivePtr, snap);
                 }
                 return false;
             }
             Unsafe unsafe = layout.unsafe();
-            long codeBase = snap.constMethodPtr + layout.constMethodHeaderSize();
+            long liveCm = unsafe.getLongVolatile(null, effectivePtr + layout.methodConstMethodOffset());
+            long cmPtr = HotSpotInstanceKlassSupport.isValidNativePointer(liveCm) ? liveCm : snap.constMethodPtr;
+            long codeBase = cmPtr + layout.constMethodHeaderSize();
             if (!casWriteCodePrefix(unsafe, codeBase, snap.originalPrefix)) {
                 return false;
             }
-            casUpdateU2(unsafe, snap.constMethodPtr + layout.constMethodMaxStackOffset(), snap.originalMaxStack);
+            casUpdateU2(unsafe, cmPtr + layout.constMethodMaxStackOffset(), snap.originalMaxStack);
             int addedNoCompBits = JVM_ACC_NOT_COMPILABLE_MASK & ~snap.originalAccessFlags;
             if (addedNoCompBits != 0) {
-                casClearBit(unsafe, methodPtr + layout.methodAccessFlagsOffset(), addedNoCompBits);
+                casClearBit(unsafe, effectivePtr + layout.methodAccessFlagsOffset(), addedNoCompBits);
             }
             if (layout.methodFlagsOffset() >= 0 && snap.originalMethodFlags >= 0
                     && (snap.originalMethodFlags & METHOD_FLAG_DONT_INLINE) == 0) {
-                casClearU2Bit(unsafe, methodPtr + layout.methodFlagsOffset(), METHOD_FLAG_DONT_INLINE);
+                casClearU2Bit(unsafe, effectivePtr + layout.methodFlagsOffset(), METHOD_FLAG_DONT_INLINE);
             }
             unsafe.storeFence();
-            resetMethodEntriesToInterpreter(layout, methodPtr);
-            patchedByMethodPtr.remove(methodPtr);
+            resetMethodEntriesToInterpreter(layout, effectivePtr);
+            patchedByMethodPtr.remove(effectivePtr);
+            methodPtrAliases.values().removeIf(v -> v == effectivePtr);
             return true;
         } finally {
             Reference.reachabilityFence(pinnedOwner);
@@ -506,9 +640,8 @@ public final class HotSpotMethodBytecodePatchSupport {
             patchedByMethodPtr.put(methodPtr, snap);
         }
 
-        // If the method was already hot/queued, an already-dequeued C2 compiler thread may finish
-        // installing a stale nmethod a few milliseconds later. Schedule non-blocking daemon checks
-        // to immediately re-clear _code back to the interpreter without stalling the caller thread.
+        // Schedule fast convergence checks immediately after patching AND ensure the continuous
+        // low-frequency daemon patrol is running so external ConstMethod/Method tampering is reverted.
         if (origCode != 0L || (origAcc & JVM_ACC_QUEUED) != 0) {
             schedulePostPatchEnforcement(layout, methodPtr, snap);
         }
@@ -532,40 +665,167 @@ public final class HotSpotMethodBytecodePatchSupport {
         }
     }
 
+    private void ensureContinuousPatrolStarted(MethodPatchLayout layout) {
+        if (continuousPatrolScheduled || layout == null || !layout.available()) {
+            return;
+        }
+        synchronized (this) {
+            if (continuousPatrolScheduled) {
+                return;
+            }
+            try {
+                getEnforcementExecutor().scheduleWithFixedDelay(
+                        () -> enforceAllPatchedMethods(layout),
+                        CONTINUOUS_PATROL_INTERVAL_MS,
+                        CONTINUOUS_PATROL_INTERVAL_MS,
+                        TimeUnit.MILLISECONDS
+                );
+                continuousPatrolScheduled = true;
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
     private void schedulePostPatchEnforcement(MethodPatchLayout layout, long methodPtr, MethodPatchSnapshot snap) {
         try {
             ScheduledExecutorService exec = getEnforcementExecutor();
             for (long delayMs : POST_PATCH_ENFORCE_DELAYS_MS) {
-                exec.schedule(() -> enforcePatchedInterpreterEntry(layout, methodPtr, snap),
+                exec.schedule(() -> enforcePatchedMethod(layout, methodPtr, snap),
                         delayMs, TimeUnit.MILLISECONDS);
             }
         } catch (Throwable ignored) {
         }
     }
 
-    private void enforcePatchedInterpreterEntry(MethodPatchLayout layout, long methodPtr, MethodPatchSnapshot snap) {
+    /**
+     * Package-private deterministic trigger for tests and diagnostics to run one full anti-tamper patrol pass.
+     */
+    int enforceAllPatchedMethodsNow() {
+        MethodPatchLayout layout = resolveLayout();
+        if (!layout.available()) {
+            return 0;
+        }
+        return enforceAllPatchedMethods(layout);
+    }
+
+    private int enforceAllPatchedMethods(MethodPatchLayout layout) {
+        if (patchedByMethodPtr.isEmpty()) {
+            return 0;
+        }
+        int repaired = 0;
+        for (Map.Entry<Long, MethodPatchSnapshot> entry : patchedByMethodPtr.entrySet()) {
+            if (enforcePatchedMethod(layout, entry.getKey(), entry.getValue())) {
+                repaired++;
+            }
+        }
+        return repaired;
+    }
+
+    private boolean enforcePatchedMethod(MethodPatchLayout layout, long methodPtr, MethodPatchSnapshot snap) {
         Class<?> pinnedOwner = snap.owner();
-        if (pinnedOwner == null || patchedByMethodPtr.get(methodPtr) != snap) {
-            return;
+        if (pinnedOwner == null) {
+            patchedByMethodPtr.remove(methodPtr, snap);
+            methodPtrAliases.values().removeIf(v -> v == methodPtr);
+            return false;
+        }
+        if (patchedByMethodPtr.get(methodPtr) != snap) {
+            return false;
         }
         try {
-            if (layout.unsafe().getLongVolatile(null, methodPtr + layout.methodCodeOffset()) == 0L) {
-                return;
+            Unsafe unsafe = layout.unsafe();
+            if (!needsEnforcement(unsafe, layout, methodPtr, snap)) {
+                return false;
             }
             patchLock.lock();
             try {
                 if (patchedByMethodPtr.get(methodPtr) != snap) {
-                    return;
+                    return false;
                 }
-                if (layout.unsafe().getLongVolatile(null, methodPtr + layout.methodCodeOffset()) != 0L) {
-                    resetMethodEntriesToInterpreter(layout, methodPtr);
+                if (!needsEnforcement(unsafe, layout, methodPtr, snap)) {
+                    return false;
                 }
+                casSetBits(unsafe, methodPtr + layout.methodAccessFlagsOffset(), JVM_ACC_NOT_COMPILABLE_MASK);
+                if (layout.methodFlagsOffset() >= 0) {
+                    casSetU2Bit(unsafe, methodPtr + layout.methodFlagsOffset(), METHOD_FLAG_DONT_INLINE);
+                }
+                long currentCm = unsafe.getLongVolatile(null, methodPtr + layout.methodConstMethodOffset());
+                long targetCm = HotSpotInstanceKlassSupport.isValidNativePointer(currentCm)
+                        ? currentCm : snap.constMethodPtr;
+                int maxStack = Short.toUnsignedInt(unsafe.getShortVolatile(null, targetCm + layout.constMethodMaxStackOffset()));
+                if (maxStack < snap.template.minStack) {
+                    casUpdateU2(unsafe, targetCm + layout.constMethodMaxStackOffset(), snap.template.minStack);
+                }
+                long codeBase = targetCm + layout.constMethodHeaderSize();
+                casWriteCodePrefix(unsafe, codeBase, snap.template.bytes);
+                if (currentCm != snap.constMethodPtr && HotSpotInstanceKlassSupport.isValidNativePointer(snap.constMethodPtr)) {
+                    // Also keep original ConstMethod patched in case a caller switches back to it.
+                    casWriteCodePrefix(unsafe, snap.constMethodPtr + layout.constMethodHeaderSize(), snap.template.bytes);
+                }
+                unsafe.storeFence();
+                resetMethodEntriesToInterpreter(layout, methodPtr);
+                clearOwnerOsrNmethods(layout, pinnedOwner);
+                return true;
             } catch (Throwable ignored) {
+                return false;
             } finally {
                 patchLock.unlock();
             }
         } finally {
             Reference.reachabilityFence(pinnedOwner);
+        }
+    }
+
+    private static boolean needsEnforcement(Unsafe unsafe,
+                                            MethodPatchLayout layout,
+                                            long methodPtr,
+                                            MethodPatchSnapshot snap) {
+        if (unsafe.getLongVolatile(null, methodPtr + layout.methodCodeOffset()) != 0L) {
+            return true;
+        }
+        long i2i = unsafe.getLongVolatile(null, methodPtr + layout.methodI2iEntryOffset());
+        long fromInterp = unsafe.getLongVolatile(null, methodPtr + layout.methodFromInterpretedEntryOffset());
+        if (isValidCodeAddress(i2i) && fromInterp != i2i) {
+            return true;
+        }
+        int acc = unsafe.getIntVolatile(null, methodPtr + layout.methodAccessFlagsOffset());
+        if ((acc & JVM_ACC_NOT_COMPILABLE_MASK) != JVM_ACC_NOT_COMPILABLE_MASK) {
+            return true;
+        }
+        if (layout.methodFlagsOffset() >= 0) {
+            int flags = Short.toUnsignedInt(unsafe.getShortVolatile(null, methodPtr + layout.methodFlagsOffset()));
+            if ((flags & METHOD_FLAG_DONT_INLINE) == 0) {
+                return true;
+            }
+        }
+        long currentCm = unsafe.getLongVolatile(null, methodPtr + layout.methodConstMethodOffset());
+        if (!HotSpotInstanceKlassSupport.isValidNativePointer(currentCm)) {
+            return true;
+        }
+        long codeBase = currentCm + layout.constMethodHeaderSize();
+        byte[] expected = snap.template.bytes;
+        for (int i = 0; i < expected.length; i++) {
+            if (unsafe.getByteVolatile(null, codeBase + i) != expected[i]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void clearOwnerOsrNmethods(MethodPatchLayout layout, Class<?> owner) {
+        if (layout == null || layout.ikOsrNmethodsHeadOffset() < 0L || owner == null) {
+            return;
+        }
+        try {
+            long klassPtr = HotSpotInstanceKlassSupport.INSTANCE.readKlassPointer(owner);
+            if (!HotSpotInstanceKlassSupport.isValidNativePointer(klassPtr)) {
+                return;
+            }
+            long headAddr = klassPtr + layout.ikOsrNmethodsHeadOffset();
+            Unsafe unsafe = layout.unsafe();
+            if (unsafe.getLongVolatile(null, headAddr) != 0L) {
+                unsafe.putLongVolatile(null, headAddr, 0L);
+            }
+        } catch (Throwable ignored) {
         }
     }
 
@@ -973,7 +1233,7 @@ public final class HotSpotMethodBytecodePatchSupport {
                 }
                 if (entry.getInt(staticOffset) == 0) {
                     String type = tp.getString(0);
-                    if ("Method".equals(type) || "ConstMethod".equals(type)) {
+                    if ("Method".equals(type) || "ConstMethod".equals(type) || "InstanceKlass".equals(type)) {
                         fields.put(type + "::" + np.getString(0), entry.getLong(offsetOffset));
                     }
                 }
@@ -993,6 +1253,10 @@ public final class HotSpotMethodBytecodePatchSupport {
             long cmCodeSizeOff = requireField(fields, "ConstMethod::_code_size");
             long cmMaxStackOff = requireField(fields, "ConstMethod::_max_stack");
             long cmMaxLocalsOff = requireField(fields, "ConstMethod::_max_locals");
+            long ikOsrNmethodsHeadOff = fields.getOrDefault("InstanceKlass::_osr_nmethods_head", -1L);
+            if (ikOsrNmethodsHeadOff < 8L || ikOsrNmethodsHeadOff > 1024L || (ikOsrNmethodsHeadOff & 7L) != 0L) {
+                ikOsrNmethodsHeadOff = -1L;
+            }
 
             // Warm up hot probe so we can also verify compiled Method::_code / entry transition.
             probes.ensureHotCompiled(core.unsafe(), methodCodeOff, methodI2iOff, methodFromInterpOff);
@@ -1025,6 +1289,7 @@ public final class HotSpotMethodBytecodePatchSupport {
                     cmCodeSizeOff,
                     cmMaxStackOff,
                     cmMaxLocalsOff,
+                    ikOsrNmethodsHeadOff,
                     null
             );
         }
@@ -1306,6 +1571,7 @@ public final class HotSpotMethodBytecodePatchSupport {
                     cmCodeSizeOff,
                     cmMaxStackOff,
                     cmMaxLocalsOff,
+                    -1L,
                     null
             );
         }
@@ -1336,6 +1602,7 @@ public final class HotSpotMethodBytecodePatchSupport {
             long constMethodCodeSizeOffset,
             long constMethodMaxStackOffset,
             long constMethodMaxLocalsOffset,
+            long ikOsrNmethodsHeadOffset,
             String reason
     ) {
         boolean available() {
@@ -1346,7 +1613,7 @@ public final class HotSpotMethodBytecodePatchSupport {
             return new MethodPatchLayout(
                     ResolutionMode.UNAVAILABLE, null,
                     -1, -1, -1, -1, -1, -1, -1, -1, -1,
-                    -1, -1, -1, -1,
+                    -1, -1, -1, -1, -1,
                     reason
             );
         }

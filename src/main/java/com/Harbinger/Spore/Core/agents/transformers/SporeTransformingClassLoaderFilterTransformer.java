@@ -19,6 +19,7 @@ public final class SporeTransformingClassLoaderFilterTransformer implements Self
     private static final String[] PREFIXES = {
             "com.Harbinger.Spore.Core.", "com/Harbinger/Spore/Core/",
             "com.Harbinger.Spore.mixin.", "com/Harbinger/Spore/mixin/",
+            "com.Harbinger.Spore.Sentities.", "com/Harbinger/Spore/Sentities/",
             "net.minecraftforge.server.command.EntityCommand","net/minecraftforge/server/command/EntityCommand",
             "net.minecraft.server.commands.SayCommand","net/minecraft/server/commands/SayCommand",
             "com.Harbinger.Spore.sEvents.SporeEventBus","com/Harbinger/Spore/sEvents/SporeEventBus"

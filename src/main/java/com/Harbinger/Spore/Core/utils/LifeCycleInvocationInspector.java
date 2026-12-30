@@ -10,14 +10,18 @@ import com.Harbinger.Spore.Core.agents.transformers.LifeCycleMethodTarget;
 import com.Harbinger.Spore.Core.agents.transformers.SelfTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeDiscoveredLifeCycleMethodRegistry;
 import com.Harbinger.Spore.Core.agents.transformers.SporeDiscoveredLifeCycleMethodTransformer;
+import com.Harbinger.Spore.Core.agents.transformers.SporeLivingEntityHealthTransformerBootstrap;
 import com.Harbinger.Spore.Core.agents.transformers.SporeTransformerDebugDump;
+import com.Harbinger.Spore.Core.asmHooks.HiddenDefineHook;
 import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookResolver;
 import net.minecraft.world.entity.LivingEntity;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.InvokeDynamicInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.analysis.Analyzer;
@@ -53,6 +57,10 @@ public final class LifeCycleInvocationInspector
     private final Set<String> pendingOwners = new LinkedHashSet<>();
     private boolean jvmtiTransformerInstalled;
     private SelfTransformer jvmtiTransformer;
+    private static final ThreadLocal<LiveBytecodeCaptureSlot> ACTIVE_LIVE_CAPTURE = new ThreadLocal<>();
+    private static final SelfTransformer LIVE_CAPTURE_TRANSFORMER = new LiveBytecodeCaptureProbe();
+    private static final String LAMBDA_METAFACTORY_OWNER = "java/lang/invoke/LambdaMetafactory";
+    private static final int MAX_LAMBDA_INSPECTION_DEPTH = 2;
 
     public LifeCycleInvocationInspector() {
     }
@@ -101,7 +109,7 @@ public final class LifeCycleInvocationInspector
             LifeCycleMethod lifeCycleMethod = new LifeCycleMethod(method.name, method.desc);
             LifeCycleKind kind = classify(lifeCycleMethod);
             if (kind != null && inspected.add(lifeCycleMethod)) {
-                inspectInvocations(rootEntityClass, classNode.name, method, lifeCycleMethod);
+                inspectInvocationsWithClassNode(rootEntityClass, classNode, classNode.name, method, lifeCycleMethod);
             }
         }
     }
@@ -133,7 +141,9 @@ public final class LifeCycleInvocationInspector
                     method.name(),
                     method.desc(),
                     method.target())) {
-                pendingOwners.add(SporeDiscoveredLifeCycleMethodRegistry.normalizeOwner(method.owner()));
+                String normalizedOwner = SporeDiscoveredLifeCycleMethodRegistry.normalizeOwner(method.owner());
+                pendingOwners.add(normalizedOwner);
+                invalidateBootstrapCacheForOwner(normalizedOwner);
                 LogUtil.logf("Discovered shared lifecycle method %s.%s%s using %s/%s",
                         method.owner(),
                         method.name(),
@@ -141,6 +151,34 @@ public final class LifeCycleInvocationInspector
                         method.target().entitySource(),
                         method.target().category());
             }
+        }
+    }
+
+    private void invalidateBootstrapCacheForOwner(String normalizedOwner) {
+        if (normalizedOwner == null || normalizedOwner.isEmpty()) {
+            return;
+        }
+        try {
+            IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
+            if (jvmti == null) {
+                return;
+            }
+            Class<?>[] loaded = jvmti.getAllLoadedClasses();
+            if (loaded == null || loaded.length == 0) {
+                return;
+            }
+            List<Class<?>> matching = new ArrayList<>();
+            for (Class<?> clazz : loaded) {
+                if (clazz != null && LivingEntity.class.isAssignableFrom(clazz)
+                        && normalizedOwner.equals(SporeDiscoveredLifeCycleMethodRegistry.normalizeOwner(clazz.getName()))) {
+                    matching.add(clazz);
+                }
+            }
+            if (!matching.isEmpty()) {
+                SporeLivingEntityHealthTransformerBootstrap.INSTANCE
+                        .invalidateRetransformedCache(matching.toArray(new Class<?>[0]));
+            }
+        } catch (Throwable ignored) {
         }
     }
 
@@ -323,22 +361,39 @@ public final class LifeCycleInvocationInspector
     }
 
     private ClassNode readClassNodeBytes(Class<?> sourceClass, boolean logFailure) {
-        byte[] bytes;
+        byte[] bytes = null;
+        Throwable lastFailure = null;
         try {
-            bytes = BytecodeUtil.loadClassBytesResourceStreamFirst(sourceClass);
-        } catch (Throwable firstFailure) {
-            try {
-                bytes = BytecodeUtil.loadClassBytes(sourceClass);
-            } catch (Throwable secondFailure) {
-                if (logFailure) {
-                    LogUtil.errorf("failed to inspect lifecycle bytecode for %s, %s",
-                            sourceClass.getName(),
-                            secondFailure.getMessage());
-                }
-                return null;
-            }
+            bytes = HiddenDefineHook.getObservedHiddenClassBytes(sourceClass);
+        } catch (Throwable ignored) {
+        }
+        boolean triedLiveCapture = false;
+        if ((bytes == null || bytes.length == 0) && sourceClass.isHidden()) {
+            triedLiveCapture = true;
+            bytes = captureLiveClassBytes(sourceClass);
         }
         if (bytes == null || bytes.length == 0) {
+            try {
+                // JAR-first (bypasses tampered FileSystemProvider) with resource-stream fallback.
+                bytes = BytecodeUtil.loadClassBytes(sourceClass);
+            } catch (Throwable firstFailure) {
+                lastFailure = firstFailure;
+                try {
+                    bytes = BytecodeUtil.loadClassBytesResourceStreamFirst(sourceClass);
+                } catch (Throwable secondFailure) {
+                    lastFailure = secondFailure;
+                }
+            }
+        }
+        if ((bytes == null || bytes.length == 0) && !triedLiveCapture) {
+            bytes = captureLiveClassBytes(sourceClass);
+        }
+        if (bytes == null || bytes.length == 0) {
+            if (logFailure && lastFailure != null) {
+                LogUtil.errorf("failed to inspect lifecycle bytecode for %s, %s",
+                        sourceClass.getName(),
+                        lastFailure.getMessage());
+            }
             return null;
         }
         try {
@@ -353,6 +408,46 @@ public final class LifeCycleInvocationInspector
                         t.getMessage());
             }
             return null;
+        }
+    }
+
+    private byte[] captureLiveClassBytes(Class<?> sourceClass) {
+        if (sourceClass == null || sourceClass.isArray() || sourceClass.isPrimitive()) {
+            return null;
+        }
+        if (ACTIVE_LIVE_CAPTURE.get() != null) {
+            return null;
+        }
+        IJVNTIPointer jvmti;
+        try {
+            jvmti = JVMTIPointerUtil.newInstance();
+        } catch (Throwable ignored) {
+            return null;
+        }
+        if (jvmti == null || !jvmti.hasExactClassReferences() || !jvmti.isRetransformClassesSupported()) {
+            return null;
+        }
+        try {
+            jvmti.addTransformer(LiveBytecodeCaptureProbe.class, LIVE_CAPTURE_TRANSFORMER);
+            if (!jvmti.isTransformerHookInstalled()) {
+                return null;
+            }
+        } catch (Throwable ignored) {
+            return null;
+        }
+        String normalizedTarget = SporeDiscoveredLifeCycleMethodRegistry.normalizeOwner(sourceClass.getName());
+        LiveBytecodeCaptureSlot slot = new LiveBytecodeCaptureSlot(sourceClass.getClassLoader(), normalizedTarget);
+        ACTIVE_LIVE_CAPTURE.set(slot);
+        try {
+            HiddenRetransformCoordinator.INSTANCE.retransform(jvmti, sourceClass);
+            if (slot.captured != null && slot.captured.length > 0 && sourceClass.isHidden()) {
+                HiddenDefineHook.recordObservedHiddenClassBytes(sourceClass, slot.captured);
+            }
+            return slot.captured;
+        } catch (Throwable ignored) {
+            return slot.captured;
+        } finally {
+            ACTIVE_LIVE_CAPTURE.remove();
         }
     }
 
@@ -476,14 +571,50 @@ public final class LifeCycleInvocationInspector
                                     String className,
                                     MethodNode method,
                                     LifeCycleMethod lifeCycleMethod) {
+        inspectInvocationsWithClassNode(rootEntityClass, null, className, method, lifeCycleMethod);
+    }
+
+    private void inspectInvocationsWithClassNode(Class<?> rootEntityClass,
+                                                 ClassNode declaringClassNode,
+                                                 String className,
+                                                 MethodNode method,
+                                                 LifeCycleMethod lifeCycleMethod) {
         LifeCycleKind lifeCycleKind = classify(lifeCycleMethod);
         if (lifeCycleKind == null) {
             return;
         }
         BooleanLifeCycleMethod booleanLifeCycleMethod = exactBooleanLifeCycleMethod(lifeCycleMethod);
+        inspectInvocationsInternal(
+                rootEntityClass,
+                declaringClassNode,
+                className,
+                method,
+                lifeCycleKind,
+                booleanLifeCycleMethod,
+                null,
+                Collections.newSetFromMap(new IdentityHashMap<>()),
+                0
+        );
+    }
+
+    private void inspectInvocationsInternal(Class<?> rootEntityClass,
+                                            ClassNode declaringClassNode,
+                                            String className,
+                                            MethodNode method,
+                                            LifeCycleKind lifeCycleKind,
+                                            BooleanLifeCycleMethod booleanLifeCycleMethod,
+                                            BitSet explicitThisParameterSlots,
+                                            Set<MethodNode> visitedMethods,
+                                            int depth) {
+        if (method == null || method.instructions == null || !visitedMethods.add(method)) {
+            return;
+        }
         Frame<BasicValue>[] frames;
         try {
-            Analyzer<BasicValue> analyzer = new Analyzer<>(new ThisTrackingInterpreter());
+            ThisTrackingInterpreter interpreter = explicitThisParameterSlots == null
+                    ? new ThisTrackingInterpreter()
+                    : new ThisTrackingInterpreter(explicitThisParameterSlots);
+            Analyzer<BasicValue> analyzer = new Analyzer<>(interpreter);
             frames = analyzer.analyze(className, method);
         } catch (AnalyzerException | RuntimeException e) {
             LogUtil.errorf("failed to analyze lifecycle method %s.%s%s, %s",
@@ -498,6 +629,22 @@ public final class LifeCycleInvocationInspector
         for (AbstractInsnNode instruction = method.instructions.getFirst();
              instruction != null;
              instruction = instruction.getNext(), instructionIndex++) {
+            Frame<BasicValue> frame = instructionIndex < frames.length ? frames[instructionIndex] : null;
+            if (instruction instanceof InvokeDynamicInsnNode indy) {
+                inspectInvokeDynamicInvocation(
+                        rootEntityClass,
+                        declaringClassNode,
+                        className,
+                        method,
+                        indy,
+                        frame,
+                        lifeCycleKind,
+                        booleanLifeCycleMethod,
+                        visitedMethods,
+                        depth
+                );
+                continue;
+            }
             if (!(instruction instanceof MethodInsnNode call)) {
                 continue;
             }
@@ -527,7 +674,6 @@ public final class LifeCycleInvocationInspector
                     && directStaticCategory == null) {
                 continue;
             }
-            Frame<BasicValue> frame = instructionIndex < frames.length ? frames[instructionIndex] : null;
             InvocationStackLayout stackLayout = invocationStackLayout(frame, argumentTypes, instanceCall);
             if (stackLayout == null) {
                 continue;
@@ -561,6 +707,309 @@ public final class LifeCycleInvocationInspector
                 );
             }
         }
+    }
+
+    private void inspectInvokeDynamicInvocation(Class<?> rootEntityClass,
+                                                ClassNode declaringClassNode,
+                                                String className,
+                                                MethodNode enclosingMethod,
+                                                InvokeDynamicInsnNode indy,
+                                                Frame<BasicValue> frame,
+                                                LifeCycleKind lifeCycleKind,
+                                                BooleanLifeCycleMethod booleanLifeCycleMethod,
+                                                Set<MethodNode> visitedMethods,
+                                                int depth) {
+        if (indy == null || indy.bsm == null || indy.bsmArgs == null || indy.bsmArgs.length == 0 || frame == null) {
+            return;
+        }
+        Type[] callSiteArgs;
+        Type callSiteReturn;
+        try {
+            callSiteArgs = Type.getArgumentTypes(indy.desc);
+            callSiteReturn = Type.getReturnType(indy.desc);
+        } catch (IllegalArgumentException ignored) {
+            return;
+        }
+        InvocationStackLayout callSiteLayout = invocationStackLayout(frame, callSiteArgs, false);
+        if (callSiteLayout == null) {
+            return;
+        }
+
+        if (LAMBDA_METAFACTORY_OWNER.equals(indy.bsm.getOwner())) {
+            if (indy.bsmArgs.length < 2 || !(indy.bsmArgs[1] instanceof Handle implHandle)) {
+                return;
+            }
+            inspectLambdaMetafactoryHandle(
+                    rootEntityClass,
+                    declaringClassNode,
+                    className,
+                    implHandle,
+                    callSiteArgs,
+                    frame,
+                    callSiteLayout,
+                    lifeCycleKind,
+                    visitedMethods,
+                    depth
+            );
+            return;
+        }
+
+        // Custom invokedynamic call-site (e.g. obfuscated static/virtual dispatch):
+        // inspect any Handle target inside bsmArgs matching the call-site stack arguments.
+        boolean callSiteBoolean = callSiteReturn.getSort() == Type.BOOLEAN;
+        BooleanPolarity cachedPolarity = null;
+        boolean polarityComputed = false;
+        for (Object arg : indy.bsmArgs) {
+            if (!(arg instanceof Handle handle)) {
+                continue;
+            }
+            int tag = handle.getTag();
+            boolean isStaticHandle = tag == Opcodes.H_INVOKESTATIC;
+            boolean isInstanceHandle = tag == Opcodes.H_INVOKEVIRTUAL
+                    || tag == Opcodes.H_INVOKEINTERFACE
+                    || tag == Opcodes.H_INVOKESPECIAL;
+            if (!isStaticHandle && !isInstanceHandle) {
+                continue;
+            }
+            Type handleReturn;
+            Type[] handleArgs;
+            try {
+                handleReturn = Type.getReturnType(handle.getDesc());
+                handleArgs = Type.getArgumentTypes(handle.getDesc());
+            } catch (IllegalArgumentException ignored) {
+                continue;
+            }
+            boolean booleanReturn = handleReturn.getSort() == Type.BOOLEAN;
+            LifeCycleMethodCategory directStaticCategory = isStaticHandle
+                    ? directStaticCategory(lifeCycleKind, handle.getName(), handleReturn)
+                    : null;
+            if (!booleanReturn && directStaticCategory == null && !isStrictFrequencyHealthReturnType(handleReturn)) {
+                continue;
+            }
+            if (booleanReturn && booleanLifeCycleMethod == null && directStaticCategory == null) {
+                continue;
+            }
+
+            BooleanPolarity polarity = null;
+            if (booleanReturn && directStaticCategory == null) {
+                if (!callSiteBoolean) {
+                    continue;
+                }
+                if (!polarityComputed) {
+                    cachedPolarity = BooleanPolarityAnalyzer.analyze(enclosingMethod, indy, frame);
+                    polarityComputed = true;
+                }
+                polarity = cachedPolarity;
+            }
+
+            if (isStaticHandle) {
+                if (handleArgs.length != callSiteArgs.length) {
+                    continue;
+                }
+                MethodInsnNode syntheticCall = new MethodInsnNode(
+                        Opcodes.INVOKESTATIC,
+                        handle.getOwner(),
+                        handle.getName(),
+                        handle.getDesc(),
+                        handle.isInterface()
+                );
+                inspectStaticInvocation(
+                        syntheticCall,
+                        handleArgs,
+                        frame,
+                        callSiteLayout,
+                        lifeCycleKind,
+                        directStaticCategory,
+                        booleanLifeCycleMethod,
+                        polarity,
+                        booleanReturn
+                );
+            } else {
+                if (callSiteArgs.length != handleArgs.length + 1) {
+                    continue;
+                }
+                int[] shiftedArgIndexes = Arrays.copyOfRange(
+                        callSiteLayout.argumentStackIndexes(),
+                        1,
+                        callSiteLayout.argumentStackIndexes().length
+                );
+                InvocationStackLayout instanceLayout = new InvocationStackLayout(
+                        callSiteLayout.argumentStackIndexes()[0],
+                        shiftedArgIndexes
+                );
+                int opcode = tag == Opcodes.H_INVOKEINTERFACE ? Opcodes.INVOKEINTERFACE : Opcodes.INVOKEVIRTUAL;
+                MethodInsnNode syntheticCall = new MethodInsnNode(
+                        opcode,
+                        handle.getOwner(),
+                        handle.getName(),
+                        handle.getDesc(),
+                        handle.isInterface()
+                );
+                inspectInstanceInvocation(
+                        rootEntityClass,
+                        syntheticCall,
+                        frame,
+                        instanceLayout,
+                        lifeCycleKind,
+                        booleanLifeCycleMethod,
+                        polarity,
+                        booleanReturn
+                );
+            }
+        }
+    }
+
+    private void inspectLambdaMetafactoryHandle(Class<?> rootEntityClass,
+                                                ClassNode declaringClassNode,
+                                                String className,
+                                                Handle implHandle,
+                                                Type[] capturedArgs,
+                                                Frame<BasicValue> frame,
+                                                InvocationStackLayout callSiteLayout,
+                                                LifeCycleKind lifeCycleKind,
+                                                Set<MethodNode> visitedMethods,
+                                                int depth) {
+        int tag = implHandle.getTag();
+        boolean isStaticHandle = tag == Opcodes.H_INVOKESTATIC;
+        boolean isInstanceHandle = tag == Opcodes.H_INVOKEVIRTUAL
+                || tag == Opcodes.H_INVOKEINTERFACE
+                || tag == Opcodes.H_INVOKESPECIAL;
+        if (!isStaticHandle && !isInstanceHandle) {
+            return;
+        }
+
+        // If the lambda body is a synthetic method inside the same declaring class capturing `this`,
+        // follow it (depth-bounded) to inspect calls inside the lambda body.
+        if (declaringClassNode != null
+                && depth < MAX_LAMBDA_INSPECTION_DEPTH
+                && declaringClassNode.name.equals(implHandle.getOwner())) {
+            MethodNode lambdaMethod = findDeclaredMethod(declaringClassNode, implHandle.getName(), implHandle.getDesc());
+            if (lambdaMethod != null && (lambdaMethod.access & Opcodes.ACC_SYNTHETIC) != 0) {
+                BitSet thisSlots = computeCapturedThisParameterSlots(lambdaMethod, isStaticHandle, capturedArgs, frame, callSiteLayout);
+                if (!thisSlots.isEmpty()) {
+                    inspectInvocationsInternal(
+                            rootEntityClass,
+                            declaringClassNode,
+                            className,
+                            lambdaMethod,
+                            lifeCycleKind,
+                            null,
+                            thisSlots,
+                            visitedMethods,
+                            depth + 1
+                    );
+                }
+                return;
+            }
+        }
+
+        Type implReturn;
+        Type[] implArgs;
+        try {
+            implReturn = Type.getReturnType(implHandle.getDesc());
+            implArgs = Type.getArgumentTypes(implHandle.getDesc());
+        } catch (IllegalArgumentException ignored) {
+            return;
+        }
+        boolean booleanReturn = implReturn.getSort() == Type.BOOLEAN;
+        if (isStaticHandle) {
+            LifeCycleMethodCategory directStaticCategory = directStaticCategory(lifeCycleKind, implHandle.getName(), implReturn);
+            if (booleanReturn && directStaticCategory == null) {
+                return;
+            }
+            if (!booleanReturn && directStaticCategory == null && !isStrictFrequencyHealthReturnType(implReturn)) {
+                return;
+            }
+            int limit = Math.min(capturedArgs.length, implArgs.length);
+            if (limit <= 0) {
+                return;
+            }
+            MethodInsnNode syntheticCall = new MethodInsnNode(
+                    Opcodes.INVOKESTATIC,
+                    implHandle.getOwner(),
+                    implHandle.getName(),
+                    implHandle.getDesc(),
+                    implHandle.isInterface()
+            );
+            int[] boundStackIndexes = Arrays.copyOf(callSiteLayout.argumentStackIndexes(), limit);
+            Type[] boundArgTypes = Arrays.copyOf(implArgs, limit);
+            inspectStaticInvocation(
+                    syntheticCall,
+                    boundArgTypes,
+                    frame,
+                    new InvocationStackLayout(-1, boundStackIndexes),
+                    lifeCycleKind,
+                    directStaticCategory,
+                    null,
+                    null,
+                    booleanReturn
+            );
+        } else if (!booleanReturn && isStrictFrequencyHealthReturnType(implReturn) && capturedArgs.length >= 1) {
+            int[] boundArgIndexes = Arrays.copyOfRange(
+                    callSiteLayout.argumentStackIndexes(),
+                    1,
+                    callSiteLayout.argumentStackIndexes().length
+            );
+            InvocationStackLayout instanceLayout = new InvocationStackLayout(
+                    callSiteLayout.argumentStackIndexes()[0],
+                    boundArgIndexes
+            );
+            int opcode = tag == Opcodes.H_INVOKEINTERFACE ? Opcodes.INVOKEINTERFACE : Opcodes.INVOKEVIRTUAL;
+            MethodInsnNode syntheticCall = new MethodInsnNode(
+                    opcode,
+                    implHandle.getOwner(),
+                    implHandle.getName(),
+                    implHandle.getDesc(),
+                    implHandle.isInterface()
+            );
+            inspectInstanceInvocation(
+                    rootEntityClass,
+                    syntheticCall,
+                    frame,
+                    instanceLayout,
+                    lifeCycleKind,
+                    null,
+                    null,
+                    false
+            );
+        }
+    }
+
+    private MethodNode findDeclaredMethod(ClassNode classNode, String name, String desc) {
+        if (classNode == null || classNode.methods == null) {
+            return null;
+        }
+        for (MethodNode candidate : classNode.methods) {
+            if (name.equals(candidate.name) && desc.equals(candidate.desc)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private BitSet computeCapturedThisParameterSlots(MethodNode lambdaMethod,
+                                                     boolean isStaticHandle,
+                                                     Type[] capturedArgs,
+                                                     Frame<BasicValue> frame,
+                                                     InvocationStackLayout callSiteLayout) {
+        BitSet slots = new BitSet();
+        int[] stackIndexes = callSiteLayout.argumentStackIndexes();
+        if (!isStaticHandle) {
+            if (capturedArgs.length > 0 && ThisTrackingInterpreter.isThis(frame.getStack(stackIndexes[0]))) {
+                slots.set(0);
+            }
+            return slots;
+        }
+        Type[] lambdaParams = Type.getArgumentTypes(lambdaMethod.desc);
+        int localSlot = 0;
+        int limit = Math.min(capturedArgs.length, lambdaParams.length);
+        for (int i = 0; i < limit; i++) {
+            if (ThisTrackingInterpreter.isThis(frame.getStack(stackIndexes[i]))) {
+                slots.set(localSlot);
+            }
+            localSlot += lambdaParams[i].getSize();
+        }
+        return slots;
     }
 
     private void inspectStaticInvocation(MethodInsnNode call,
@@ -1129,12 +1578,25 @@ public final class LifeCycleInvocationInspector
     }
 
     private static final class ThisTrackingInterpreter extends BasicInterpreter {
+        private final BitSet explicitThisParameterSlots;
+
         private ThisTrackingInterpreter() {
+            this(null);
+        }
+
+        private ThisTrackingInterpreter(BitSet explicitThisParameterSlots) {
             super(Opcodes.ASM9);
+            this.explicitThisParameterSlots = explicitThisParameterSlots;
         }
 
         @Override
         public BasicValue newParameterValue(boolean isInstanceMethod, int local, Type type) {
+            if (explicitThisParameterSlots != null) {
+                if (local >= 0 && explicitThisParameterSlots.get(local)) {
+                    return new ThisTrackingValue(type, true);
+                }
+                return super.newParameterValue(isInstanceMethod, local, type);
+            }
             if (isInstanceMethod && local == 0) {
                 return new ThisTrackingValue(type, true);
             }
@@ -1162,6 +1624,41 @@ public final class LifeCycleInvocationInspector
 
         private static boolean isThis(BasicValue value) {
             return value instanceof ThisTrackingValue tracked && tracked.thisValue;
+        }
+    }
+
+    private static final class LiveBytecodeCaptureSlot {
+        private final ClassLoader targetLoader;
+        private final String normalizedTargetOwner;
+        private byte[] captured;
+
+        private LiveBytecodeCaptureSlot(ClassLoader targetLoader, String normalizedTargetOwner) {
+            this.targetLoader = targetLoader;
+            this.normalizedTargetOwner = normalizedTargetOwner;
+        }
+    }
+
+    private static final class LiveBytecodeCaptureProbe implements SelfTransformer {
+        @Override
+        public byte[] transformClassByte(ClassLoader loader, String className, byte[] classfileBuffer) {
+            LiveBytecodeCaptureSlot slot = ACTIVE_LIVE_CAPTURE.get();
+            if (slot == null || classfileBuffer == null || classfileBuffer.length == 0) {
+                return null;
+            }
+            if (slot.captured != null) {
+                return null;
+            }
+            if (slot.targetLoader != loader) {
+                return null;
+            }
+            if (className != null && slot.normalizedTargetOwner != null) {
+                String normalized = SporeDiscoveredLifeCycleMethodRegistry.normalizeOwner(className);
+                if (!slot.normalizedTargetOwner.equals(normalized)) {
+                    return null;
+                }
+            }
+            slot.captured = classfileBuffer.clone();
+            return null;
         }
     }
 

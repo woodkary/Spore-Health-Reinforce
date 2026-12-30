@@ -8,4 +8,6 @@ public interface IUnsafePutHook {
     boolean isSporeModTarget(Object target);
 
     boolean isSporeWrapperTarget(Object target);
+
+    boolean isSporeWrapperHeaderWrite(Object target, long offset, int widthBytes);
 }

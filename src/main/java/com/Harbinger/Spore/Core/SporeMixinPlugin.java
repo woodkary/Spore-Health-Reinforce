@@ -3,12 +3,14 @@ package com.Harbinger.Spore.Core;
 import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.agents.transformers.InstrumentationImplTransformUtil;
+import com.Harbinger.Spore.Core.agents.transformers.SporeSelfIntegrityTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeUnsafePutTransformer;
 import com.Harbinger.Spore.Core.asmHooks.HiddenDefineHook;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.transformation.SporeEarlyTransformation;
+import com.Harbinger.Spore.Core.utils.transformation.SporeFileSystemIntegrityGuard;
 import com.Harbinger.Spore.Core.utils.transformation.transBootStrap.ITransformationBootStrap;
 import com.Harbinger.Spore.Core.utils.transformation.transBootStrap.SporeTransformationBootStrap;
 import cpw.mods.modlauncher.LaunchPluginHandler;
@@ -76,6 +78,17 @@ public final class SporeMixinPlugin implements IMixinConfigPlugin {
             }
         } catch (Throwable e) {
             LogUtil.errorf("failed to install native JVMTI filter, %s", e.getMessage());
+        }
+        // Repair any UnionFileSystemProvider / ModuleReference tampering installed after MC-BOOTSTRAP
+        // and ensure stream-layer integrity guard is armed in the game layer as well.
+        try {
+            SporeFileSystemIntegrityGuard.scanAndRestoreAll();
+        } catch (Throwable ignored) {
+        }
+        try {
+            SporeSelfIntegrityTransformer.INSTANCE.ensureInstalled();
+        } catch (Throwable e) {
+            LogUtil.errorf("failed to install SporeSelfIntegrityTransformer, %s", e.getMessage());
         }
         if(classLoader!=null) {
             try {

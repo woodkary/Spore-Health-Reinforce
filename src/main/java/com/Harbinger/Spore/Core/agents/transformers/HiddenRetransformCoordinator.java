@@ -4,8 +4,11 @@ import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
 import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.sun.jna.NativeLibrary;
 import com.sun.jna.Pointer;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
 import sun.misc.Unsafe;
 
+import java.lang.invoke.MethodHandles;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
@@ -273,16 +276,27 @@ public final class HiddenRetransformCoordinator {
                         accessFlags = entry.getLong(offsetOffset);
                     }
                 }
-                if (mirrorKlass != 16L || accessFlags != 164L) {
-                    throw new UnsupportedOperationException("Unsupported verified Class/Klass offsets: "
+                if (mirrorKlass < 8L || mirrorKlass > 256L || (mirrorKlass & 7L) != 0L
+                        || accessFlags < 8L || accessFlags > 1024L || (accessFlags & 3L) != 0L) {
+                    throw new UnsupportedOperationException("Unsupported Class/Klass offsets: "
                             + mirrorKlass + "/" + accessFlags);
                 }
                 for (Class<?> ordinary : new Class<?>[]{Object.class, String.class, HiddenRetransformCoordinator.class}) {
                     long klass = unsafe.getLong(ordinary, mirrorKlass);
-                    if (klass < 65536L || (klass & 7L) != 0
+                    if (ordinary.isHidden() || klass < 65536L || (klass & 7L) != 0
                             || (unsafe.getInt(klass + accessFlags) & HIDDEN) != 0) {
                         throw new UnsupportedOperationException("HotSpot Klass layout sanity check failed");
                     }
+                }
+                Class<?> hiddenProbe = createHiddenProbeClass();
+                if (hiddenProbe == null || !hiddenProbe.isHidden()) {
+                    throw new UnsupportedOperationException("Could not create hidden probe class to verify Klass offsets");
+                }
+                long hiddenKlass = unsafe.getLong(hiddenProbe, mirrorKlass);
+                if (hiddenKlass < 65536L || (hiddenKlass & 7L) != 0L
+                        || (unsafe.getInt(hiddenKlass + accessFlags) & HIDDEN) == 0) {
+                    throw new UnsupportedOperationException("HotSpot hidden Klass offset verification failed: "
+                            + mirrorKlass + "/" + accessFlags);
                 }
                 long[] nativeLayout = {
                         mirrorKlass, accessFlags, offset(offsets, "Klass::_name"),
@@ -299,6 +313,27 @@ public final class HiddenRetransformCoordinator {
                 return new Layout(null, -1L, -1L, null, failure.toString());
             }
             return layout;
+        }
+    }
+
+    private static Class<?> createHiddenProbeClass() {
+        try {
+            Runnable lambda = () -> { };
+            Class<?> lambdaClass = lambda.getClass();
+            if (lambdaClass.isHidden()) {
+                return lambdaClass;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            String probeName = HiddenRetransformCoordinator.class.getPackageName().replace('.', '/')
+                    + "/HiddenOffsetProbe";
+            ClassWriter writer = new ClassWriter(0);
+            writer.visit(Opcodes.V17, Opcodes.ACC_FINAL, probeName, null, "java/lang/Object", null);
+            writer.visitEnd();
+            return MethodHandles.lookup().defineHiddenClass(writer.toByteArray(), false).lookupClass();
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 

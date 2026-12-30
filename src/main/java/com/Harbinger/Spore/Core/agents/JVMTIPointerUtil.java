@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Core.agents;
 
+import com.Harbinger.Spore.Core.agents.transformers.RetransformCallbackObserver;
 import com.Harbinger.Spore.Core.agents.transformers.SelfTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeNativeBridge;
 import com.Harbinger.Spore.Core.jvmti.JvmtiMethod;
@@ -56,6 +57,7 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
     private volatile boolean capabilitiesAdded;
     private volatile boolean eventCallbacksSet;
     private volatile boolean classFileLoadHookEnabled;
+    private volatile DefineClass0Callback defineClass0Callback;
     private ClassFileLoadHookCallback classFileLoadHookCallback;
     private JvmtiEventCallbacks eventCallbacks;
 
@@ -122,8 +124,102 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
     @Override
     public boolean canRepairHiddenClassSelfReferences() {
         if (!nativeBackend) return false;
-        try { return hiddenClassRepairVersion0() == 1; }
+        try { return hiddenClassRepairVersion0() >= 1; }
         catch (LinkageError unavailable) { return false; }
+    }
+
+    @Override
+    public boolean reassertClassFileLoadHook() {
+        if (nativeBackend) {
+            try {
+                if (reassertClassFileLoadHook0()) {
+                    classFileLoadHookEnabled = true;
+                    return true;
+                }
+            } catch (UnsatisfiedLinkError ignored) {
+            } catch (Throwable failure) {
+                LogUtil.errorf("Native CFLH re-assertion failed: %s", failure.getMessage());
+            }
+        }
+        setEventNotificationMode();
+        return isTransformerHookInstalled();
+    }
+
+    @Override
+    public boolean installDefineClass0Hook(DefineClass0Callback callback) {
+        if (!nativeBackend || callback == null) {
+            return false;
+        }
+        this.defineClass0Callback = callback;
+        try {
+            return installDefineClass0Hook0(this);
+        } catch (UnsatisfiedLinkError missing) {
+            LogUtil.errorf("Native defineClass0 hook unavailable in bridge: %s", missing.getMessage());
+            return false;
+        } catch (Throwable failure) {
+            LogUtil.errorf("Failed to install native defineClass0 hook: %s", failure.getMessage());
+            return false;
+        }
+    }
+
+    @Override
+    public boolean isDefineClass0HookInstalled() {
+        if (!nativeBackend) {
+            return false;
+        }
+        try {
+            return isDefineClass0HookInstalled0();
+        } catch (UnsatisfiedLinkError missing) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean isJniTableIntact() {
+        if (!nativeBackend) {
+            return true;
+        }
+        try {
+            return isJniTableIntact0();
+        } catch (UnsatisfiedLinkError missing) {
+            return true;
+        }
+    }
+
+    @SuppressWarnings("unused") // Invoked from native spore_defineClass0_hook
+    byte[] onBeforeDefineClass0(ClassLoader loader,
+                                Class<?> lookup,
+                                String name,
+                                byte[] bytes,
+                                int off,
+                                int len,
+                                boolean initialize,
+                                int flags) {
+        DefineClass0Callback cb = this.defineClass0Callback;
+        if (cb == null) {
+            return null;
+        }
+        try {
+            return cb.onBeforeDefine(loader, lookup, name, bytes, off, len, initialize, flags);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    @SuppressWarnings("unused") // Invoked from native spore_defineClass0_hook
+    void onAfterDefineClass0(Class<?> definedClass,
+                             String name,
+                             byte[] bytes,
+                             int off,
+                             int len) {
+        DefineClass0Callback cb = this.defineClass0Callback;
+        if (cb == null || definedClass == null) {
+            return;
+        }
+        try {
+            cb.onAfterDefine(definedClass, name, bytes, off, len);
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override
@@ -444,6 +540,15 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
                     modified = true;
                 }
             }
+            RetransformRequest request = activeRequest.get();
+            if (request != null && RetransformCallbackObserver.isObserving()) {
+                Class<?> matchedTarget = request.findTarget(loader, className);
+                if (matchedTarget != null) {
+                    RetransformCallbackObserver.recordConfirmedClass(matchedTarget);
+                } else {
+                    RetransformCallbackObserver.recordCallback(loader, className, modified);
+                }
+            }
             return modified ? current : null;
         } catch (Throwable t) {
             RetransformRequest request = activeRequest.get();
@@ -495,6 +600,8 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
         if (!nativeBackend || classFileLoadHookEnabled) {
             return;
         }
+        // Pre-load observer before enabling JVMTI ClassFileLoadHook so CFLH never triggers its class load.
+        RetransformCallbackObserver.isObserving();
         if (installTransformerHookNative(this)) {
             eventCallbacksSet = true;
             classFileLoadHookEnabled = true;
@@ -693,6 +800,14 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
     private static native boolean installJvmtiFilter0(String[] protectedPrefixes, int mode);
 
     private static native boolean isJvmtiFilterInstalled0();
+
+    private static native boolean installDefineClass0Hook0(JVMTIPointerUtil owner);
+
+    private static native boolean isDefineClass0HookInstalled0();
+
+    private static native boolean reassertClassFileLoadHook0();
+
+    private static native boolean isJniTableIntact0();
 
     private JvmtiCapabilities getCapabilities() {
         Function getCapabilities = getFunction(JvmtiMethod.GET_CAPABILITIES);

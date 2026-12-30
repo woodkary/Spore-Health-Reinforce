@@ -81,7 +81,9 @@ public class BytecodeUtil {
 
         bootstrapping.add(key);
         try {
-            byte[] selfBytes = loadClassBytes(className);
+            byte[] selfBytes = className != null && className.startsWith("com.Harbinger.Spore.")
+                    ? loadClassBytesJarFirst(className)
+                    : loadClassBytes(className);
             if (selfBytes != null && selfBytes.length > 0) {
                 Class<?> hidden = ClassUtil.deffineneHiddenClazz(BytecodeUtil.class, selfBytes, true);
                 if (hidden != null) {
@@ -236,9 +238,9 @@ public class BytecodeUtil {
     }
     public static byte[] loadClassBytesJarFirst(String className) throws IOException {
         String resourceName = className.replace('.', '/') + ".class";
-        byte[] jarBytes = loadClassBytesFromJar(BytecodeUtil.class, className);
-        if (jarBytes != null && jarBytes.length > 0) {
-            return jarBytes;
+        byte[] directBytes = loadClassBytesFromCodeSourceQuietly(BytecodeUtil.class, className);
+        if (directBytes != null && directBytes.length > 0) {
+            return directBytes;
         }
         InputStream is = openResourceStream(BytecodeUtil.class.getClassLoader(), resourceName);
         if (is != null) {
@@ -254,6 +256,106 @@ public class BytecodeUtil {
         }
         LogUtil.errorf("failed to load class by bytes from ResourceStream and jar: %s class", className);
         throw new IOException("Cannot find resource: " + resourceName);
+    }
+
+    /**
+     * Reads class bytes directly from the defining class's JAR file or local classes directory,
+     * bypassing {@code UnionFileSystemProvider}, {@code ModuleReference}, and {@code ClassLoader}
+     * resource streams. Returns {@code null} quietly if unavailable.
+     */
+    public static byte[] loadClassBytesFromCodeSourceQuietly(Class<?> ownerClass, String className) {
+        if (ownerClass == null || className == null || className.isBlank()) {
+            return null;
+        }
+        try {
+            CodeSource codeSource = ownerClass.getProtectionDomain() == null
+                    ? null : ownerClass.getProtectionDomain().getCodeSource();
+            if (codeSource == null) {
+                return null;
+            }
+            URL url = codeSource.getLocation();
+            if (url == null) {
+                return null;
+            }
+            String classPath = className.replace('.', '/') + ".class";
+            if ("file".equalsIgnoreCase(url.getProtocol())) {
+                try {
+                    File loc = new File(url.toURI());
+                    if (loc.isDirectory()) {
+                        File directFile = new File(loc, classPath);
+                        if (directFile.isFile()) {
+                            return loadFromFile(directFile);
+                        }
+                        return null;
+                    }
+                    if (isJarLikeFile(loc)) {
+                        return readEntryFromJarQuietly(loc, classPath);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            File jarFile = resolveJarFileFromCodeSourceQuietly(url);
+            if (jarFile != null) {
+                return readEntryFromJarQuietly(jarFile, classPath);
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static byte[] readEntryFromJarQuietly(File jarFile, String entryPath) {
+        try (JarFile jar = new JarFile(jarFile)) {
+            JarEntry entry = jar.getJarEntry(entryPath);
+            if (entry == null) {
+                return null;
+            }
+            try (InputStream is = jar.getInputStream(entry)) {
+                return readAllBytes(is);
+            }
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static File resolveJarFileFromCodeSourceQuietly(URL url) {
+        if (url == null) {
+            return null;
+        }
+        try {
+            if ("file".equalsIgnoreCase(url.getProtocol())) {
+                File f = new File(url.toURI());
+                if (isJarLikeFile(f)) {
+                    return f;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            String external = url.toExternalForm();
+            String decoded = URLDecoder.decode(external, StandardCharsets.UTF_8);
+            int jarIdx = decoded.toLowerCase(Locale.ROOT).indexOf(".jar");
+            if (jarIdx < 0) {
+                return null;
+            }
+            String jarPart = normalizeJarLocationPrefix(decoded.substring(0, jarIdx + 4));
+            File jarFile;
+            if (jarPart.startsWith("file:")) {
+                try {
+                    jarFile = new File(new URL(jarPart).toURI());
+                } catch (URISyntaxException | IllegalArgumentException ex) {
+                    String path = jarPart.substring("file:".length());
+                    if (path.startsWith("/") && path.length() >= 3 && Character.isLetter(path.charAt(1)) && path.charAt(2) == ':') {
+                        path = path.substring(1);
+                    }
+                    jarFile = new File(path);
+                }
+            } else {
+                jarFile = new File(jarPart);
+            }
+            return isJarLikeFile(jarFile) ? jarFile : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private static InputStream tryOpenBootstrapClassStream(String resourceName) {

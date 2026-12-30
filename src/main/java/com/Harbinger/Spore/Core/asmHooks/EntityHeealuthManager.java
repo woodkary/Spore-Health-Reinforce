@@ -267,6 +267,13 @@ public final class EntityHeealuthManager implements IEntityHealth {
     public void setHeealtthDeltaLocal(LivingEntity entity,float delta){
         heaalthDeltaMap.actualPut(entity,FloatEntry.INSTANCE.newInstance(delta));
     }
+    @Override
+    public float getMaaxxHeaaltsh(float initialHealth, Object entity) {
+        if (entity instanceof LivingEntity liv) {
+            return getMaaxxHeaaltsh(liv, initialHealth);
+        }
+        return initialHealth;
+    }
     public float getMaaxxHeaaltsh(float initialHealth,Entity entity){
         if(entity instanceof LivingEntity liv){
             return getMaaxxHeaaltsh(liv,initialHealth);
@@ -704,6 +711,13 @@ public final class EntityHeealuthManager implements IEntityHealth {
         }
         if(hasSporeDeadFlag(entity)){
             return 0.0f;
+        }
+        return initialHealth;
+    }
+    @Override
+    public double getMaaxxHeaaltsh(double initialHealth, Object entity) {
+        if (entity instanceof LivingEntity liv) {
+            return getMaaxxHeaaltsh(liv, initialHealth);
         }
         return initialHealth;
     }

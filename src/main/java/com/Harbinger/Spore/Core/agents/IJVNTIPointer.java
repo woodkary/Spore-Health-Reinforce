@@ -36,6 +36,38 @@ public interface IJVNTIPointer {
 
     default boolean isJvmtiFilterInstalled() { return false; }
 
+    /** Re-asserts ClassFileLoadHook notification (DISABLE -> ENABLE) to self-heal silenced JVMTI flags. */
+    default boolean reassertClassFileLoadHook() {
+        setEventNotificationMode();
+        return isTransformerHookInstalled();
+    }
+
+    /** Callback receiving native ClassLoader.defineClass0 interceptions before/after class creation. */
+    interface DefineClass0Callback {
+        byte[] onBeforeDefine(ClassLoader loader,
+                              Class<?> lookup,
+                              String name,
+                              byte[] bytes,
+                              int off,
+                              int len,
+                              boolean initialize,
+                              int flags);
+
+        void onAfterDefine(Class<?> definedClass,
+                           String name,
+                           byte[] effectiveBytes,
+                           int off,
+                           int len);
+    }
+
+    /** Installs native RegisterNatives hook on java.lang.ClassLoader.defineClass0. */
+    default boolean installDefineClass0Hook(DefineClass0Callback callback) { return false; }
+
+    default boolean isDefineClass0HookInstalled() { return false; }
+
+    /** Returns true if current JNIEnv function pointers remain inside jvm.dll. */
+    default boolean isJniTableIntact() { return true; }
+
     /** Called only inside the shared coordinator's verified, single-class window. */
     default IJVNTIPointer retransformHiddenClass(Class<?> target, long klass, long[] layout) {
         throw new UnsupportedOperationException("Native hidden self-reference repair is unavailable");

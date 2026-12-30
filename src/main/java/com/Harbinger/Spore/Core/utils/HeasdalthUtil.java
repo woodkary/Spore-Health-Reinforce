@@ -229,7 +229,9 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
         if(superClasses!=null) {
             currentAndAllSuperClasses.addAll(Arrays.asList(superClasses));
         }
-        TickableLivingRetransformManager.INSTANCE.add(LivingEntityRetransformationTask.Strategy.MIXED,currentAndAllSuperClasses.toArray(new Class<?>[0]));
+        Class<?>[] unresolvedTargets = currentAndAllSuperClasses.toArray(new Class<?>[0]);
+        SporeLivingEntityHealthTransformerBootstrap.INSTANCE.invalidateRetransformedCache(unresolvedTargets);
+        TickableLivingRetransformManager.INSTANCE.add(LivingEntityRetransformationTask.Strategy.MIXED, unresolvedTargets);
     }
 
     private boolean isInvokeAllRetransformStrategyEnabled() {
