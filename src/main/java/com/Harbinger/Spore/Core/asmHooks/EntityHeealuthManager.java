@@ -41,7 +41,7 @@ public final class EntityHeealuthManager implements IEntityHealth {
     private static final int REMOVE_ENTITIES_COUNT=10;
     private static final int MAX_QUEUE_SIZE=1000;
     private static final int MAX_OBJECT_HEALTH_DEPTH=4;
-    private static final String SPORE_DEAD_FLAG = "SporeDeeaadfd";
+    public static final String SPORE_DEAD_FLAG = "SporeDeeaadfd";
     private final ISporeMap<LivingEntity,IFloatEntry> heaalthDeltaMap= SporeMapProxy.newInstance(new ConcurrentHashMap<>());
     private final Map<Entity,Boolean> serverNoRecurs=new MapMaker().weakKeys().makeMap();
     private final ISporeMap<UUID,Object> serverProtectedPlayers=SporeMapProxy.newInstance(new WeakHashMap<>());

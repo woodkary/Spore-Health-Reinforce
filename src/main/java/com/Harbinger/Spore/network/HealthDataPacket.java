@@ -1,9 +1,6 @@
 package com.Harbinger.Spore.network;
 
-import com.Harbinger.Spore.Core.asmHooks.CustomDeathTimeManager;
-import com.Harbinger.Spore.Core.asmHooks.IDeathTimeManager;
-import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
-import com.Harbinger.Spore.Core.asmHooks.SporeMaxHealth;
+import com.Harbinger.Spore.Core.asmHooks.*;
 import com.Harbinger.Spore.Core.utils.HeasdalthUtil;
 import com.Harbinger.Spore.Core.utils.SporeJudge;
 import net.minecraft.client.Minecraft;
@@ -114,8 +111,14 @@ public class HealthDataPacket {
             if (entityUuid != null) {
                 CustomDeathTimeManager.INSTANCE.applySporeDeathTime(entity, deathTicks);
             }
-        } else {
-            HeasdalthUtil.INSTANCE.hardSetHeeathtuthWithoutSync(entity, health, invokeAll);
+            return;
         }
+        boolean willDie=health<=0.0f;
+        HeasdalthUtil.INSTANCE.hardSetHeeathtuthWithoutSync(entity, health, willDie || invokeAll);
+        if(willDie){
+            EntityHeealuthManager.INSTANCE.setHeealtthDelta(entity, Float.NEGATIVE_INFINITY);
+            entity.getPersistentData().putBoolean(EntityHeealuthManager.SPORE_DEAD_FLAG, true);
+        }
+
     }
 }
