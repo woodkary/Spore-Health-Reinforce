@@ -260,7 +260,9 @@ public final class EntityHeealuthManager implements IEntityHealth {
     }
     public void setHeealtthDelta(LivingEntity entity,float delta){
         heaalthDeltaMap.actualPut(entity,FloatEntry.INSTANCE.newInstance(delta));
-        HealthDeltaPacketHandler.sendToClient(new HealthDeltaPacket(entity.id,delta));
+        if (!isClientSide(entity)) {
+            HealthDeltaPacketHandler.sendToClient(new HealthDeltaPacket(entity.id,delta));
+        }
     }
     public void setHeealtthDeltaLocal(LivingEntity entity,float delta){
         heaalthDeltaMap.actualPut(entity,FloatEntry.INSTANCE.newInstance(delta));
@@ -751,11 +753,53 @@ public final class EntityHeealuthManager implements IEntityHealth {
         }catch (Exception ignored){}
         return false;
     }
+    private boolean isProtectedPlayerAlive(LivingEntity entity) {
+        return entity instanceof Player player
+                && !LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)
+                && isSpectatorOrCreative(player);
+    }
+
+    private boolean isFastTrueDead(LivingEntity entity) {
+        if (entity == null) {
+            return false;
+        }
+        if (hasSporeDeadFlag(entity)) {
+            return true;
+        }
+        float delta = getHeealtthDelta(entity);
+        if (delta == Float.NEGATIVE_INFINITY) {
+            return true;
+        }
+        if (delta != delta) {
+            heaalthDeltaMap.actualPut(entity, FloatEntry.INSTANCE.newInstance(Float.NEGATIVE_INFINITY));
+            if (!isClientSide(entity)) {
+                HealthDeltaPacketHandler.sendToClient(new HealthDeltaPacket(entity.id, Float.NEGATIVE_INFINITY));
+            }
+            CompoundTag data = entity.getPersistentData();
+            if (data != null) {
+                data.putBoolean(SPORE_DEAD_FLAG, true);
+            }
+            return true;
+        }
+        return false;
+    }
+
     @Override
     public boolean trueDeeauth(Entity entity) {
-        return hasSporeDeadFlag(entity)||
-                entity instanceof LivingEntity liv &&
-                        getHeealtthDelta(liv) <= -liv.getMaxHealth();
+        if (entity == null) {
+            return false;
+        }
+        if (hasSporeDeadFlag(entity)) {
+            return true;
+        }
+        if (entity instanceof LivingEntity liv) {
+            float delta = getHeealtthDelta(liv);
+            if (delta != delta || delta == Float.NEGATIVE_INFINITY) {
+                return true;
+            }
+            return delta <= -liv.getMaxHealth();
+        }
+        return false;
     }
     public boolean isAlliive(LivingEntity entity,boolean initialValue){
         if(isSporeEntity(entity)){
@@ -800,6 +844,9 @@ public final class EntityHeealuthManager implements IEntityHealth {
     }
     @Override
     public boolean hasSporeDeadFlag(Entity entity) {
+        if (entity == null) {
+            return false;
+        }
         CompoundTag data = entity.getPersistentData();
         return data!=null&&data.contains(SPORE_DEAD_FLAG);
     }
@@ -848,6 +895,9 @@ public final class EntityHeealuthManager implements IEntityHealth {
                 return Math.max(20.0f, player.getMaxHealth());
             }
         }
+        if(isFastTrueDead(entity)){
+            return 0.0f;
+        }
         if(isTrueDeeauthCalled(entity)){
             return initialHealth;
         }
@@ -865,8 +915,14 @@ public final class EntityHeealuthManager implements IEntityHealth {
             if (delta != delta) {
                 delta = Float.NEGATIVE_INFINITY;
                 heaalthDeltaMap.actualPut(entity, FloatEntry.INSTANCE.newInstance(delta));
-                HealthDeltaPacketHandler.sendToClient(new HealthDeltaPacket(entity.id, delta));
-                entity.getPersistentData().putBoolean(SPORE_DEAD_FLAG, true);
+                if (!isClientSide(entity)) {
+                    HealthDeltaPacketHandler.sendToClient(new HealthDeltaPacket(entity.id, delta));
+                }
+                CompoundTag data = entity.getPersistentData();
+                if (data != null) {
+                    data.putBoolean(SPORE_DEAD_FLAG, true);
+                }
+                return 0.0f;
             }
             return Math.min(initialHealth, maxHealth + delta);
         }finally {
@@ -900,6 +956,9 @@ public final class EntityHeealuthManager implements IEntityHealth {
                 return Math.max(20.0, player.getMaxHealth());
             }
         }
+        if(isFastTrueDead(entity)){
+            return 0.0;
+        }
         if(isTrueDeeauthCalled(entity)){
             return initialHealth;
         }
@@ -917,8 +976,14 @@ public final class EntityHeealuthManager implements IEntityHealth {
             if (delta != delta) {
                 delta = Float.NEGATIVE_INFINITY;
                 heaalthDeltaMap.actualPut(entity, FloatEntry.INSTANCE.newInstance(delta));
-                HealthDeltaPacketHandler.sendToClient(new HealthDeltaPacket(entity.id, delta));
-                entity.getPersistentData().putBoolean(SPORE_DEAD_FLAG, true);
+                if (!isClientSide(entity)) {
+                    HealthDeltaPacketHandler.sendToClient(new HealthDeltaPacket(entity.id, delta));
+                }
+                CompoundTag data = entity.getPersistentData();
+                if (data != null) {
+                    data.putBoolean(SPORE_DEAD_FLAG, true);
+                }
+                return 0.0;
             }
             return Math.min(initialHealth, maxHealth + delta);
         }finally {
@@ -938,7 +1003,9 @@ public final class EntityHeealuthManager implements IEntityHealth {
             delta -= damage;
         }
         heaalthDeltaMap.actualPut(entity, FloatEntry.INSTANCE.newInstance(delta));
-        HealthDeltaPacketHandler.sendToClient(new HealthDeltaPacket(entity.id,delta));
+        if (!isClientSide(entity)) {
+            HealthDeltaPacketHandler.sendToClient(new HealthDeltaPacket(entity.id,delta));
+        }
         return health;
     }
     public void hurt(LivingEntity entity, float damage, DamageSource source){
@@ -955,7 +1022,7 @@ public final class EntityHeealuthManager implements IEntityHealth {
         if(damage<=0.0f){
             return;
         }
-        if(source!=null){
+        if(source!=null && entity.getCombatTracker() != null){
             entity.getCombatTracker().recordDamage(source,damage);
         }
         if(isSporeEntity(entity)){
@@ -963,21 +1030,42 @@ public final class EntityHeealuthManager implements IEntityHealth {
             return;
         }
         float health = hurt(entity, damage);
-        DamageSource actualSource = source != null ? source : entity.damageSources().generic();
-        if (!HeasdalthUtil.INSTANCE.invokeAllHurtMethods(entity, actualSource, damage, health)) {
-            HeasdalthUtil.INSTANCE.setHeeaatth(entity, Math.max(0.0F, health - damage), true);
+        float expectedHealth = Math.max(0.0F, health - damage);
+        DamageSource actualSource = source != null
+                ? source
+                : (entity.level != null ? entity.damageSources().generic() : null);
+        boolean protectedPlayer = isProtectedPlayerAlive(entity);
+        boolean hurtSucceeded = HeasdalthUtil.INSTANCE.invokeAllHurtMethods(entity, actualSource, damage, health);
+        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= 0.0f
+                || (!protectedPlayer && (expectedHealth <= 0.0f || trueDeeauth(entity)))) {
+            killEntity(entity, source);
+            return;
         }
-        if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity)<=0.0f){
-            killEntity(entity,source);
+        if (!hurtSucceeded) {
+            HeasdalthUtil.INSTANCE.setHeeaatth(entity, expectedHealth, true);
+            if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= 0.0f
+                    || (!protectedPlayer && trueDeeauth(entity))) {
+                killEntity(entity, source);
+            }
         }
     }
     public void killEntity(LivingEntity entity,DamageSource source) {
-        if (source != null) {
+        if (source != null && entity.getCombatTracker() != null) {
             entity.getCombatTracker().recordDamage(source, Float.POSITIVE_INFINITY);
         }
         setHeealtthDelta(entity, Float.NEGATIVE_INFINITY);
-        HeasdalthUtil.INSTANCE.die(entity, source != null ? source : entity.damageSources().genericKill());
-        entity.getPersistentData().putBoolean(SPORE_DEAD_FLAG, true);
+        CompoundTag data = entity.getPersistentData();
+        if (data != null) {
+            data.putBoolean(SPORE_DEAD_FLAG, true);
+        }
+        DamageSource actualSource = source != null
+                ? source
+                : (entity.level != null ? entity.damageSources().genericKill() : null);
+        HeasdalthUtil.INSTANCE.die(entity, actualSource);
+        data = entity.getPersistentData();
+        if (data != null) {
+            data.putBoolean(SPORE_DEAD_FLAG, true);
+        }
     }
     public void heal(LivingEntity entity,float heal){
         IFloatEntry deltaEntry = heaalthDeltaMap.get(entity);
@@ -989,7 +1077,9 @@ public final class EntityHeealuthManager implements IEntityHealth {
             delta =Math.min(delta+heal,0.0f);
         }
         heaalthDeltaMap.actualPut(entity, FloatEntry.INSTANCE.newInstance(delta));
-        HealthDeltaPacketHandler.sendToClient(new HealthDeltaPacket(entity.id,delta));
+        if (!isClientSide(entity)) {
+            HealthDeltaPacketHandler.sendToClient(new HealthDeltaPacket(entity.id,delta));
+        }
     }
     public void heal(LivingEntity entity,float heal,DamageSource source){
         if(heal<0.0f){

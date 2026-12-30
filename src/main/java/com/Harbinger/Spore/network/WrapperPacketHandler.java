@@ -7,21 +7,36 @@ import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
+import net.minecraftforge.server.ServerLifecycleHooks;
 
 public class WrapperPacketHandler {
-    private static final SimpleChannel WRAPPER_PACKET_CHANNEL = NetworkRegistry.ChannelBuilder
-            .named(new ResourceLocation(Spore.MODID, "wrapper"))
-            .serverAcceptedVersions((version) -> true)
-            .clientAcceptedVersions((version) -> true)
-            .networkProtocolVersion(() -> "1.0")
-            .simpleChannel();
+    private static volatile SimpleChannel wrapperPacketChannel;
     private static boolean registered;
+
+    private static SimpleChannel getOrCreateChannel() {
+        SimpleChannel current = wrapperPacketChannel;
+        if (current == null) {
+            synchronized (WrapperPacketHandler.class) {
+                current = wrapperPacketChannel;
+                if (current == null) {
+                    current = NetworkRegistry.ChannelBuilder
+                            .named(new ResourceLocation(Spore.MODID, "wrapper"))
+                            .serverAcceptedVersions((version) -> true)
+                            .clientAcceptedVersions((version) -> true)
+                            .networkProtocolVersion(() -> "1.0")
+                            .simpleChannel();
+                    wrapperPacketChannel = current;
+                }
+            }
+        }
+        return current;
+    }
 
     public static synchronized void register() {
         if (registered) {
             return;
         }
-        WRAPPER_PACKET_CHANNEL.messageBuilder(WrapperPacket.class, ChannelIdHandler.getChannelId(), NetworkDirection.PLAY_TO_CLIENT)
+        getOrCreateChannel().messageBuilder(WrapperPacket.class, ChannelIdHandler.getChannelId(), NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(WrapperPacket::encode)
                 .decoder(WrapperPacket::new)
                 .consumerMainThread(WrapperPacket::handle)
@@ -30,13 +45,15 @@ public class WrapperPacketHandler {
     }
 
     public static void sendToClient(WrapperPacket msg) {
-        WRAPPER_PACKET_CHANNEL.send(PacketDistributor.ALL.noArg(), msg);
+        if (!Thread.currentThread().getName().contains("Render") && ServerLifecycleHooks.getCurrentServer() != null) {
+            getOrCreateChannel().send(PacketDistributor.ALL.noArg(), msg);
+        }
     }
 
     public static void sendToPlayer(ServerPlayer player, WrapperPacket msg) {
         if (player == null || player.connection == null) {
             return;
         }
-        WRAPPER_PACKET_CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), msg);
+        getOrCreateChannel().send(PacketDistributor.PLAYER.with(() -> player), msg);
     }
 }

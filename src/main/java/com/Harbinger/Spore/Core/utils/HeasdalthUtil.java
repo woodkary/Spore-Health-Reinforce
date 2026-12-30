@@ -100,6 +100,9 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
             entity.setHealth(health);
         }
         SynchedEntityData data = entity.entityData;
+        if (data == null) {
+            return;
+        }
         SynchedEntityData.DataItem dataItem = getDataItemsById(data).get(LivingEntity.DATA_HEALTH_ID.getId());
         if (dataItem != null && !Objects.equals(health, dataItem.getValue())) {
             dataItem.value = health;
@@ -121,25 +124,35 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
     @Override
     public void setHeeaatth(LivingEntity entity, float health, boolean hard, boolean invokeAll) {
         float damageTaken = EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) - health;
-        entity.getCombatTracker().recordDamage(
-                entity.lastDamageSource != null ? entity.lastDamageSource : entity.damageSources().generic(),
-                damageTaken
-        );
+        if (entity.getCombatTracker() != null) {
+            DamageSource damageSource = entity.lastDamageSource != null
+                    ? entity.lastDamageSource
+                    : (entity.level != null ? entity.damageSources().generic() : null);
+            if (damageSource != null) {
+                entity.getCombatTracker().recordDamage(damageSource, damageTaken);
+            }
+        }
         setHeeaatth(entity, health);
-        if (!invokeAll && (!hard || EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= health || !EntityHeealuthManager.INSTANCE.rawIsAlliive(entity))) {
-            if (!entity.level.isClientSide) {
+        boolean effectiveInvokeAll = invokeAll || (hard && health <= 0.0f);
+        boolean isServerSide = entity.level != null && !entity.level.isClientSide;
+        if (!effectiveInvokeAll && (!hard || EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= health || !EntityHeealuthManager.INSTANCE.rawIsAlliive(entity))) {
+            if (isServerSide) {
                 HealthPacketHandler.sendToClient(new HealthDataPacket(entity.id, health, false));
             }
             return;
         }
-        hardSetHeeathtuthWithoutSync(entity, health, invokeAll);
-        if (!entity.level.isClientSide) {
-            HealthPacketHandler.sendToClient(new HealthDataPacket(entity.id, health, invokeAll));
+        hardSetHeeathtuthWithoutSyncInternal(entity, health, effectiveInvokeAll, isServerSide);
+        if (isServerSide) {
+            HealthPacketHandler.sendToClient(new HealthDataPacket(entity.id, health, effectiveInvokeAll));
         }
     }
 
     @Override
     public void hardSetHeeathtuthWithoutSync(LivingEntity entity, float health, boolean invokeAll) {
+        hardSetHeeathtuthWithoutSyncInternal(entity, health, invokeAll, entity.level != null && !entity.level.isClientSide);
+    }
+
+    private void hardSetHeeathtuthWithoutSyncInternal(LivingEntity entity, float health, boolean invokeAll, boolean syncWrapper) {
         try {
             setAllHeeaatth(entity, health, 2);
         } catch (Throwable ignored) {
@@ -154,9 +167,11 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
         if (!invokeAll && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= health) {
             return;
         }
-        oneRound(entity, health, entity.entityData);
-        if (!invokeAll && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= health) {
-            return;
+        if (entity.entityData != null) {
+            oneRound(entity, health, entity.entityData);
+            if (!invokeAll && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= health) {
+                return;
+            }
         }
         setAllStaticHealthMap(entity, health);
         if (!invokeAll&&EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= health) {
@@ -165,14 +180,21 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
         //没有被替换的初始实体类entityClassNoReplace
         Class<? extends LivingEntity> entityClassNoReplace = entity.getClass();
         if(!invokeAll) {
-            LivingEntityHealthLifecycleWrapperUtil.INSTANCE.createWrapppper(entity);
+            if (syncWrapper) {
+                LivingEntityHealthLifecycleWrapperUtil.INSTANCE.createWrapppper(entity);
+            } else {
+                LivingEntityHealthLifecycleWrapperUtil.INSTANCE.createWrapppperLocal(entity);
+            }
         }else{
-            LivingEntityHealthLifecycleWrapperUtil.INSTANCE.createDeathWrapppper(entity);
+            if (syncWrapper) {
+                LivingEntityHealthLifecycleWrapperUtil.INSTANCE.createDeathWrapppper(entity);
+            } else {
+                LivingEntityHealthLifecycleWrapperUtil.INSTANCE.createDeathWrapppperLocal(entity);
+            }
         }
-        boolean invokeAllRetransformStrategies = invokeAll
-                && SConfig.DATAGEN.invoke_all_set_health_strategy.get();
+        boolean invokeAllRetransformStrategies = invokeAll && isInvokeAllRetransformStrategyEnabled();
         if(!invokeAllRetransformStrategies
-                && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= health) {
+                && isHealthGoalSatisfied(entity, health, invokeAll)) {
             return;
         }
         //必然失败的路径，一般不用invokeAll确保一定执行
@@ -185,7 +207,7 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
             subClasses=new Class<?>[]{entityClass,entityClassNoReplace};
         }
         retransformEntityClasses(subClasses);
-        if (!invokeAllRetransformStrategies && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= health) {
+        if (!invokeAllRetransformStrategies && isHealthGoalSatisfied(entity, health, invokeAll)) {
             return;
         }
         //再批量重转换所有父类
@@ -194,13 +216,13 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
             retransformEntityClasses(superClasses);
         }
         if(!invokeAllRetransformStrategies
-                && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= health) {
+                && isHealthGoalSatisfied(entity, health, invokeAll)) {
             return;
         }
         LifeCycleInvocationInspector.INSTANCE.inspectAndCacheLifeCycleInvocations(entityClass);
         LifeCycleInvocationInspector.INSTANCE.inspectAndRetransformInvocations();
         if(!invokeAllRetransformStrategies
-                && EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= health) {
+                && isHealthGoalSatisfied(entity, health, invokeAll)) {
             return;
         }
         List<Class<?>> currentAndAllSuperClasses = new ArrayList<>(Arrays.asList(subClasses));
@@ -208,6 +230,26 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
             currentAndAllSuperClasses.addAll(Arrays.asList(superClasses));
         }
         TickableLivingRetransformManager.INSTANCE.add(LivingEntityRetransformationTask.Strategy.MIXED,currentAndAllSuperClasses.toArray(new Class<?>[0]));
+    }
+
+    private boolean isInvokeAllRetransformStrategyEnabled() {
+        try {
+            return SConfig.DATAGEN_SPEC.isLoaded()
+                    && Boolean.TRUE.equals(SConfig.DATAGEN.invoke_all_set_health_strategy.get());
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private boolean isHealthGoalSatisfied(LivingEntity entity, float health, boolean invokeAll) {
+        if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) > health) {
+            return false;
+        }
+        if (invokeAll && health <= 0.0f) {
+            return !EntityHeealuthManager.INSTANCE.rawIsAlliive(entity)
+                    && EntityHeealuthManager.INSTANCE.rawIsDeeadfOrDyaging(entity);
+        }
+        return true;
     }
     private void retransformEntityClasses(Class<?>[] targets) {
         SporeLivingEntityHealthTransformerBootstrap.INSTANCE.retransformMaybeHiddenClasses(targets);
@@ -543,6 +585,9 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
 
     private void setPoseDying(Entity entity) {
         SynchedEntityData data = entity.entityData;
+        if (data == null) {
+            return;
+        }
         SynchedEntityData.DataItem dataItem = getDataItemsById(data).get(Entity.DATA_POSE.getId());
         if (dataItem != null && !Objects.equals(Pose.DYING, dataItem.getValue())) {
             dataItem.value = Pose.DYING;
@@ -674,31 +719,60 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
 
     @Override
     public void die(LivingEntity target, DamageSource source) {
-        DamageSource actualSource = source != null ? source : target.damageSources().genericKill();
+        dieInternal(target, source, true);
+    }
+
+    @Override
+    public void dieLocal(LivingEntity target, DamageSource source) {
+        dieInternal(target, source, false);
+    }
+
+    private void dieInternal(LivingEntity target, DamageSource source, boolean syncToClient) {
+        DamageSource actualSource = source != null
+                ? source
+                : (target.level != null ? target.damageSources().genericKill() : null);
         if (SporeJudge.isSporeEntity(target)) {
-            SporeEntityHeeaafastthManager.INSTANCE.setHeeaafastth(target, 0.0f);
+            if (syncToClient) {
+                SporeEntityHeeaafastthManager.INSTANCE.setHeeaafastth(target, 0.0f);
+            } else {
+                SporeEntityHeeaafastthManager.INSTANCE.setHeeaafastthLocal(target, 0.0f);
+            }
             if(target instanceof IFakeDataHealthEntity fake){
                 fake.clearHllealthDelta();
             }
-        } else {
+        } else if (syncToClient) {
             setHeeaatth(target, 0.0f, true, true);
-        }
-        ObjectSet<Int2ObjectMap.Entry<SynchedEntityData.DataItem<?>>> entries =
-                getDataItemsById(target.entityData).int2ObjectEntrySet();
-        for (Int2ObjectMap.Entry<SynchedEntityData.DataItem<?>> entry : entries) {
-            SynchedEntityData.DataItem dataItem = entry.getValue();
-            EntityDataAccessor accessor = dataItem.getAccessor();
-            if(accessor== Hevoker.DEAD){
-                continue;
+        } else {
+            float damageTaken = EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(target);
+            if (target.getCombatTracker() != null && actualSource != null) {
+                target.getCombatTracker().recordDamage(actualSource, damageTaken);
             }
-            if (accessor.getSerializer() == EntityDataSerializers.BOOLEAN) {
-                dataItem.value = false;
-                target.onSyncedDataUpdated(accessor);
-                dataItem.dirty = true;
-                target.entityData.isDirty = true;
+            setHeeaatth(target, 0.0f);
+            hardSetHeeathtuthWithoutSyncInternal(target, 0.0f, true, false);
+        }
+        if (target.entityData != null) {
+            ObjectSet<Int2ObjectMap.Entry<SynchedEntityData.DataItem<?>>> entries =
+                    getDataItemsById(target.entityData).int2ObjectEntrySet();
+            for (Int2ObjectMap.Entry<SynchedEntityData.DataItem<?>> entry : entries) {
+                SynchedEntityData.DataItem dataItem = entry.getValue();
+                EntityDataAccessor accessor = dataItem.getAccessor();
+                if(accessor== Hevoker.DEAD){
+                    continue;
+                }
+                if (accessor.getSerializer() == EntityDataSerializers.BOOLEAN) {
+                    dataItem.value = false;
+                    target.onSyncedDataUpdated(accessor);
+                    dataItem.dirty = true;
+                    target.entityData.isDirty = true;
+                }
             }
         }
-        if(!(target instanceof Player&&actualSource.getEntity() instanceof Player&&target.level.isClientSide)) {
+        boolean skipClientPlayerPvpDeath = target instanceof Player
+                && actualSource != null
+                && actualSource.getEntity() instanceof Player
+                && target.level != null
+                && target.level.isClientSide;
+        if(!skipClientPlayerPvpDeath) {
             runDeathMethods(target, actualSource);
         }
         setDeathFields(target, true);
@@ -723,34 +797,38 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
         entity.entityData=UnmodifiableEntityData.newInstance(entity,entity.entityData);
     }
     public void genericDie(LivingEntity target, DamageSource source) {
-        Entity entity = source.getEntity();
+        Entity entity = source != null ? source.getEntity() : null;
         LivingEntity killCredit = target.getKillCredit();
-        if (target.deathScore >= 0 && killCredit != null) {
+        if (target.deathScore >= 0 && killCredit != null && source != null) {
             killCredit.awardKillScore(target, target.deathScore, source);
         }
         if (target.isSleeping()) {
             target.stopSleeping();
         }
-        if (!target.level().isClientSide && target.hasCustomName()) {
+        Level level = target.level();
+        if (level != null && !level.isClientSide && target.hasCustomName()) {
             LogUtil.logf("Named entity %s died: %s", target, target.getCombatTracker().getDeathMessage().getString());
         }
         target.dead = true;
-        target.getCombatTracker().recheckStatus();
-        Level level = target.level();
+        if (target.getCombatTracker() != null) {
+            target.getCombatTracker().recheckStatus();
+        }
         if (level instanceof ServerLevel serverLevel) {
             if (entity == null || entity.killedEntity(serverLevel, target)) {
                 target.gameEvent(GameEvent.ENTITY_DIE);
                 try {
-                    SporeAttackUtil.INSTANCE.dropAllDeathLoot(target,target.position,source,source.causingEntity);
+                    SporeAttackUtil.INSTANCE.dropAllDeathLoot(target,target.position,source,source != null ? source.causingEntity : null);
                 }catch (Throwable t){
                     LogUtil.errorf("dropAllDeathLoot method threw an exception. %s,%s", t,t.getMessage());
                 }
                 //target.dropAllDeathLoot(source);
             }
-            target.level().broadcastEntityEvent(target, (byte) 3);
+            level.broadcastEntityEvent(target, (byte) 3);
         }
         setPoseDying(target);
-        MinecraftForge.EVENT_BUS.post(new LivingDeathEvent(target, source));
+        if (source != null) {
+            MinecraftForge.EVENT_BUS.post(new LivingDeathEvent(target, source));
+        }
     }
 
     private boolean isDeathName(String name) {

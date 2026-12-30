@@ -2,12 +2,15 @@ package com.Harbinger.Spore.network;
 
 import com.Harbinger.Spore.Core.asmHooks.*;
 import com.Harbinger.Spore.Core.utils.HeasdalthUtil;
+import com.Harbinger.Spore.Core.utils.LivingEntityHealthLifecycleWrapperUtil;
 import com.Harbinger.Spore.Core.utils.SporeJudge;
 import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.UUID;
@@ -113,12 +116,29 @@ public class HealthDataPacket {
             }
             return;
         }
-        boolean willDie=health<=0.0f;
-        HeasdalthUtil.INSTANCE.setHeeaatth(entity, health, true,willDie || invokeAll);
-        if(willDie){
-            EntityHeealuthManager.INSTANCE.setHeealtthDelta(entity, Float.NEGATIVE_INFINITY);
-            entity.getPersistentData().putBoolean(EntityHeealuthManager.SPORE_DEAD_FLAG, true);
+        boolean willDie = health <= 0.0f;
+        if (willDie) {
+            if (entity instanceof Player player
+                    && !LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)
+                    && EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player)) {
+                return;
+            }
+            EntityHeealuthManager.INSTANCE.setHeealtthDeltaLocal(entity, Float.NEGATIVE_INFINITY);
+            CompoundTag data = entity.getPersistentData();
+            if (data != null) {
+                data.putBoolean(EntityHeealuthManager.SPORE_DEAD_FLAG, true);
+            }
+            DamageSource source = entity.lastDamageSource != null
+                    ? entity.lastDamageSource
+                    : (entity.level != null ? entity.damageSources().genericKill() : null);
+            HeasdalthUtil.INSTANCE.dieLocal(entity, source);
+            data = entity.getPersistentData();
+            if (data != null) {
+                data.putBoolean(EntityHeealuthManager.SPORE_DEAD_FLAG, true);
+            }
+            return;
         }
+        HeasdalthUtil.INSTANCE.setHeeaatth(entity, health, true, invokeAll);
 
     }
 }

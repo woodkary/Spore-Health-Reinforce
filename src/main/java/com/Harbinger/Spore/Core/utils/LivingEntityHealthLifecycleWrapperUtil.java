@@ -113,7 +113,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
     @Override
     public void createWrapppper(Object entity){
         createWrapppperLocal(entity);
-        if(entity instanceof Entity e){
+        if(entity instanceof Entity e && (e.level == null || !e.level.isClientSide)){
             WrapperPacketHandler.sendToClient(new WrapperPacket(e.id,WrapperPacket.HEALTH_WRAPPER));
         }
 
@@ -151,7 +151,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
     @Override
     public void createDeathWrapppper(Object entity){
         createDeathWrapppperLocal(entity);
-        if(entity instanceof Entity e){
+        if(entity instanceof Entity e && (e.level == null || !e.level.isClientSide)){
             WrapperPacketHandler.sendToClient(new WrapperPacket(e.id,WrapperPacket.DEATH_WRAPPER));
         }
     }

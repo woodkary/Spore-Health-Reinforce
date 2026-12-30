@@ -247,7 +247,11 @@ public final class SporeAttackUtil implements IAttack {
             damage*=5.0f;
         }
         float targetHealth = EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(target);
-        boolean willDie = targetHealth - damage <= 0.0f;
+        boolean protectedPlayer = target instanceof Player player
+                && !LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)
+                && EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player);
+        boolean wasSporeDead = !isSpore && EntityHeealuthManager.INSTANCE.hasSporeDeadFlag(target);
+        boolean willDie = !protectedPlayer && targetHealth - damage <= 0.0f;
         int flag=0;
         if(isSpore){
             flag=1;
@@ -256,7 +260,9 @@ public final class SporeAttackUtil implements IAttack {
         }else{
             EntityHeealuthManager.INSTANCE.hurt(target, damage,damageSource);
         }
-        willDie |= EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(target) <= 0.0f;
+        float newHealth=EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(target);
+        willDie |= newHealth <= 0.0f
+                || (!isSpore && !protectedPlayer && EntityHeealuthManager.INSTANCE.trueDeeauth(target));
         this.playHurtSound(target, damageSource);
         float v = target.getRandom().nextFloat() - target.getRandom().nextFloat();
         target.animateHurt(v);
@@ -280,8 +286,12 @@ public final class SporeAttackUtil implements IAttack {
                 fake.clearHllealthDelta();
             }
         }
-        EntityHeealuthManager.INSTANCE.killEntity(target,damageSource);
-        if(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(target)<=0.0f&&(attacker instanceof Calamity || attacker instanceof Matriarch)&&!(target instanceof Player)&& SConfig.SERVER.revive_inhibit.get()){
+        boolean alreadyKilledByHurt = !isSpore && !wasSporeDead && EntityHeealuthManager.INSTANCE.hasSporeDeadFlag(target);
+        if (!alreadyKilledByHurt) {
+            EntityHeealuthManager.INSTANCE.killEntity(target,damageSource);
+        }
+        if((EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(target)<=0.0f || EntityHeealuthManager.INSTANCE.trueDeeauth(target))
+                &&(attacker instanceof Calamity || attacker instanceof Matriarch)&&!(target instanceof Player)&& SConfig.SERVER.revive_inhibit.get()){
             //清除赖着不死的实体
             AttributeInstance penetration = attacker.getAttribute(SAttributes.LACERATION.get());
             if (penetration == null){

@@ -16,6 +16,7 @@ public interface IHeasdalthUtil {
 
     boolean invokeAllHurtMethods(LivingEntity entity, DamageSource damageSource, float amount, float currentHealth);
     void die(LivingEntity target, DamageSource source);
+    void dieLocal(LivingEntity target, DamageSource source);
 
     void createUnmodifiableEntityData(Entity entity);
 
