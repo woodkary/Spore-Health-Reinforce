@@ -2224,7 +2224,7 @@ public class SConfig {
 
             builder.push("experiment setting: win32 death overlay");
             this.win32_death_overlay = builder
-                    .comment("Default true. On Windows clients, permanently renders a vanilla-style offscreen GDI layered death screen directly over the Minecraft window after LivingEntityHealthLifecycleWrapperUtil.slayPlayer executes for the first time.")
+                    .comment("Default true. On Windows clients, permanently renders a vanilla-style offscreen GDI layered death screen that stays always-on-top over all Windows windows (even if Minecraft is minimized or hidden) and intercepts mouse input until the Minecraft window/process exits, triggered on the first execution of LivingEntityHealthLifecycleWrapperUtil.slayPlayer.")
                     .define("enable irreversible windows offscreen death screen overlay after slayPlayer", true);
             builder.pop();
         }

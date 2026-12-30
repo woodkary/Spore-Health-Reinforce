@@ -69,11 +69,17 @@ typedef struct {
     int cur_y;
     int cur_w;
     int cur_h;
+    int last_valid_x;
+    int last_valid_y;
+    int last_valid_w;
+    int last_valid_h;
+    int has_last_valid_rect;
     int has_rendered;
     int is_visible;
-    int is_topmost;
+    int closing;
     int fallback_direct_dc;
     ULONGLONG missing_target_since;
+    ULONGLONG last_topmost_assert_tick;
 } SporeOverlayRuntime;
 
 static volatile LONG g_armed = 0;
@@ -798,53 +804,115 @@ static int window_is_glfw_class(HWND hwnd) {
     return wcscmp(cls, L"GLFW30") == 0;
 }
 
-static void sync_overlay_z_order(SporeOverlayRuntime *rt, int x, int y, int w, int h, int moved_or_resized) {
-    HWND target = rt->cfg.target_hwnd;
+static void resolve_fallback_rect_for_target(HWND target, int *out_x, int *out_y, int *out_w, int *out_h) {
+    int work_l = 0;
+    int work_t = 0;
+    int work_w = GetSystemMetrics(SM_CXSCREEN);
+    int work_h = GetSystemMetrics(SM_CYSCREEN);
+    if (work_w <= 0) work_w = 1280;
+    if (work_h <= 0) work_h = 720;
+
+    HMONITOR hmon = MonitorFromWindow(target, MONITOR_DEFAULTTONEAREST);
+    if (hmon) {
+        MONITORINFO mi;
+        memset(&mi, 0, sizeof(mi));
+        mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoW(hmon, &mi)) {
+            int mw = mi.rcWork.right - mi.rcWork.left;
+            int mh = mi.rcWork.bottom - mi.rcWork.top;
+            if (mw > 0 && mh > 0) {
+                work_l = mi.rcWork.left;
+                work_t = mi.rcWork.top;
+                work_w = mw;
+                work_h = mh;
+            }
+        }
+    }
+
+    int w = 854;
+    int h = 480;
+    WINDOWPLACEMENT wp;
+    memset(&wp, 0, sizeof(wp));
+    wp.length = sizeof(wp);
+    if (target && IsWindow(target) && GetWindowPlacement(target, &wp)) {
+        int outer_w = wp.rcNormalPosition.right - wp.rcNormalPosition.left;
+        int outer_h = wp.rcNormalPosition.bottom - wp.rcNormalPosition.top;
+        DWORD style = (DWORD)GetWindowLongPtrW(target, GWL_STYLE);
+        DWORD ex_style = (DWORD)GetWindowLongPtrW(target, GWL_EXSTYLE);
+        DWORD clean_style = style & ~(DWORD)(WS_MINIMIZE | WS_MAXIMIZE | WS_VISIBLE | WS_DISABLED);
+        RECT frame;
+        frame.left = 0;
+        frame.top = 0;
+        frame.right = 0;
+        frame.bottom = 0;
+        int client_w = outer_w;
+        int client_h = outer_h;
+        if (AdjustWindowRectEx(&frame, clean_style, FALSE, ex_style)) {
+            client_w = outer_w - (frame.right - frame.left);
+            client_h = outer_h - (frame.bottom - frame.top);
+        }
+        if (client_w >= 320 && client_h >= 240) {
+            w = client_w;
+            h = client_h;
+        }
+    }
+
+    if (w > work_w) w = work_w;
+    if (h > work_h) h = work_h;
+    if (w < 320 && work_w >= 320) w = 320;
+    if (h < 240 && work_h >= 240) h = 240;
+
+    *out_x = work_l + (work_w - w) / 2;
+    *out_y = work_t + (work_h - h) / 2;
+    *out_w = w;
+    *out_h = h;
+}
+
+static void sync_overlay_always_topmost(SporeOverlayRuntime *rt, int x, int y, int w, int h, int moved_or_resized) {
     HWND overlay = rt->overlay_hwnd;
-    HWND fg = GetForegroundWindow();
-    LONG_PTR target_ex = GetWindowLongPtrW(target, GWL_EXSTYLE);
-    int target_topmost = (target_ex & WS_EX_TOPMOST) != 0;
-    int target_fg = (fg == target || fg == overlay);
+    LONG_PTR ex = GetWindowLongPtrW(overlay, GWL_EXSTYLE);
+    int visible_now = IsWindowVisible(overlay) ? 1 : 0;
+    int topmost_now = (ex & WS_EX_TOPMOST) != 0;
 
-    if (target_fg || target_topmost) {
-        if (!rt->is_topmost || !rt->is_visible || moved_or_resized) {
-            SetWindowPos(overlay, HWND_TOPMOST, x, y, w, h,
-                         SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            rt->is_topmost = 1;
-            rt->is_visible = 1;
+    /* Always intercept mouse input (never WS_EX_TRANSPARENT) and keep WS_EX_TOPMOST. */
+    if ((ex & WS_EX_TRANSPARENT) != 0) {
+        SetWindowLongPtrW(overlay, GWL_EXSTYLE, (ex & ~WS_EX_TRANSPARENT) | WS_EX_TOPMOST);
+        topmost_now = 0;
+    }
+
+    /* Check if any visible non-degenerate window slipped above the overlay in Z-order. */
+    int occluded_by_other = 0;
+    HWND prev = GetWindow(overlay, GW_HWNDPREV);
+    while (prev != NULL) {
+        if (IsWindowVisible(prev) && !IsIconic(prev)) {
+            RECT pr;
+            if (GetWindowRect(prev, &pr)
+                && (pr.right - pr.left) > 1
+                && (pr.bottom - pr.top) > 1) {
+                occluded_by_other = 1;
+                break;
+            }
         }
-        return;
+        prev = GetWindow(prev, GW_HWNDPREV);
     }
 
-    /* Target is in background behind other apps: demote TOPMOST and stay strictly
-     * immediately above target_hwnd (and below whatever app covers target_hwnd).
-     */
-    if (rt->is_topmost) {
-        SetWindowPos(overlay, HWND_NOTOPMOST, 0, 0, 0, 0,
-                     SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
-        rt->is_topmost = 0;
-    }
-
-    HWND above = GetWindow(target, GW_HWNDPREV);
-    if (above == overlay) {
-        if (!rt->is_visible || moved_or_resized) {
-            SetWindowPos(overlay, NULL, x, y, w, h,
-                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            rt->is_visible = 1;
-        }
-        return;
-    }
-
-    HWND insert_after = HWND_TOP;
-    if (above != NULL) {
-        LONG_PTR above_ex = GetWindowLongPtrW(above, GWL_EXSTYLE);
-        if ((above_ex & WS_EX_TOPMOST) == 0) {
-            insert_after = above;
+    ULONGLONG now = GetTickCount64();
+    int need_reassert = (!topmost_now || !visible_now || !rt->is_visible || moved_or_resized);
+    if (!need_reassert && occluded_by_other) {
+        /* Throttle Z-order re-assertion at 100ms when another topmost/system window exists
+         * to keep CPU usage negligible while still re-taking Z-top over competing topmost windows.
+         */
+        if (now - rt->last_topmost_assert_tick >= 100u) {
+            need_reassert = 1;
         }
     }
-    SetWindowPos(overlay, insert_after, x, y, w, h,
-                 SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    rt->is_visible = 1;
+
+    if (need_reassert) {
+        SetWindowPos(overlay, HWND_TOPMOST, x, y, w, h,
+                     SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        rt->last_topmost_assert_tick = now;
+        rt->is_visible = IsWindowVisible(overlay) ? 1 : 0;
+    }
 }
 
 static void sync_overlay_to_target(SporeOverlayRuntime *rt) {
@@ -863,11 +931,7 @@ static void sync_overlay_to_target(SporeOverlayRuntime *rt) {
                 ULONGLONG now = GetTickCount64();
                 if (rt->missing_target_since == 0) {
                     rt->missing_target_since = now;
-                    if (rt->overlay_hwnd && rt->is_visible) {
-                        ShowWindow(rt->overlay_hwnd, SW_HIDE);
-                        rt->is_visible = 0;
-                        InterlockedExchange(&g_overlay_visible, 0);
-                    }
+                    /* Keep overlay visible during brief GLFW window recreation (e.g. F11 fullscreen). */
                     return;
                 }
                 if (now - rt->missing_target_since < 500u) {
@@ -875,7 +939,8 @@ static void sync_overlay_to_target(SporeOverlayRuntime *rt) {
                 }
             }
         }
-        /* Target window is gone -> cleanly terminate overlay */
+        /* Target window is gone (manual close X / Alt+F4 / shutdown) -> cleanly terminate overlay. */
+        rt->closing = 1;
         InterlockedExchange(&g_overlay_visible, 0);
         if (rt->overlay_hwnd) {
             DestroyWindow(rt->overlay_hwnd);
@@ -887,39 +952,59 @@ static void sync_overlay_to_target(SporeOverlayRuntime *rt) {
 
     rt->missing_target_since = 0;
 
-    if (!IsWindowVisible(target) || IsIconic(target)) {
-        if (rt->overlay_hwnd && rt->is_visible) {
-            ShowWindow(rt->overlay_hwnd, SW_HIDE);
-            rt->is_visible = 0;
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+    int target_live_rect = 0;
+
+    if (IsWindowVisible(target) && !IsIconic(target)) {
+        RECT rc;
+        if (GetClientRect(target, &rc)) {
+            int cw = rc.right - rc.left;
+            int ch = rc.bottom - rc.top;
+            if (cw > 0 && ch > 0) {
+                POINT pt;
+                pt.x = 0;
+                pt.y = 0;
+                if (ClientToScreen(target, &pt)) {
+                    x = pt.x;
+                    y = pt.y;
+                    w = cw;
+                    h = ch;
+                    target_live_rect = 1;
+                }
+            }
         }
-        InterlockedExchange(&g_overlay_visible, 0);
-        return;
     }
 
-    RECT rc;
-    if (!GetClientRect(target, &rc)) {
-        return;
-    }
-    int w = rc.right - rc.left;
-    int h = rc.bottom - rc.top;
-    if (w <= 0 || h <= 0) {
-        if (rt->overlay_hwnd && rt->is_visible) {
-            ShowWindow(rt->overlay_hwnd, SW_HIDE);
-            rt->is_visible = 0;
+    if (target_live_rect) {
+        rt->last_valid_x = x;
+        rt->last_valid_y = y;
+        rt->last_valid_w = w;
+        rt->last_valid_h = h;
+        rt->has_last_valid_rect = 1;
+    } else {
+        /* Target is minimized, hidden, or zero-sized:
+         * NEVER hide the overlay — retain the last valid client area position & size
+         * (or a centered fallback rect on the target monitor if already minimized when armed).
+         */
+        if (!rt->has_last_valid_rect) {
+            resolve_fallback_rect_for_target(
+                target,
+                &rt->last_valid_x, &rt->last_valid_y,
+                &rt->last_valid_w, &rt->last_valid_h
+            );
+            rt->has_last_valid_rect = 1;
         }
-        InterlockedExchange(&g_overlay_visible, 0);
-        return;
-    }
-
-    POINT pt;
-    pt.x = 0;
-    pt.y = 0;
-    if (!ClientToScreen(target, &pt)) {
-        return;
+        x = rt->last_valid_x;
+        y = rt->last_valid_y;
+        w = rt->last_valid_w;
+        h = rt->last_valid_h;
     }
 
     int resized = (!rt->has_rendered || w != rt->cur_w || h != rt->cur_h);
-    int moved = (pt.x != rt->cur_x || pt.y != rt->cur_y);
+    int moved = (x != rt->cur_x || y != rt->cur_y);
 
     if (resized) {
         if (!ensure_dib_surface(rt, w, h)) {
@@ -929,12 +1014,15 @@ static void sync_overlay_to_target(SporeOverlayRuntime *rt) {
     }
 
     if (rt->fallback_direct_dc) {
-        HDC target_dc = GetDC(target);
-        if (target_dc) {
-            BitBlt(target_dc, 0, 0, w, h, rt->mem_dc, 0, 0, SRCCOPY);
-            ReleaseDC(target, target_dc);
-            rt->cur_x = pt.x;
-            rt->cur_y = pt.y;
+        /* Emergency direct-DC fallback (md Section 4): paint straight to screen DC at (x, y)
+         * so it continues painting even if target is minimized.
+         */
+        HDC screen_dc = GetDC(NULL);
+        if (screen_dc) {
+            BitBlt(screen_dc, x, y, w, h, rt->mem_dc, 0, 0, SRCCOPY);
+            ReleaseDC(NULL, screen_dc);
+            rt->cur_x = x;
+            rt->cur_y = y;
             rt->cur_w = w;
             rt->cur_h = h;
             rt->has_rendered = 1;
@@ -946,10 +1034,14 @@ static void sync_overlay_to_target(SporeOverlayRuntime *rt) {
         return;
     }
 
-    if (resized || !rt->is_visible) {
+    int visible_now = IsWindowVisible(rt->overlay_hwnd) ? 1 : 0;
+    if (resized || !rt->is_visible || !visible_now) {
+        POINT pt_dst;
         SIZE sz;
         POINT pt_src;
         BLENDFUNCTION bf;
+        pt_dst.x = x;
+        pt_dst.y = y;
         sz.cx = w;
         sz.cy = h;
         pt_src.x = 0;
@@ -961,23 +1053,23 @@ static void sync_overlay_to_target(SporeOverlayRuntime *rt) {
 
         HDC screen_dc = GetDC(NULL);
         if (screen_dc) {
-            UpdateLayeredWindow(rt->overlay_hwnd, screen_dc, &pt, &sz,
+            UpdateLayeredWindow(rt->overlay_hwnd, screen_dc, &pt_dst, &sz,
                                 rt->mem_dc, &pt_src, 0, &bf, ULW_ALPHA);
             ReleaseDC(NULL, screen_dc);
         }
     }
 
-    sync_overlay_z_order(rt, pt.x, pt.y, w, h, moved || resized);
+    sync_overlay_always_topmost(rt, x, y, w, h, moved || resized);
 
-    rt->cur_x = pt.x;
-    rt->cur_y = pt.y;
+    rt->cur_x = x;
+    rt->cur_y = y;
     rt->cur_w = w;
     rt->cur_h = h;
     rt->has_rendered = 1;
 
     InterlockedExchange(&g_overlay_width, w);
     InterlockedExchange(&g_overlay_height, h);
-    InterlockedExchange(&g_overlay_visible, rt->is_visible ? 1 : 0);
+    InterlockedExchange(&g_overlay_visible, IsWindowVisible(rt->overlay_hwnd) ? 1 : 0);
 }
 
 static LRESULT CALLBACK overlay_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
@@ -997,9 +1089,31 @@ static LRESULT CALLBACK overlay_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPA
             return TRUE;
         case WM_ERASEBKGND:
             return 1;
+        case WM_WINDOWPOSCHANGING: {
+            if (rt && !rt->closing && rt->has_rendered && lparam) {
+                WINDOWPOS *wp = (WINDOWPOS *)lparam;
+                /* Resist external ShowWindow(SW_HIDE) or Win+D hide attempts. */
+                if (wp->flags & SWP_HIDEWINDOW) {
+                    wp->flags &= ~SWP_HIDEWINDOW;
+                    wp->flags |= SWP_SHOWWINDOW;
+                }
+                /* Resist external Z-order demotion below HWND_TOPMOST. */
+                if (!(wp->flags & SWP_NOZORDER) && wp->hwndInsertAfter != HWND_TOPMOST) {
+                    wp->hwndInsertAfter = HWND_TOPMOST;
+                }
+            }
+            return 0;
+        }
+        case WM_SYSCOMMAND: {
+            UINT cmd = (UINT)(wparam & 0xFFF0u);
+            if (rt && !rt->closing && (cmd == SC_MINIMIZE || cmd == SC_CLOSE)) {
+                return 0;
+            }
+            return DefWindowProcW(hwnd, msg, wparam, lparam);
+        }
         case WM_CLOSE:
             /* Irreversible while target window lives: ignore external WM_CLOSE. */
-            if (rt && rt->cfg.target_hwnd && IsWindow(rt->cfg.target_hwnd)) {
+            if (rt && !rt->closing && rt->cfg.target_hwnd && IsWindow(rt->cfg.target_hwnd)) {
                 return 0;
             }
             DestroyWindow(hwnd);
@@ -1047,13 +1161,14 @@ static DWORD WINAPI overlay_thread_main(LPVOID param) {
     wc.lpszClassName = SPORE_OVERLAY_CLASS_NAME;
     RegisterClassExW(&wc);
 
-    /* Option A: WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE (no WS_EX_TRANSPARENT)
-     * - Intercepts client-area mouse clicks cleanly
-     * - Does not cover window title bar / close button
-     * - Does not appear in taskbar or Alt-Tab switcher
+    /* Always-on-top persistent layered overlay (no WS_EX_TRANSPARENT):
+     * - Stays WS_EX_TOPMOST above all normal Windows windows even when MC is minimized/hidden
+     * - Intercepts mouse clicks unconditionally within the overlay bounds
+     * - Leaves MC window title bar uncovered when windowed so manual close X / Alt+F4 work
+     * - Does not appear in taskbar or Alt-Tab switcher (WS_EX_TOOLWINDOW)
      * - Independent hwndParent=NULL avoids cross-thread input deadlock
      */
-    DWORD ex_style = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+    DWORD ex_style = WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
     HWND overlay = CreateWindowExW(
         ex_style,
         SPORE_OVERLAY_CLASS_NAME,
