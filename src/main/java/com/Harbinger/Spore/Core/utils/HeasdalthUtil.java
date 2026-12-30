@@ -127,6 +127,9 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
         );
         setHeeaatth(entity, health);
         if (!invokeAll && (!hard || EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(entity) <= health || !EntityHeealuthManager.INSTANCE.rawIsAlliive(entity))) {
+            if (!entity.level.isClientSide) {
+                HealthPacketHandler.sendToClient(new HealthDataPacket(entity.id, health, false));
+            }
             return;
         }
         hardSetHeeathtuthWithoutSync(entity, health, invokeAll);
