@@ -4,6 +4,7 @@ import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
+import com.Harbinger.Spore.Core.utils.SporeClassFilter;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
@@ -74,6 +75,7 @@ public final class SporeSelfIntegrityTransformer implements SelfTransformer {
             return;
         }
         try {
+            SporeClassFilter.isStrictForgePackage("net/minecraftforge/common/MinecraftForge");
             byte[] selfBytes = BytecodeUtil.loadClassBytesFromCodeSourceQuietly(
                     SporeSelfIntegrityTransformer.class,
                     SporeSelfIntegrityTransformer.class.getName()
@@ -334,12 +336,12 @@ public final class SporeSelfIntegrityTransformer implements SelfTransformer {
             return true;
         }
         if (field.owner.startsWith(SPORE_PREFIX_INTERNAL)
-                || field.owner.startsWith("net/minecraft/")
-                || field.owner.startsWith("net/minecraftforge/")
+                || SporeClassFilter.isStrictMinecraftPackage(field.owner)
+                || SporeClassFilter.isStrictForgePackage(field.owner)
                 || field.owner.startsWith("java/")
                 || field.owner.startsWith("javax/")
                 || field.owner.startsWith("jdk/")
-                || field.owner.startsWith("cpw/mods/")) {
+                || SporeClassFilter.isStrictCpwModsPackage(field.owner)) {
             return false;
         }
         String lowerName = field.name == null ? "" : field.name.toLowerCase(Locale.ROOT);

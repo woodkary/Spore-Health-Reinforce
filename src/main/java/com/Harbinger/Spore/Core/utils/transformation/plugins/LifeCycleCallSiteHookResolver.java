@@ -361,7 +361,7 @@ public final class LifeCycleCallSiteHookResolver {
     private static boolean isExcludedStaticOwner(String owner) {
         return owner.startsWith("org/objectweb/")
                 || owner.startsWith("org/spongepowered/")
-                || owner.startsWith("cpw/mods/")
+                || SporeClassFilter.isStrictCpwModsPackage(owner)
                 || owner.startsWith("it/unimi/")
                 || owner.startsWith("com/google/")
                 || owner.startsWith("org/apache/")
@@ -369,8 +369,8 @@ public final class LifeCycleCallSiteHookResolver {
                 || owner.startsWith("io/netty/")
                 || owner.startsWith("org/lwjgl/")
                 || owner.startsWith("org/joml/")
-                || owner.startsWith("net/minecraft/")
-                || owner.startsWith("net/minecraftforge/")
+                || SporeClassFilter.isStrictMinecraftPackage(owner)
+                || SporeClassFilter.isStrictForgePackage(owner)
                 || owner.startsWith("com/mojang/");
     }
 
@@ -834,8 +834,8 @@ public final class LifeCycleCallSiteHookResolver {
     }
 
     private static boolean isExcludedFrameworkType(String internalName) {
-        return internalName.startsWith("net/minecraft/")
-                || internalName.startsWith("net/minecraftforge/")
+        return SporeClassFilter.isStrictMinecraftPackage(internalName)
+                || SporeClassFilter.isStrictForgePackage(internalName)
                 || internalName.startsWith("com/mojang/")
                 || internalName.startsWith("org/lwjgl/")
                 || internalName.startsWith("org/joml/")

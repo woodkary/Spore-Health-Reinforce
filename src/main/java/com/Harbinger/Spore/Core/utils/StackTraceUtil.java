@@ -6,8 +6,6 @@ import net.minecraftforge.fml.util.thread.SidedThreadGroups;
 import org.objectweb.asm.tree.ClassNode;
 
 import java.lang.invoke.MethodType;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -93,157 +91,25 @@ public class StackTraceUtil {
         );
     }
     public static boolean isBadModName(String name){
-        name=name.replace("/",".");
-        return !isOwnModName(name)&&
-                !isMinecraftVanillaStrict(name)&&
-                !isWhiteListedMod(name);
-    }
-
-    private static boolean isOwnModName(String name) {
-        String lowerName = name.toLowerCase(Locale.ROOT);
-        return lowerName.startsWith(SporeClassFilter.SPORE_PACKAGE_LOWER)
-                || lowerName.startsWith(SporeClassFilter.SPORESRP_PACKAGE);
+        return SporeClassFilter.isBadModNamePure(name);
     }
 
     public static boolean isMinecraftVanilla(Object obj) {
         assert obj != null;
 
         String name = obj instanceof Class ? ((Class)obj).getName() : obj.getClass().getName();
-        return isMinecraftVanilla(name);
+        return isMinecraftVanillaStrict(name);
     }
     public static boolean isMinecraftVanillaStrict(String name) {
-        if(name.startsWith("net.minecraft.")) {
-            String subString = name.substring("net.minecraft.".length());
-            //判断是不是net.minecraft下的类（不含子包）
-            if (!subString.contains(".")) {
-                return true;
-            }
-            //逐个确认子包
-            return subString.startsWith("advancements") ||
-                    subString.startsWith("client") ||
-                    subString.startsWith("commands") ||
-                    subString.startsWith("core") ||
-                    subString.startsWith("data") ||
-                    subString.startsWith("gametest") ||
-                    subString.startsWith("locale") ||
-                    subString.startsWith("nbt") ||
-                    subString.startsWith("network") ||
-                    subString.startsWith("obfuscate") ||
-                    subString.startsWith("realms") ||
-                    subString.startsWith("recipebook") ||
-                    subString.startsWith("resources") ||
-                    subString.startsWith("server") ||
-                    subString.startsWith("sounds") ||
-                    subString.startsWith("stats") ||
-                    subString.startsWith("tags") ||
-                    subString.startsWith("util") ||
-                    subString.startsWith("world");
-        }
-        if(name.startsWith("cpw.mods.")){
-            String subString = name.substring("cpw.mods.".length());
-            //判断是不是cpw.mods.下的类（不含子包）
-            if (!subString.contains(".")) {
-                return true;
-            }
-            return subString.startsWith("cl")||
-                    subString.startsWith("jarhandling")||
-                    subString.startsWith("niofs")||
-                    subString.startsWith("util")||
-                    subString.startsWith("modlauncher")||subString.startsWith("bootstraplauncher");
-        }
-        return isMinecraftVanilla(name);
+        return SporeClassFilter.isVanillaOrFrameworkPure(name);
     }
 
     public static boolean isMinecraftVanilla(String name) {
-        if (name.startsWith("com.electronwill.")) {
-            return true;
-        } else if (name.startsWith("com.google.")) {
-            return true;
-        } else if (name.startsWith("com.mojang.")) {
-            return true;
-        } else if (name.startsWith("com.sun.")) {
-            return true;
-        } else if (name.startsWith("cpw.mods.")) {
-            return true;
-        } else if (name.startsWith("io.netty.")) {
-            return true;
-        } else if (name.startsWith("it.unimi.")) {
-            return true;
-        } else if (name.startsWith("java.")) {
-            return true;
-        } else if (name.startsWith("javax.")) {
-            return true;
-        } else if (name.startsWith("jdk.")) {
-            return true;
-        } else if (name.startsWith("joptsimple.")) {
-            return true;
-        } else if (name.startsWith("net.minecraft.")) {
-            return true;
-        } else if (name.startsWith("net.minecraftforge.")) {
-            return true;
-        } else if (name.startsWith("net.minecrell.")) {
-            return true;
-        } else if (name.startsWith("org.antlr.")) {
-            return true;
-        } else if (name.startsWith("org.apache.")) {
-            return true;
-        } else if (name.startsWith("org.lwjgl.")) {
-            return true;
-        } else if (name.startsWith("org.objectweb.")) {
-            return true;
-        } else if (name.startsWith("org.openjdk.")) {
-            return true;
-        } else if (name.startsWith("org.slf4j.")) {
-            return true;
-        } else if (name.startsWith("org.spongepowered.")) {
-            return true;
-        } else {
-            return name.startsWith("sun.")||name.startsWith("org.joml.");
-        }
+        return SporeClassFilter.isVanillaOrFrameworkPure(name);
     }
 
     public static boolean isWhiteListedMod(String name) {
-        if (name.startsWith("com.llamalad7.mixinextras.")) {
-            return true;
-        } else if (name.startsWith("me.jellysquid.mods.sodium.")) {
-            return true;
-        } else if (name.startsWith("net.irisshaders.iris.")) {
-            return true;
-        } else if (name.startsWith("net.irisshaders.batchedentityrendering.")) {
-            return true;
-        } else if (name.startsWith("dev.tr7zw.entityculling.")) {
-            return true;
-        } else if (name.startsWith("net.raphimc.immediatelyfast.")) {
-            return true;
-        } else if (name.startsWith("malte0811.ferritecore.")) {
-            return true;
-        } else if (name.startsWith("software.bernie.geckolib.")) {
-            return true;
-        } else if (name.startsWith("com.supermartijn642.fusion.")) {
-            return true;
-        } else if (name.startsWith("com.supermartijn642.core.")) {
-            return true;
-        } else if (name.startsWith("dev.architectury.")) {
-            return true;
-        } else if (name.startsWith("top.theillusivec4.caelus.")) {
-            return true;
-        } else if (name.startsWith("com.github.alexthe666.citadel.")) {
-            return true;
-        } else if (name.startsWith("top.theillusivec4.curios.")) {
-            return true;
-        } else if (name.startsWith("virtuoel.pehkui.")) {
-            return true;
-        } else if (name.startsWith("dev.kosmx.playerAnim.")) {
-            return true;
-        } else if (name.startsWith("optifine.")) {
-            return true;
-        } else {
-            return name.startsWith("net.optifine.")||
-                    name.startsWith("mezz.jei.")||
-                    name.startsWith("fi.dy.masa.tweakeroo")||
-                    name.startsWith("oshi.")||
-                    name.startsWith("io.github.flemmli97.mobbattle.");
-        }
+        return SporeClassFilter.isWhiteListedModPure(name);
     }
     public static boolean isServerThread() {
         return Thread.currentThread().getThreadGroup() == SidedThreadGroups.SERVER;

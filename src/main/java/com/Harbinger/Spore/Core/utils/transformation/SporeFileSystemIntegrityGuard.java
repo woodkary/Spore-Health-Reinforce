@@ -2,6 +2,7 @@ package com.Harbinger.Spore.Core.utils.transformation;
 
 import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
+import com.Harbinger.Spore.Core.utils.SporeClassFilter;
 
 import java.lang.module.Configuration;
 import java.lang.module.ModuleReference;
@@ -279,8 +280,8 @@ public final class SporeFileSystemIntegrityGuard {
         return !(name.startsWith("java.")
                 || name.startsWith("jdk.")
                 || name.startsWith("sun.")
-                || name.startsWith("cpw.mods.")
-                || name.startsWith("net.minecraftforge.")
+                || SporeClassFilter.isStrictCpwModsPackage(name)
+                || SporeClassFilter.isStrictForgePackage(name)
                 || name.startsWith("com.Harbinger.Spore."));
     }
 
