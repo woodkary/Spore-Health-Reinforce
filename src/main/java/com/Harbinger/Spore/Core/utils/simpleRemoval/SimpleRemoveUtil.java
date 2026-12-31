@@ -748,7 +748,7 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
         ClassReflectionUtil.removeCachedReflectionData(UTIL_CLASS);
         ClassReflectionUtil.removeCachedReflectionData(SimpleRemoveUtil.class);
     }
-    private static final class EntityListConsumer<T extends EntityAccess> implements Consumer<Entity> {
+    static final class EntityListConsumer<T extends EntityAccess> implements Consumer<Entity> {
         private static final Class<? extends Consumer<Entity>> consumerClass= (Class<? extends Consumer<Entity>>) BytecodeUtil.resolveHiddenClassOrSelf(
                 EntityListConsumer.class,
                 Predicate.class,
@@ -762,7 +762,7 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
                 Set.class
         );
 
-        private static <T extends EntityAccess> Consumer<Entity> newInstance(Predicate<T> filter,Set<T> entities){
+        static <T extends EntityAccess> Consumer<Entity> newInstance(Predicate<T> filter,Set<T> entities){
             constructor=MethodHandleUtil.INSTANCE.ensureConstructor(
                     constructor,
                     consumerClass,

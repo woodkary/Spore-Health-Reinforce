@@ -106,7 +106,7 @@ public final class SporeClientLevel extends ClientLevel {
         super.tick(p_104727_);
     }
 
-    private record ClientTickingEntityConsumer(ClientLevel level) implements Consumer<Entity> {
+    record ClientTickingEntityConsumer(ClientLevel level) implements Consumer<Entity> {
         @Override
             public void accept(Entity entity) {
                 if (!entity.isRemoved() && !entity.isPassenger() && !SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(entity)) {

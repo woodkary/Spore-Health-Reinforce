@@ -307,10 +307,10 @@ public final class SporeEntityByUuidMap<T extends EntityAccess> extends Protecte
     }
 
 
-    private static final class ProtectedKeySet<V extends EntityAccess> extends AbstractSet<UUID> {
+    static final class ProtectedKeySet<V extends EntityAccess> extends AbstractSet<UUID> {
         private final ProtectedUUIDHashMapBase<V> owner;
 
-        private ProtectedKeySet(ProtectedUUIDHashMapBase<V> owner) {
+        ProtectedKeySet(ProtectedUUIDHashMapBase<V> owner) {
             this.owner = owner;
         }
 
@@ -405,10 +405,10 @@ public final class SporeEntityByUuidMap<T extends EntityAccess> extends Protecte
         return protectedValues;
     }
 
-    private static final class ProtectedValuesView<T extends EntityAccess> extends AbstractCollection<T> {
+    static final class ProtectedValuesView<T extends EntityAccess> extends AbstractCollection<T> {
         private final ProtectedUUIDHashMapBase<T> owner;
 
-        private ProtectedValuesView(ProtectedUUIDHashMapBase<T> owner) {
+        ProtectedValuesView(ProtectedUUIDHashMapBase<T> owner) {
             this.owner = owner;
         }
 

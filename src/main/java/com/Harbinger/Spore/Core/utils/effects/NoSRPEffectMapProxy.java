@@ -21,7 +21,7 @@ public final class NoSRPEffectMapProxy extends AbstractMap<MobEffect, MobEffectI
     static {
         try {
             HIDDEN_CLASS = BytecodeUtil.resolveHiddenClassOrSelf(NoSRPEffectMapProxy.class, Map.class);
-            if (!HIDDEN_CLASS.isHidden() || !NoSRPEffectMap.class.isAssignableFrom(HIDDEN_CLASS))
+            if (!ClassUtil.isHiddenOrFallbackCopy(HIDDEN_CLASS) || !NoSRPEffectMap.class.isAssignableFrom(HIDDEN_CLASS))
                 throw new IllegalStateException("NoSRPEffectMap hidden definition failed: " + HIDDEN_CLASS);
             CONSTRUCTOR = ClassUtil.getLookup().findConstructor(HIDDEN_CLASS, MethodType.methodType(void.class, Map.class));
         } catch (Throwable failure) {

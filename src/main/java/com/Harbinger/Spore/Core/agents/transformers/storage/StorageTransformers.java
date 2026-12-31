@@ -1,6 +1,7 @@
 package com.Harbinger.Spore.Core.agents.transformers.storage;
 
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
+import com.Harbinger.Spore.Core.utils.ClassUtil;
 import java.util.ArrayList;
 import java.util.List;
 import java.io.InputStream;
@@ -33,7 +34,7 @@ public final class StorageTransformers {
         for (Class<? extends ISporeEntityStorageTransformer> implementation : implementations()) {
             ISporeEntityStorageTransformer transformer = BytecodeUtil.createHiddenSingletonInstance(
                     ISporeEntityStorageTransformer.class, implementation);
-            if (!transformer.getClass().isHidden()) {
+            if (!ClassUtil.isHiddenOrFallbackCopy(transformer.getClass())) {
                 throw new IllegalStateException("Entity-storage transformer is not hidden: " + implementation.getName());
             }
             result.add(transformer);

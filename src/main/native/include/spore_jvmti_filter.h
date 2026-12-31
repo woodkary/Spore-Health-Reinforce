@@ -3,6 +3,7 @@
 
 #include <jni.h>
 #include <jvmti.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -32,6 +33,14 @@ jint spore_jvmti_open_internal_env(JavaVM *vm,
  * DisposeEnvironment without holding internal locks.
  */
 jvmtiError spore_jvmti_dispose_internal_env(jvmtiEnv *env);
+
+/*
+ * Publishes (or clears when handler == 0) the address of Spore's own
+ * RegisterNatives ClassLoader.defineClass0 hook into the process-wide shared
+ * state and shared mapping header so both native and pure-Java integrity
+ * probes recognize Spore's own hook without false positives.
+ */
+void spore_jvmti_publish_define_class0_handler(uintptr_t handler);
 
 #ifdef __cplusplus
 }

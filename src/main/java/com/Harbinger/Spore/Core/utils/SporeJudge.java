@@ -29,7 +29,7 @@ public class SporeJudge {
     static void registerRealPlayerWrapper(Class<?> wrapperClass) {
         if (wrapperClass != null
                 && REMOTE_PLAYER_CLASS != null
-                && wrapperClass.isHidden()
+                && ClassUtil.isHiddenOrFallbackCopy(wrapperClass)
                 && wrapperClass.getSuperclass() == REMOTE_PLAYER_CLASS) {
             GENERATED_REAL_PLAYER_WRAPPERS.add(wrapperClass);
         }

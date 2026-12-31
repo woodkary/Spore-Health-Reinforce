@@ -687,6 +687,7 @@ JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
     __atomic_store_n(&g_on_before_define0, before_mid, __ATOMIC_RELEASE);
     __atomic_store_n(&g_on_after_define0, after_mid, __ATOMIC_RELEASE);
     __atomic_store_n(&g_define_hook_owner, global_owner, __ATOMIC_RELEASE);
+    spore_jvmti_publish_define_class0_handler((uintptr_t)&spore_defineClass0_hook);
 
     method.name = (char *)"defineClass0";
     method.signature = (char *)"(Ljava/lang/ClassLoader;Ljava/lang/Class;Ljava/lang/String;[BIILjava/security/ProtectionDomain;ZILjava/lang/Object;)Ljava/lang/Class;";
@@ -696,6 +697,7 @@ JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
     fn->DeleteLocalRef(env, cl_class);
     if (reg_rc != JNI_OK || fn->ExceptionCheck(env))
     {
+        spore_jvmti_publish_define_class0_handler(0u);
         if (fn->ExceptionCheck(env))
         {
             fn->ExceptionClear(env);

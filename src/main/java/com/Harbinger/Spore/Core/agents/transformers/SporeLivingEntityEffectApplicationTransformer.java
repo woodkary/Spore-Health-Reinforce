@@ -369,7 +369,7 @@ public final class SporeLivingEntityEffectApplicationTransformer implements Self
         return transformed;
     }
 
-    private enum EffectMethodKind {
+    enum EffectMethodKind {
         NONE(null, null, null, -1, -1, -1, false),
         ADD_EFFECT(CHECK_AND_ADD_EFFECT, CHECK_AND_ADD_DESC, Type.BOOLEAN_TYPE, Opcodes.IRETURN, Opcodes.ISTORE, Opcodes.ILOAD, false),
         FORCE_ADD_EFFECT(CHECK_AND_ADD_EFFECT, CHECK_AND_ADD_DESC, Type.VOID_TYPE, Opcodes.RETURN, -1, -1, false),
@@ -419,13 +419,13 @@ public final class SporeLivingEntityEffectApplicationTransformer implements Self
                 true
         );
 
-        private final String hookMethodName;
-        private final String hookDesc;
-        private final Type returnType;
-        private final int returnOpcode;
-        private final int storeOpcode;
-        private final int loadOpcode;
-        private final boolean loadsEffectArgument;
+        final String hookMethodName;
+        final String hookDesc;
+        final Type returnType;
+        final int returnOpcode;
+        final int storeOpcode;
+        final int loadOpcode;
+        final boolean loadsEffectArgument;
 
         EffectMethodKind(String hookMethodName,
                          String hookDesc,

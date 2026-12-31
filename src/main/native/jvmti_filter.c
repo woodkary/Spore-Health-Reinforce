@@ -24,8 +24,19 @@
 #endif
 
 #define SPORE_FILTER_SHM_MAGIC      UINT64_C(0x53504F52454A564D) /* "SPOREJVM" */
-#define SPORE_FILTER_SHM_VERSION    2u
-#define SPORE_FILTER_STATE_MAGIC    UINT64_C(0x53504F5245535432) /* "SPOREST2" */
+#define SPORE_FILTER_SHM_VERSION    3u
+#define SPORE_FILTER_STATE_MAGIC    UINT64_C(0x53504F5245535433) /* "SPOREST3" */
+
+/* Diagnostic bitmask returned by JVMTIPointerUtil.inspectLookupDefineClassHook0() */
+#define SPORE_LDC_PROBE_OK                   (1 << 0)
+#define SPORE_LDC_JVM_INLINE_HOOK            (1 << 1)
+#define SPORE_LDC_JVM_EAT_HOOK               (1 << 2)
+#define SPORE_LDC_JAVA_IAT_FOREIGN           (1 << 3)
+#define SPORE_LDC_JAVA_WRAPPER_INLINE_HOOK   (1 << 4)
+#define SPORE_LDC_SPORE_IAT_ACTIVE           (1 << 5)
+#define SPORE_LDC_SPORE_DC0_ACTIVE           (1 << 6)
+#define SPORE_LDC_PROBE_FAILED               (1 << 7)
+#define SPORE_LDC_REGISTERNATIVES_FOREIGN    (1 << 8)
 
 #define SPORE_JVMTI_MAGIC_LIVE      0x71EEu
 #define SPORE_JVMTI_MAGIC_DISPOSED  0xDEFCu
@@ -45,10 +56,17 @@
 #if defined(_WIN64)
 
 typedef struct SporeJvmtiFilterSharedHeader {
-    uint64_t magic;
-    uint32_t version;
-    uint32_t reserved;
-    uint64_t state_ptr;
+    uint64_t magic;                     /* +0  */
+    uint32_t version;                   /* +8  */
+    uint32_t reserved;                  /* +12 */
+    uint64_t state_ptr;                 /* +16 */
+    /* Fixed-offset read-only inspection mirror readable from pure Java across ClassLoaders. */
+    uint64_t iat_slot_lookup_define;    /* +24 */
+    uint64_t iat_handler_lookup_define; /* +32 */
+    uint64_t clean_lookup_define;       /* +40 */
+    uint64_t define_class0_handler;     /* +48 */
+    uint32_t define_filter_installed;   /* +56 */
+    uint32_t reserved2;                 /* +60 */
 } SporeJvmtiFilterSharedHeader;
 
 typedef struct SporePrefixEntry {
@@ -135,6 +153,8 @@ typedef struct SporeJvmtiFilterState {
     /* Native DefineClass IAT + Clean Bypass Trampoline filter state (JVMTI-independent). */
     uintptr_t iat_slot_define_with_source;
     uintptr_t iat_slot_lookup_define;
+    uintptr_t iat_handler_lookup_define;                             /* atomic */
+    uintptr_t define_class0_handler;                                 /* atomic */
     spore_jvm_define_class_with_source_fn orig_define_with_source;   /* atomic */
     spore_jvm_lookup_define_class_fn orig_lookup_define;             /* atomic */
     spore_jvm_define_class_with_source_fn clean_define_with_source;  /* atomic */
@@ -142,8 +162,9 @@ typedef struct SporeJvmtiFilterState {
     void *define_trampoline_page;
 } SporeJvmtiFilterState;
 
-static SporeJvmtiFilterState *g_local_state = NULL; /* atomic cache in this DLL copy */
-static HANDLE g_local_shm_handle = NULL;            /* keeps file mapping alive in process */
+static SporeJvmtiFilterState *g_local_state = NULL;        /* atomic cache in this DLL copy */
+static SporeJvmtiFilterSharedHeader *g_local_shm_hdr = NULL; /* atomic cache in this DLL copy */
+static HANDLE g_local_shm_handle = NULL;                   /* keeps file mapping alive in process */
 static volatile int g_probe_sentinel_sink = 0;
 
 /* Forward declarations of hook functions */
@@ -441,19 +462,26 @@ static SporeJvmtiFilterState *get_or_init_shared_state(void)
         }
     }
 
-    UnmapViewOfFile(hdr);
-    hdr = NULL;
-
     if (state != NULL)
     {
         g_local_shm_handle = hmap;
         hmap = NULL;
+        __atomic_store_n(&g_local_shm_hdr, hdr, __ATOMIC_RELEASE);
+        hdr = NULL;
         __atomic_store_n(&g_local_state, state, __ATOMIC_RELEASE);
     }
-    else if (hmap != NULL)
+    else
     {
-        CloseHandle(hmap);
-        hmap = NULL;
+        if (hdr != NULL)
+        {
+            UnmapViewOfFile(hdr);
+            hdr = NULL;
+        }
+        if (hmap != NULL)
+        {
+            CloseHandle(hmap);
+            hmap = NULL;
+        }
     }
 
 done:
@@ -3922,6 +3950,9 @@ static int install_define_class_filter_under_mutex(SporeJvmtiFilterState *st,
     st->iat_slot_define_with_source = slot_dws;
     st->iat_slot_lookup_define = slot_ldc;
     st->define_trampoline_page = tramp_page;
+    __atomic_store_n(&st->iat_handler_lookup_define,
+                     (uintptr_t)&spore_iat_JVM_LookupDefineClass,
+                     __ATOMIC_RELEASE);
     __atomic_store_n(&st->orig_define_with_source,
                      (spore_jvm_define_class_with_source_fn)orig_dws,
                      __ATOMIC_RELEASE);
@@ -3934,6 +3965,17 @@ static int install_define_class_filter_under_mutex(SporeJvmtiFilterState *st,
     __atomic_store_n(&st->clean_lookup_define,
                      (spore_jvm_lookup_define_class_fn)(uintptr_t)tramp_ldc,
                      __ATOMIC_RELEASE);
+    {
+        SporeJvmtiFilterSharedHeader *hdr = __atomic_load_n(&g_local_shm_hdr, __ATOMIC_ACQUIRE);
+        if (hdr != NULL)
+        {
+            __atomic_store_n(&hdr->iat_slot_lookup_define, (uint64_t)slot_ldc, __ATOMIC_RELEASE);
+            __atomic_store_n(&hdr->iat_handler_lookup_define,
+                             (uint64_t)(uintptr_t)&spore_iat_JVM_LookupDefineClass,
+                             __ATOMIC_RELEASE);
+            __atomic_store_n(&hdr->clean_lookup_define, (uint64_t)(uintptr_t)tramp_ldc, __ATOMIC_RELEASE);
+        }
+    }
 
     if (!patch_iat_slot(slot_dws, (uintptr_t)&spore_iat_JVM_DefineClassWithSource))
     {
@@ -3947,16 +3989,34 @@ static int install_define_class_filter_under_mutex(SporeJvmtiFilterState *st,
     }
 
     __atomic_store_n(&st->define_filter_installed, 1, __ATOMIC_RELEASE);
+    {
+        SporeJvmtiFilterSharedHeader *hdr = __atomic_load_n(&g_local_shm_hdr, __ATOMIC_ACQUIRE);
+        if (hdr != NULL)
+        {
+            __atomic_store_n(&hdr->define_filter_installed, 1u, __ATOMIC_RELEASE);
+        }
+    }
     return 1;
 
 fail_after_publish:
     st->iat_slot_define_with_source = 0u;
     st->iat_slot_lookup_define = 0u;
     st->define_trampoline_page = NULL;
+    __atomic_store_n(&st->iat_handler_lookup_define, (uintptr_t)0u, __ATOMIC_RELEASE);
     __atomic_store_n(&st->orig_define_with_source, (spore_jvm_define_class_with_source_fn)NULL, __ATOMIC_RELEASE);
     __atomic_store_n(&st->orig_lookup_define, (spore_jvm_lookup_define_class_fn)NULL, __ATOMIC_RELEASE);
     __atomic_store_n(&st->clean_define_with_source, (spore_jvm_define_class_with_source_fn)NULL, __ATOMIC_RELEASE);
     __atomic_store_n(&st->clean_lookup_define, (spore_jvm_lookup_define_class_fn)NULL, __ATOMIC_RELEASE);
+    {
+        SporeJvmtiFilterSharedHeader *hdr = __atomic_load_n(&g_local_shm_hdr, __ATOMIC_ACQUIRE);
+        if (hdr != NULL)
+        {
+            __atomic_store_n(&hdr->define_filter_installed, 0u, __ATOMIC_RELEASE);
+            __atomic_store_n(&hdr->iat_slot_lookup_define, (uint64_t)0u, __ATOMIC_RELEASE);
+            __atomic_store_n(&hdr->iat_handler_lookup_define, (uint64_t)0u, __ATOMIC_RELEASE);
+            __atomic_store_n(&hdr->clean_lookup_define, (uint64_t)0u, __ATOMIC_RELEASE);
+        }
+    }
 
 fail:
     if (tramp_page != NULL)
@@ -4101,6 +4161,533 @@ JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
     return __atomic_load_n(&st->define_filter_installed, __ATOMIC_ACQUIRE) != 0 ? JNI_TRUE : JNI_FALSE;
 }
 
+void spore_jvmti_publish_define_class0_handler(uintptr_t handler)
+{
+    SporeJvmtiFilterState *st = get_or_init_shared_state();
+    if (st != NULL)
+    {
+        __atomic_store_n(&st->define_class0_handler, handler, __ATOMIC_RELEASE);
+    }
+    {
+        SporeJvmtiFilterSharedHeader *hdr = __atomic_load_n(&g_local_shm_hdr, __ATOMIC_ACQUIRE);
+        if (hdr != NULL)
+        {
+            __atomic_store_n(&hdr->define_class0_handler, (uint64_t)handler, __ATOMIC_RELEASE);
+        }
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Read-only JVM_LookupDefineClass & ClassLoader.defineClass0 Integrity Probe */
+/* ------------------------------------------------------------------------- */
+
+typedef struct SporeLookupInspectBaseline {
+    HMODULE h_jvm;
+    HMODULE h_java;
+    uintptr_t jvm_base;
+    uintptr_t jvm_end;
+    uintptr_t va_ldc;
+    unsigned char disk_ldc[SPORE_DEFINE_PROLOGUE_READ_LEN];
+    uintptr_t va_java_dc0;
+    unsigned char disk_java_dc0[SPORE_DEFINE_PROLOGUE_READ_LEN];
+    uintptr_t va_java_for_name0;
+    uintptr_t va_java_find_loaded0;
+    uintptr_t slot_ldc;
+    int has_native_fn_offset;
+    size_t off_native_function;
+    jmethodID mid_define_class0;
+    uintptr_t unbound_native_stub;
+} SporeLookupInspectBaseline;
+
+static volatile int g_lookup_inspect_state = 0; /* 0 = uninit, 1 = initing, 2 = ready, -1 = failed */
+static SporeLookupInspectBaseline g_lookup_inspect_baseline;
+
+static int is_executable_code_ptr(uintptr_t addr)
+{
+    MEMORY_BASIC_INFORMATION mbi;
+    DWORD prot;
+
+    if (!is_plausible_code_ptr(addr))
+    {
+        return 0;
+    }
+    if (VirtualQuery((LPCVOID)addr, &mbi, sizeof(mbi)) != sizeof(mbi))
+    {
+        return 0;
+    }
+    if (mbi.State != MEM_COMMIT)
+    {
+        return 0;
+    }
+    prot = mbi.Protect & 0xFFu;
+    return prot == PAGE_EXECUTE
+        || prot == PAGE_EXECUTE_READ
+        || prot == PAGE_EXECUTE_READWRITE
+        || prot == PAGE_EXECUTE_WRITECOPY;
+}
+
+static int read_disk_module_exports(HMODULE h_mod,
+                                    const char *name1,
+                                    uintptr_t *out_va1,
+                                    unsigned char *out_bytes1,
+                                    const char *name2,
+                                    uintptr_t *out_va2,
+                                    const char *name3,
+                                    uintptr_t *out_va3,
+                                    uintptr_t *out_img_end)
+{
+    wchar_t path_buf[1024];
+    DWORD path_len;
+    HANDLE hfile = INVALID_HANDLE_VALUE;
+    HANDLE hmap = NULL;
+    const unsigned char *file_base = NULL;
+    LARGE_INTEGER file_size_li;
+    uint64_t file_size;
+    IMAGE_DOS_HEADER dos;
+    IMAGE_NT_HEADERS64 nt;
+    IMAGE_SECTION_HEADER sections[128];
+    uint64_t sec_table_off;
+    uint32_t rva1 = 0u;
+    uint32_t rva2 = 0u;
+    uint32_t rva3 = 0u;
+    uint64_t foff1 = 0u;
+    int64_t image_delta;
+    int ok = 0;
+
+    if (h_mod == NULL || name1 == NULL || out_va1 == NULL)
+    {
+        return 0;
+    }
+    *out_va1 = 0u;
+    if (out_va2 != NULL)
+    {
+        *out_va2 = 0u;
+    }
+    if (out_va3 != NULL)
+    {
+        *out_va3 = 0u;
+    }
+    if (out_img_end != NULL)
+    {
+        *out_img_end = 0u;
+    }
+
+    path_len = GetModuleFileNameW(h_mod, path_buf, (DWORD)(sizeof(path_buf) / sizeof(path_buf[0])));
+    if (path_len == 0u || path_len >= (DWORD)(sizeof(path_buf) / sizeof(path_buf[0])))
+    {
+        return 0;
+    }
+
+    hfile = CreateFileW(path_buf,
+                        GENERIC_READ,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        NULL,
+                        OPEN_EXISTING,
+                        FILE_ATTRIBUTE_NORMAL,
+                        NULL);
+    if (hfile == INVALID_HANDLE_VALUE)
+    {
+        return 0;
+    }
+    if (!GetFileSizeEx(hfile, &file_size_li) || file_size_li.QuadPart < (LONGLONG)sizeof(IMAGE_DOS_HEADER))
+    {
+        goto cleanup;
+    }
+    file_size = (uint64_t)file_size_li.QuadPart;
+
+    hmap = CreateFileMappingW(hfile, NULL, PAGE_READONLY, 0u, 0u, NULL);
+    if (hmap == NULL)
+    {
+        goto cleanup;
+    }
+    file_base = (const unsigned char *)MapViewOfFile(hmap, FILE_MAP_READ, 0u, 0u, 0u);
+    if (file_base == NULL)
+    {
+        goto cleanup;
+    }
+
+    memcpy(&dos, file_base, sizeof(dos));
+    if (dos.e_magic != IMAGE_DOS_SIGNATURE
+        || dos.e_lfanew < (LONG)sizeof(IMAGE_DOS_HEADER)
+        || (uint64_t)dos.e_lfanew > file_size
+        || file_size - (uint64_t)dos.e_lfanew < sizeof(IMAGE_NT_HEADERS64))
+    {
+        goto cleanup;
+    }
+
+    memcpy(&nt, file_base + (uint64_t)dos.e_lfanew, sizeof(nt));
+    if (nt.Signature != IMAGE_NT_SIGNATURE
+        || nt.FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64
+        || nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC
+        || nt.FileHeader.NumberOfSections == 0u
+        || nt.FileHeader.NumberOfSections > 128u)
+    {
+        goto cleanup;
+    }
+
+    sec_table_off = (uint64_t)dos.e_lfanew
+                  + offsetof(IMAGE_NT_HEADERS64, OptionalHeader)
+                  + (uint64_t)nt.FileHeader.SizeOfOptionalHeader;
+    if (sec_table_off > file_size
+        || file_size - sec_table_off < (uint64_t)nt.FileHeader.NumberOfSections * sizeof(IMAGE_SECTION_HEADER))
+    {
+        goto cleanup;
+    }
+    memcpy(sections,
+           file_base + sec_table_off,
+           (size_t)nt.FileHeader.NumberOfSections * sizeof(IMAGE_SECTION_HEADER));
+
+    if (!pe_find_export_rva_in_image(file_base, file_size, &nt, sections,
+                                     nt.FileHeader.NumberOfSections, name1, &rva1))
+    {
+        goto cleanup;
+    }
+    if (rva1 >= nt.OptionalHeader.SizeOfImage
+        || nt.OptionalHeader.SizeOfImage - rva1 < SPORE_DEFINE_PROLOGUE_READ_LEN)
+    {
+        goto cleanup;
+    }
+    if (out_bytes1 != NULL)
+    {
+        if (!pe_rva_to_file_offset(sections, nt.FileHeader.NumberOfSections, file_size,
+                                   rva1, SPORE_DEFINE_PROLOGUE_READ_LEN, 1, &foff1))
+        {
+            goto cleanup;
+        }
+        memcpy(out_bytes1, file_base + foff1, SPORE_DEFINE_PROLOGUE_READ_LEN);
+        image_delta = (int64_t)((uintptr_t)h_mod - (uintptr_t)nt.OptionalHeader.ImageBase);
+        if (!pe_apply_base_relocs_for_range(file_base, file_size, &nt, sections,
+                                            nt.FileHeader.NumberOfSections, image_delta,
+                                            rva1, out_bytes1, SPORE_DEFINE_PROLOGUE_READ_LEN))
+        {
+            goto cleanup;
+        }
+    }
+    *out_va1 = (uintptr_t)h_mod + (uintptr_t)rva1;
+
+    if (name2 != NULL && out_va2 != NULL
+        && pe_find_export_rva_in_image(file_base, file_size, &nt, sections,
+                                       nt.FileHeader.NumberOfSections, name2, &rva2)
+        && rva2 < nt.OptionalHeader.SizeOfImage)
+    {
+        *out_va2 = (uintptr_t)h_mod + (uintptr_t)rva2;
+    }
+    if (name3 != NULL && out_va3 != NULL
+        && pe_find_export_rva_in_image(file_base, file_size, &nt, sections,
+                                       nt.FileHeader.NumberOfSections, name3, &rva3)
+        && rva3 < nt.OptionalHeader.SizeOfImage)
+    {
+        *out_va3 = (uintptr_t)h_mod + (uintptr_t)rva3;
+    }
+    if (out_img_end != NULL)
+    {
+        *out_img_end = (uintptr_t)h_mod + (uintptr_t)nt.OptionalHeader.SizeOfImage;
+    }
+    ok = 1;
+
+cleanup:
+    if (file_base != NULL)
+    {
+        UnmapViewOfFile(file_base);
+    }
+    if (hmap != NULL)
+    {
+        CloseHandle(hmap);
+    }
+    if (hfile != INVALID_HANDLE_VALUE)
+    {
+        CloseHandle(hfile);
+    }
+    return ok;
+}
+
+static void probe_native_function_offset(JNIEnv *env, jclass owner, SporeLookupInspectBaseline *b)
+{
+    jclass cls_class = NULL;
+    jclass cls_loader = NULL;
+    jmethodID mid_for_name0 = NULL;
+    jmethodID mid_find_loaded0 = NULL;
+    jmethodID mid_define0 = NULL;
+    jmethodID mid_unbound = NULL;
+    uintptr_t m1 = 0u;
+    uintptr_t m2 = 0u;
+    size_t off;
+    size_t matched_off = 0u;
+    int match_count = 0;
+
+    if (env == NULL || *env == NULL || b == NULL
+        || b->va_java_for_name0 == 0u || b->va_java_find_loaded0 == 0u)
+    {
+        return;
+    }
+
+    cls_class = (*env)->FindClass(env, "java/lang/Class");
+    if (cls_class == NULL || (*env)->ExceptionCheck(env))
+    {
+        (*env)->ExceptionClear(env);
+        goto cleanup;
+    }
+    cls_loader = (*env)->FindClass(env, "java/lang/ClassLoader");
+    if (cls_loader == NULL || (*env)->ExceptionCheck(env))
+    {
+        (*env)->ExceptionClear(env);
+        goto cleanup;
+    }
+
+    mid_for_name0 = (*env)->GetStaticMethodID(
+        env, cls_class, "forName0",
+        "(Ljava/lang/String;ZLjava/lang/ClassLoader;Ljava/lang/Class;)Ljava/lang/Class;");
+    if ((*env)->ExceptionCheck(env))
+    {
+        (*env)->ExceptionClear(env);
+        mid_for_name0 = NULL;
+    }
+    mid_find_loaded0 = (*env)->GetMethodID(
+        env, cls_loader, "findLoadedClass0",
+        "(Ljava/lang/String;)Ljava/lang/Class;");
+    if ((*env)->ExceptionCheck(env))
+    {
+        (*env)->ExceptionClear(env);
+        mid_find_loaded0 = NULL;
+    }
+    mid_define0 = (*env)->GetStaticMethodID(
+        env, cls_loader, "defineClass0",
+        "(Ljava/lang/ClassLoader;Ljava/lang/Class;Ljava/lang/String;[BIILjava/security/ProtectionDomain;ZILjava/lang/Object;)Ljava/lang/Class;");
+    if ((*env)->ExceptionCheck(env))
+    {
+        (*env)->ExceptionClear(env);
+        mid_define0 = NULL;
+    }
+
+    if (mid_for_name0 == NULL || mid_find_loaded0 == NULL || mid_define0 == NULL)
+    {
+        goto cleanup;
+    }
+    if (!is_plausible_user_ptr((uintptr_t)mid_for_name0)
+        || !is_plausible_user_ptr((uintptr_t)mid_find_loaded0)
+        || !is_readable_range((const void *)mid_for_name0, sizeof(uintptr_t))
+        || !is_readable_range((const void *)mid_find_loaded0, sizeof(uintptr_t)))
+    {
+        goto cleanup;
+    }
+    m1 = atomic_load_uptr_at((const void *)mid_for_name0, 0u);
+    m2 = atomic_load_uptr_at((const void *)mid_find_loaded0, 0u);
+    if (!is_plausible_user_ptr(m1) || !is_plausible_user_ptr(m2)
+        || !is_readable_range((const void *)m1, 256u)
+        || !is_readable_range((const void *)m2, 256u))
+    {
+        goto cleanup;
+    }
+
+    /* Self-verifying 2-anchor probe: both resolved java.dll natives must agree on exact offset. */
+    for (off = 0u; off <= 248u; off += sizeof(uintptr_t))
+    {
+        uintptr_t p1 = atomic_load_uptr_at((const void *)m1, off);
+        uintptr_t p2 = atomic_load_uptr_at((const void *)m2, off);
+        if (p1 == b->va_java_for_name0 && p2 == b->va_java_find_loaded0)
+        {
+            matched_off = off;
+            match_count++;
+        }
+    }
+    if (match_count == 1)
+    {
+        b->off_native_function = matched_off;
+        b->mid_define_class0 = mid_define0;
+        b->has_native_fn_offset = 1;
+
+        if (owner != NULL)
+        {
+            mid_unbound = (*env)->GetStaticMethodID(env, owner, "unboundNativeAnchor0", "()V");
+            if ((*env)->ExceptionCheck(env))
+            {
+                (*env)->ExceptionClear(env);
+                mid_unbound = NULL;
+            }
+            if (mid_unbound != NULL
+                && is_plausible_user_ptr((uintptr_t)mid_unbound)
+                && is_readable_range((const void *)mid_unbound, sizeof(uintptr_t)))
+            {
+                uintptr_t m_unbound = atomic_load_uptr_at((const void *)mid_unbound, 0u);
+                if (is_plausible_user_ptr(m_unbound)
+                    && is_readable_range((const void *)m_unbound, matched_off + sizeof(uintptr_t)))
+                {
+                    b->unbound_native_stub = atomic_load_uptr_at((const void *)m_unbound, matched_off);
+                }
+            }
+        }
+    }
+
+cleanup:
+    if (cls_class != NULL)
+    {
+        (*env)->DeleteLocalRef(env, cls_class);
+    }
+    if (cls_loader != NULL)
+    {
+        (*env)->DeleteLocalRef(env, cls_loader);
+    }
+}
+
+static int ensure_lookup_inspect_baseline(JNIEnv *env, jclass owner)
+{
+    int state = __atomic_load_n(&g_lookup_inspect_state, __ATOMIC_ACQUIRE);
+    int expected = 0;
+
+    if (state == 2)
+    {
+        return 1;
+    }
+    if (state < 0)
+    {
+        return 0;
+    }
+
+    if (__atomic_compare_exchange_n(&g_lookup_inspect_state, &expected, 1, 0,
+                                    __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+    {
+        SporeLookupInspectBaseline tmp;
+        uintptr_t slot_dws = 0u;
+        uintptr_t slot_ldc = 0u;
+        int ok = 0;
+
+        memset(&tmp, 0, sizeof(tmp));
+        tmp.h_jvm = GetModuleHandleA("jvm.dll");
+        tmp.h_java = GetModuleHandleA("java.dll");
+        if (tmp.h_jvm != NULL && tmp.h_java != NULL)
+        {
+            tmp.jvm_base = (uintptr_t)tmp.h_jvm;
+            if (read_disk_module_exports(tmp.h_jvm,
+                                         "JVM_LookupDefineClass", &tmp.va_ldc, tmp.disk_ldc,
+                                         NULL, NULL,
+                                         NULL, NULL,
+                                         &tmp.jvm_end)
+                && read_disk_module_exports(tmp.h_java,
+                                            "Java_java_lang_ClassLoader_defineClass0", &tmp.va_java_dc0, tmp.disk_java_dc0,
+                                            "Java_java_lang_Class_forName0", &tmp.va_java_for_name0,
+                                            "Java_java_lang_ClassLoader_findLoadedClass0", &tmp.va_java_find_loaded0,
+                                            NULL)
+                && find_java_dll_iat_slots(tmp.h_java, &slot_dws, &slot_ldc))
+            {
+                tmp.slot_ldc = slot_ldc;
+                probe_native_function_offset(env, owner, &tmp);
+                g_lookup_inspect_baseline = tmp;
+                ok = 1;
+            }
+        }
+        __atomic_store_n(&g_lookup_inspect_state, ok ? 2 : -1, __ATOMIC_RELEASE);
+        return ok;
+    }
+
+    /* Spin briefly while initializing thread completes. */
+    while ((state = __atomic_load_n(&g_lookup_inspect_state, __ATOMIC_ACQUIRE)) == 1)
+    {
+        SwitchToThread();
+    }
+    return state == 2;
+}
+
+JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_inspectLookupDefineClassHook0
+  (JNIEnv *env, jclass owner)
+{
+    jint flags = 0;
+    const SporeLookupInspectBaseline *b;
+    SporeJvmtiFilterState *st;
+    uintptr_t iat_target = 0u;
+    uintptr_t eat_target = 0u;
+    uintptr_t spore_iat_handler = 0u;
+    uintptr_t spore_clean_ldc = 0u;
+    uintptr_t spore_dc0_handler = 0u;
+    int spore_filter_on = 0;
+
+    if (!ensure_lookup_inspect_baseline(env, owner))
+    {
+        return (jint)SPORE_LDC_PROBE_FAILED;
+    }
+    b = &g_lookup_inspect_baseline;
+    flags |= SPORE_LDC_PROBE_OK;
+
+    /* Read process-wide Spore state (safe even if another ClassLoader's DLL installed it). */
+    st = get_or_init_shared_state();
+    if (st != NULL)
+    {
+        spore_filter_on = __atomic_load_n(&st->define_filter_installed, __ATOMIC_ACQUIRE) != 0;
+        spore_iat_handler = __atomic_load_n(&st->iat_handler_lookup_define, __ATOMIC_ACQUIRE);
+        spore_clean_ldc = (uintptr_t)__atomic_load_n(&st->clean_lookup_define, __ATOMIC_ACQUIRE);
+        spore_dc0_handler = __atomic_load_n(&st->define_class0_handler, __ATOMIC_ACQUIRE);
+    }
+    if (spore_dc0_handler != 0u)
+    {
+        flags |= SPORE_LDC_SPORE_DC0_ACTIVE;
+    }
+
+    /* 1. Check jvm.dll!JVM_LookupDefineClass live prologue vs relocated disk bytes. */
+    if (!is_readable_range((const void *)b->va_ldc, SPORE_DEFINE_DIFF_SCAN_LEN)
+        || memcmp((const void *)b->va_ldc, b->disk_ldc, SPORE_DEFINE_DIFF_SCAN_LEN) != 0)
+    {
+        flags |= SPORE_LDC_JVM_INLINE_HOOK;
+    }
+
+    /* 2. Check jvm.dll EAT for JVM_LookupDefineClass. */
+    eat_target = (uintptr_t)GetProcAddress(b->h_jvm, "JVM_LookupDefineClass");
+    if (eat_target == 0u || eat_target != b->va_ldc)
+    {
+        flags |= SPORE_LDC_JVM_EAT_HOOK;
+    }
+
+    /* 3. Check java.dll IAT slot for JVM_LookupDefineClass. */
+    if (!is_readable_range((const void *)b->slot_ldc, sizeof(uintptr_t)))
+    {
+        flags |= SPORE_LDC_JAVA_IAT_FOREIGN;
+    }
+    else
+    {
+        iat_target = atomic_load_uptr_at((const void *)b->slot_ldc, 0u);
+        if (spore_filter_on
+            && spore_iat_handler != 0u
+            && spore_clean_ldc != 0u
+            && iat_target == spore_iat_handler
+            && is_executable_code_ptr(spore_clean_ldc))
+        {
+            flags |= SPORE_LDC_SPORE_IAT_ACTIVE;
+        }
+        else if (iat_target != b->va_ldc)
+        {
+            flags |= SPORE_LDC_JAVA_IAT_FOREIGN;
+        }
+    }
+
+    /* 4. Check java.dll!Java_java_lang_ClassLoader_defineClass0 live prologue vs disk bytes. */
+    if (!is_readable_range((const void *)b->va_java_dc0, SPORE_DEFINE_DIFF_SCAN_LEN)
+        || memcmp((const void *)b->va_java_dc0, b->disk_java_dc0, SPORE_DEFINE_DIFF_SCAN_LEN) != 0)
+    {
+        flags |= SPORE_LDC_JAVA_WRAPPER_INLINE_HOOK;
+    }
+
+    /* 5. Check ClassLoader.defineClass0 native_function binding (catches foreign RegisterNatives). */
+    if (b->has_native_fn_offset
+        && b->mid_define_class0 != NULL
+        && is_readable_range((const void *)b->mid_define_class0, sizeof(uintptr_t)))
+    {
+        uintptr_t m_dc0 = atomic_load_uptr_at((const void *)b->mid_define_class0, 0u);
+        if (is_plausible_user_ptr(m_dc0)
+            && is_readable_range((const void *)m_dc0, b->off_native_function + sizeof(uintptr_t)))
+        {
+            uintptr_t fn_ptr = atomic_load_uptr_at((const void *)m_dc0, b->off_native_function);
+            int is_unbound_stub = (b->unbound_native_stub != 0u && fn_ptr == b->unbound_native_stub);
+            int is_jvm_lazy_stub = is_unbound_stub || (fn_ptr >= b->jvm_base && fn_ptr < b->jvm_end);
+            int is_clean_java_fn = (fn_ptr == b->va_java_dc0);
+            int is_spore_dc0_fn = (spore_dc0_handler != 0u && fn_ptr == spore_dc0_handler);
+            if (fn_ptr != 0u && !is_jvm_lazy_stub && !is_clean_java_fn && !is_spore_dc0_fn)
+            {
+                flags |= SPORE_LDC_REGISTERNATIVES_FOREIGN;
+            }
+        }
+    }
+
+    return flags;
+}
+
 #else /* Non-64-bit Windows: fail-closed soft degradation */
 
 jint spore_jvmti_open_internal_env(JavaVM *vm,
@@ -4162,6 +4749,19 @@ JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
     (void)env;
     (void)owner;
     return JNI_FALSE;
+}
+
+void spore_jvmti_publish_define_class0_handler(uintptr_t handler)
+{
+    (void)handler;
+}
+
+JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_inspectLookupDefineClassHook0
+  (JNIEnv *env, jclass owner)
+{
+    (void)env;
+    (void)owner;
+    return (jint)SPORE_LDC_PROBE_FAILED;
 }
 
 #endif /* _WIN64 */

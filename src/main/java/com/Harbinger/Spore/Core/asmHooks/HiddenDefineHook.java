@@ -59,7 +59,7 @@ public final class HiddenDefineHook implements SelfTransformer {
     private static final Class<? extends SelfTransformer> UTIL_CLASS;
 
     static {
-        if (HiddenDefineHook.class.isHidden()) {
+        if (ClassUtil.isHiddenOrFallbackCopy(HiddenDefineHook.class)) {
             UTIL_CLASS = HiddenDefineHook.class;
             INSTANCE = new HiddenDefineHook();
         } else {
@@ -183,7 +183,7 @@ public final class HiddenDefineHook implements SelfTransformer {
         return (transformed != null && transformed.length > 0) ? transformed : sliced;
     }
 
-    private static final class NativeDefineClass0Bridge implements IJVNTIPointer.DefineClass0Callback {
+    static final class NativeDefineClass0Bridge implements IJVNTIPointer.DefineClass0Callback {
         @Override
         public byte[] onBeforeDefine(ClassLoader loader,
                                      Class<?> lookup,

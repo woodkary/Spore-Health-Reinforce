@@ -4,6 +4,7 @@ import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
+import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
@@ -54,7 +55,7 @@ public final class InstrumentationImplTransformUtil implements IInstrumentationI
     private static final Class<? extends IInstrumentationImplTransformer> UTIL_CLASS;
 
     static {
-        if (InstrumentationImplTransformUtil.class.isHidden()) {
+        if (ClassUtil.isHiddenOrFallbackCopy(InstrumentationImplTransformUtil.class)) {
             UTIL_CLASS = InstrumentationImplTransformUtil.class;
             INSTANCE = new InstrumentationImplTransformUtil();
         } else {

@@ -1,21 +1,58 @@
 package com.Harbinger.Spore.Core.utils;
 
+import org.objectweb.asm.AnnotationVisitor;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.ConstantDynamic;
+import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.Handle;
+import org.objectweb.asm.Label;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.RecordComponentVisitor;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.TypePath;
+import org.objectweb.asm.signature.SignatureReader;
+import org.objectweb.asm.signature.SignatureWriter;
 import sun.misc.Unsafe;
 import sun.reflect.ReflectionFactory;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Modifier;
 import java.security.ProtectionDomain;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class ClassUtil {
+    public static final String FALLBACK_HIDDEN_SUFFIX_MARKER = "$SporeHidden_0x";
+
     private static volatile MethodHandle DEFINE_CLASS_MH;
+    private static volatile MethodHandle ENSURE_CLASS_INITIALIZED_MH;
+    private static final AtomicLong FALLBACK_COPY_SEQ = new AtomicLong(0L);
+    private static final Object FALLBACK_DEFINE_LOCK = new Object();
+    private static final ClassLoader BOOTSTRAP_LOADER_SENTINEL = new ClassLoader(null) {};
+    private static final Map<ClassLoader, ConcurrentHashMap<FallbackDefineKey, WeakReference<Class<?>>>> FALLBACK_DEFINE_CACHE =
+            Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Set<Class<?>> FALLBACK_HIDDEN_CLASSES =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+    private static final ClassValue<Boolean> FALLBACK_HIDDEN_CLASS_VALUE = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            return FALLBACK_HIDDEN_CLASSES.contains(type);
+        }
+    };
     private static volatile Unsafe uns=null;
     private static volatile Object internalUns=null;
     private static volatile ReflectionFactory factory=null;
@@ -225,6 +262,28 @@ public class ClassUtil {
         if (hostClass == null || data == null || data.length == 0) {
             return null;
         }
+        String internalName = readInternalClassNameQuietly(data);
+        if (LookupDefineClassGuard.shouldFallbackToDefineClass0(internalName)) {
+            ClassLoader hostLoader = hostClass.getClassLoader();
+            boolean samePkg = isSamePackage(internalName, hostClass);
+            ClassLoader primaryLoader = (samePkg && (hostLoader != null || (internalName != null && internalName.startsWith("java/"))))
+                    ? hostLoader
+                    : loader;
+            ClassLoader secondaryLoader = (primaryLoader == loader) ? hostLoader : loader;
+            Class<?> fallback = defineFallbackCopyClass(primaryLoader, hostClass, internalName, data, initialize);
+            if (fallback != null) {
+                return fallback;
+            }
+            if (secondaryLoader != primaryLoader) {
+                fallback = defineFallbackCopyClass(secondaryLoader, hostClass, internalName, data, initialize);
+                if (fallback != null) {
+                    return fallback;
+                }
+            }
+            LogUtil.errorf("Fallback defineClass0 copy definition failed for %s; refusing to invoke suspicious JVM_LookupDefineClass.",
+                    internalName != null ? internalName : hostClass.getName());
+            return null;
+        }
         MethodHandles.Lookup.ClassOption nestmate = MethodHandles.Lookup.ClassOption.NESTMATE;
         if (!hostClass.isHidden()) {
             try{
@@ -335,6 +394,675 @@ public class ClassUtil {
             LogUtil.errorf("Failed to define class: %s, error: %s", name, var5.getMessage());
         }
         return null;
+    }
+
+    /**
+     * Returns {@code true} if {@code clazz} was defined via {@link #deffineneHiddenClazz}'s
+     * {@code Unsafe.defineClass0} fallback copy channel.
+     */
+    public static boolean isFallbackHiddenCopy(Class<?> clazz) {
+        if (clazz == null) {
+            return false;
+        }
+        return Boolean.TRUE.equals(FALLBACK_HIDDEN_CLASS_VALUE.get(clazz));
+    }
+
+    /**
+     * Returns {@code true} if {@code clazz} is either a genuine JVM hidden class or a
+     * Spore fallback copy defined via {@code Unsafe.defineClass0} when {@code JVM_LookupDefineClass}
+     * was compromised/unprotected.
+     *
+     * <p>Use this for Spore's own self-isolation checks and assertions; keep raw
+     * {@link Class#isHidden()} for HotSpot VM {@code JVM_ACC_HIDDEN} mechanics and
+     * third-party hidden class inspection.
+     */
+    public static boolean isHiddenOrFallbackCopy(Class<?> clazz) {
+        return clazz != null && (clazz.isHidden() || isFallbackHiddenCopy(clazz));
+    }
+
+    private static void markFallbackHiddenCopy(Class<?> defined) {
+        if (defined == null) {
+            return;
+        }
+        FALLBACK_HIDDEN_CLASSES.add(defined);
+        FALLBACK_HIDDEN_CLASS_VALUE.remove(defined);
+    }
+
+    private static boolean isSamePackage(String internalName, Class<?> hostClass) {
+        if (internalName == null || hostClass == null) {
+            return false;
+        }
+        String hostInternal = hostClass.getName().replace('.', '/');
+        int idxA = internalName.lastIndexOf('/');
+        int idxB = hostInternal.lastIndexOf('/');
+        if (idxA != idxB) {
+            return false;
+        }
+        return idxA < 0 || internalName.regionMatches(0, hostInternal, 0, idxA);
+    }
+
+    private static String readInternalClassNameQuietly(byte[] data) {
+        try {
+            return new ClassReader(data).getClassName();
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * Defines a same-package, same-module renamed copy of {@code data} using
+     * {@code jdk.internal.misc.Unsafe.defineClass0} via {@link #deffineneClazz},
+     * completely bypassing {@code JVM_LookupDefineClass} and {@code JVM_DefineClassWithSource}.
+     */
+    public static Class<?> defineFallbackCopyClass(ClassLoader loader,
+                                                   Class<?> hostClass,
+                                                   byte[] data,
+                                                   boolean initialize) {
+        if (data == null || data.length == 0) {
+            return null;
+        }
+        return defineFallbackCopyClass(loader, hostClass, readInternalClassNameQuietly(data), data, initialize);
+    }
+
+    private static Class<?> defineFallbackCopyClass(ClassLoader loader,
+                                                    Class<?> hostClass,
+                                                    String origInternalName,
+                                                    byte[] data,
+                                                    boolean initialize) {
+        if (origInternalName == null || origInternalName.isEmpty() || data == null || data.length == 0) {
+            return null;
+        }
+        ClassLoader cacheLoaderKey = loader != null ? loader : BOOTSTRAP_LOADER_SENTINEL;
+        ConcurrentHashMap<FallbackDefineKey, WeakReference<Class<?>>> loaderCache;
+        synchronized (FALLBACK_DEFINE_CACHE) {
+            loaderCache = FALLBACK_DEFINE_CACHE.computeIfAbsent(cacheLoaderKey, k -> new ConcurrentHashMap<>());
+        }
+        FallbackDefineKey key = FallbackDefineKey.of(origInternalName, data);
+        Class<?> cached = getCachedFallbackClass(loaderCache, key);
+        if (cached != null) {
+            if (initialize) {
+                ensureClassInitialized(cached);
+            }
+            return cached;
+        }
+
+        Class<?> defined;
+        synchronized (FALLBACK_DEFINE_LOCK) {
+            cached = getCachedFallbackClass(loaderCache, key);
+            if (cached != null) {
+                defined = cached;
+            } else {
+                String baseInternal = stripFallbackSuffix(origInternalName);
+                String newInternal = baseInternal
+                        + FALLBACK_HIDDEN_SUFFIX_MARKER
+                        + Long.toHexString(FALLBACK_COPY_SEQ.incrementAndGet());
+                byte[] remapped;
+                try {
+                    remapped = FallbackBytecodeRemapper.remap(data, origInternalName, newInternal);
+                } catch (Throwable t) {
+                    LogUtil.errorf("Failed to remap bytecode for fallback copy %s -> %s: %s",
+                            origInternalName, newInternal, t.getMessage());
+                    LogUtil.printStackTrace(t);
+                    return null;
+                }
+                ProtectionDomain pd = (loader != null && hostClass != null)
+                        ? hostClass.getProtectionDomain()
+                        : null;
+                defined = deffineneClazz(loader, newInternal.replace('/', '.'), remapped, pd);
+                if (defined == null) {
+                    return null;
+                }
+                // Register BEFORE releasing lock and BEFORE <clinit> runs so self-bootstrapping
+                // static initializers observe isHiddenOrFallbackCopy(Self.class) == true.
+                markFallbackHiddenCopy(defined);
+                loaderCache.put(key, new WeakReference<>(defined));
+            }
+        }
+
+        // Run <clinit> strictly OUTSIDE FALLBACK_DEFINE_LOCK to prevent lock-inversion deadlocks
+        // when <clinit> transitively defines additional hidden/fallback classes.
+        if (initialize) {
+            try {
+                ensureClassInitialized(defined);
+            } catch (Throwable t) {
+                LogUtil.errorf("Failed to initialize fallback copy class %s: %s", defined.getName(), t.getMessage());
+                LogUtil.printStackTrace(t);
+                return null;
+            }
+        }
+        return defined;
+    }
+
+    private static Class<?> getCachedFallbackClass(
+            ConcurrentHashMap<FallbackDefineKey, WeakReference<Class<?>>> loaderCache,
+            FallbackDefineKey key) {
+        WeakReference<Class<?>> ref = loaderCache.get(key);
+        if (ref == null) {
+            return null;
+        }
+        Class<?> clazz = ref.get();
+        if (clazz == null) {
+            loaderCache.remove(key, ref);
+        }
+        return clazz;
+    }
+
+    private static String stripFallbackSuffix(String internalName) {
+        int idx = internalName.indexOf(FALLBACK_HIDDEN_SUFFIX_MARKER);
+        return idx > 0 ? internalName.substring(0, idx) : internalName;
+    }
+
+    public static void ensureClassInitialized(Class<?> clazz) {
+        if (clazz == null) {
+            return;
+        }
+        MethodHandle mh = ENSURE_CLASS_INITIALIZED_MH;
+        if (mh == null) {
+            synchronized (ClassUtil.class) {
+                mh = ENSURE_CLASS_INITIALIZED_MH;
+                if (mh == null) {
+                    try {
+                        Class<?> unsafeClazz = getLookup().findClass("jdk.internal.misc.Unsafe");
+                        mh = getLookup().findVirtual(
+                                unsafeClazz,
+                                "ensureClassInitialized",
+                                MethodType.methodType(void.class, Class.class)
+                        );
+                        ENSURE_CLASS_INITIALIZED_MH = mh;
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        }
+        Object internalUnsafe = getInternalUnsafe();
+        if (mh != null && internalUnsafe != null) {
+            try {
+                mh.invoke(internalUnsafe, clazz);
+                return;
+            } catch (Error err) {
+                throw err;
+            } catch (RuntimeException re) {
+                throw re;
+            } catch (Throwable t) {
+                throw new RuntimeException("Failed to initialize class " + clazz.getName(), t);
+            }
+        }
+        try {
+            getLookup().ensureInitialized(clazz);
+        } catch (IllegalAccessException e) {
+            try {
+                Class.forName(clazz.getName(), true, clazz.getClassLoader());
+            } catch (ClassNotFoundException cnfe) {
+                throw new RuntimeException("Failed to initialize class " + clazz.getName(), cnfe);
+            }
+        }
+    }
+
+    private static final class FallbackBytecodeRemapper extends ClassVisitor {
+        private final String oldInternal;
+        private final String newInternal;
+
+        private FallbackBytecodeRemapper(ClassVisitor cv, String oldInternal, String newInternal) {
+            super(Opcodes.ASM9, cv);
+            this.oldInternal = oldInternal;
+            this.newInternal = newInternal;
+        }
+
+        static byte[] remap(byte[] origBytes, String oldInternal, String newInternal) {
+            ClassReader cr = new ClassReader(origBytes);
+            ClassWriter cw = new ClassWriter(0);
+            cr.accept(new FallbackBytecodeRemapper(cw, oldInternal, newInternal), 0);
+            return cw.toByteArray();
+        }
+
+        private String mapInternalName(String name) {
+            if (name == null) {
+                return null;
+            }
+            if (oldInternal.equals(name)) {
+                return newInternal;
+            }
+            if (name.startsWith("[")) {
+                return mapDesc(name);
+            }
+            return name;
+        }
+
+        private String[] mapInternalNames(String[] names) {
+            if (names == null || names.length == 0) {
+                return names;
+            }
+            String[] copy = null;
+            for (int i = 0; i < names.length; i++) {
+                String mapped = mapInternalName(names[i]);
+                if (mapped != names[i]) {
+                    if (copy == null) {
+                        copy = names.clone();
+                    }
+                    copy[i] = mapped;
+                }
+            }
+            return copy != null ? copy : names;
+        }
+
+        private String mapDesc(String desc) {
+            if (desc == null || desc.indexOf(oldInternal) < 0) {
+                return desc;
+            }
+            int len = desc.length();
+            StringBuilder sb = new StringBuilder(len + Math.max(16, newInternal.length() - oldInternal.length()));
+            int i = 0;
+            while (i < len) {
+                char c = desc.charAt(i);
+                if (c == 'L') {
+                    int semi = desc.indexOf(';', i + 1);
+                    if (semi < 0) {
+                        sb.append(desc, i, len);
+                        break;
+                    }
+                    String internal = desc.substring(i + 1, semi);
+                    sb.append('L').append(oldInternal.equals(internal) ? newInternal : internal).append(';');
+                    i = semi + 1;
+                } else {
+                    sb.append(c);
+                    i++;
+                }
+            }
+            return sb.toString();
+        }
+
+        private String mapSignature(String signature, boolean typeSignature) {
+            if (signature == null || signature.indexOf(oldInternal) < 0) {
+                return signature;
+            }
+            SignatureWriter sw = new SignatureWriter() {
+                @Override
+                public void visitClassType(String name) {
+                    super.visitClassType(oldInternal.equals(name) ? newInternal : name);
+                }
+            };
+            SignatureReader sr = new SignatureReader(signature);
+            if (typeSignature) {
+                sr.acceptType(sw);
+            } else {
+                sr.accept(sw);
+            }
+            return sw.toString();
+        }
+
+        private Type mapType(Type type) {
+            if (type == null) {
+                return null;
+            }
+            int sort = type.getSort();
+            if (sort == Type.OBJECT) {
+                String orig = type.getInternalName();
+                String mapped = mapInternalName(orig);
+                return mapped == orig ? type : Type.getObjectType(mapped);
+            }
+            if (sort == Type.ARRAY) {
+                String orig = type.getDescriptor();
+                String mapped = mapDesc(orig);
+                return mapped.equals(orig) ? type : Type.getType(mapped);
+            }
+            if (sort == Type.METHOD) {
+                String orig = type.getDescriptor();
+                String mapped = mapDesc(orig);
+                return mapped.equals(orig) ? type : Type.getMethodType(mapped);
+            }
+            return type;
+        }
+
+        private Handle mapHandle(Handle handle) {
+            if (handle == null) {
+                return null;
+            }
+            String mappedOwner = mapInternalName(handle.getOwner());
+            String mappedDesc = mapDesc(handle.getDesc());
+            if (mappedOwner == handle.getOwner() && mappedDesc.equals(handle.getDesc())) {
+                return handle;
+            }
+            return new Handle(handle.getTag(), mappedOwner, handle.getName(), mappedDesc, handle.isInterface());
+        }
+
+        private Object mapValue(Object value) {
+            if (value instanceof Type t) {
+                return mapType(t);
+            }
+            if (value instanceof Handle h) {
+                return mapHandle(h);
+            }
+            if (value instanceof ConstantDynamic cd) {
+                int argCount = cd.getBootstrapMethodArgumentCount();
+                Object[] mappedArgs = new Object[argCount];
+                for (int i = 0; i < argCount; i++) {
+                    mappedArgs[i] = mapValue(cd.getBootstrapMethodArgument(i));
+                }
+                return new ConstantDynamic(
+                        cd.getName(),
+                        mapDesc(cd.getDescriptor()),
+                        mapHandle(cd.getBootstrapMethod()),
+                        mappedArgs
+                );
+            }
+            return value;
+        }
+
+        private Object[] mapFrameArray(int count, Object[] items) {
+            if (items == null || count <= 0) {
+                return items;
+            }
+            Object[] copy = null;
+            int limit = Math.min(count, items.length);
+            for (int i = 0; i < limit; i++) {
+                if (items[i] instanceof String s) {
+                    String mapped = mapInternalName(s);
+                    if (mapped != s) {
+                        if (copy == null) {
+                            copy = items.clone();
+                        }
+                        copy[i] = mapped;
+                    }
+                }
+            }
+            return copy != null ? copy : items;
+        }
+
+        private AnnotationVisitor wrapAnnotation(AnnotationVisitor av) {
+            if (av == null) {
+                return null;
+            }
+            return new AnnotationVisitor(Opcodes.ASM9, av) {
+                @Override
+                public void visit(String name, Object value) {
+                    super.visit(name, mapValue(value));
+                }
+
+                @Override
+                public void visitEnum(String name, String descriptor, String value) {
+                    super.visitEnum(name, mapDesc(descriptor), value);
+                }
+
+                @Override
+                public AnnotationVisitor visitAnnotation(String name, String descriptor) {
+                    return wrapAnnotation(super.visitAnnotation(name, mapDesc(descriptor)));
+                }
+
+                @Override
+                public AnnotationVisitor visitArray(String name) {
+                    return wrapAnnotation(super.visitArray(name));
+                }
+            };
+        }
+
+        @Override
+        public void visit(int version, int access, String name, String signature, String superName, String[] interfaces) {
+            super.visit(
+                    version,
+                    access,
+                    mapInternalName(name),
+                    mapSignature(signature, false),
+                    mapInternalName(superName),
+                    mapInternalNames(interfaces)
+            );
+        }
+
+        @Override
+        public void visitNestHost(String nestHost) {
+            // Strip NestHost: ordinary classes cannot join an existing nest dynamically.
+        }
+
+        @Override
+        public void visitNestMember(String nestMember) {
+            // Strip NestMembers to avoid asymmetric nest validation failures.
+        }
+
+        @Override
+        public void visitOuterClass(String owner, String name, String descriptor) {
+            // Strip EnclosingMethod/OuterClass to avoid inconsistent enclosing metadata.
+        }
+
+        @Override
+        public void visitPermittedSubclass(String permittedSubclass) {
+            // Strip PermittedSubclasses so a fallback copy is never constrained as an asymmetric sealed parent.
+        }
+
+        @Override
+        public void visitInnerClass(String name, String outerName, String innerName, int access) {
+            if (oldInternal.equals(name) || oldInternal.equals(outerName)) {
+                // Strip self InnerClasses entries (as inner or outer) so
+                // getSimpleName()/getDeclaringClass()/getDeclaredClasses()
+                // never throw IncompatibleClassChangeError against original classes.
+                return;
+            }
+            super.visitInnerClass(name, outerName, innerName, access);
+        }
+
+        @Override
+        public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+            return wrapAnnotation(super.visitAnnotation(mapDesc(descriptor), visible));
+        }
+
+        @Override
+        public AnnotationVisitor visitTypeAnnotation(int typeRef, TypePath typePath, String descriptor, boolean visible) {
+            return wrapAnnotation(super.visitTypeAnnotation(typeRef, typePath, mapDesc(descriptor), visible));
+        }
+
+        @Override
+        public RecordComponentVisitor visitRecordComponent(String name, String descriptor, String signature) {
+            RecordComponentVisitor rcv = super.visitRecordComponent(
+                    name,
+                    mapDesc(descriptor),
+                    mapSignature(signature, true)
+            );
+            if (rcv == null) {
+                return null;
+            }
+            return new RecordComponentVisitor(Opcodes.ASM9, rcv) {
+                @Override
+                public AnnotationVisitor visitAnnotation(String desc, boolean visible) {
+                    return wrapAnnotation(super.visitAnnotation(mapDesc(desc), visible));
+                }
+
+                @Override
+                public AnnotationVisitor visitTypeAnnotation(int typeRef, TypePath typePath, String desc, boolean visible) {
+                    return wrapAnnotation(super.visitTypeAnnotation(typeRef, typePath, mapDesc(desc), visible));
+                }
+            };
+        }
+
+        @Override
+        public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
+            FieldVisitor fv = super.visitField(
+                    access,
+                    name,
+                    mapDesc(descriptor),
+                    mapSignature(signature, true),
+                    mapValue(value)
+            );
+            if (fv == null) {
+                return null;
+            }
+            return new FieldVisitor(Opcodes.ASM9, fv) {
+                @Override
+                public AnnotationVisitor visitAnnotation(String desc, boolean visible) {
+                    return wrapAnnotation(super.visitAnnotation(mapDesc(desc), visible));
+                }
+
+                @Override
+                public AnnotationVisitor visitTypeAnnotation(int typeRef, TypePath typePath, String desc, boolean visible) {
+                    return wrapAnnotation(super.visitTypeAnnotation(typeRef, typePath, mapDesc(desc), visible));
+                }
+            };
+        }
+
+        @Override
+        public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
+            MethodVisitor mv = super.visitMethod(
+                    access,
+                    name,
+                    mapDesc(descriptor),
+                    mapSignature(signature, false),
+                    mapInternalNames(exceptions)
+            );
+            if (mv == null) {
+                return null;
+            }
+            return new MethodVisitor(Opcodes.ASM9, mv) {
+                @Override
+                public AnnotationVisitor visitAnnotationDefault() {
+                    return wrapAnnotation(super.visitAnnotationDefault());
+                }
+
+                @Override
+                public AnnotationVisitor visitAnnotation(String desc, boolean visible) {
+                    return wrapAnnotation(super.visitAnnotation(mapDesc(desc), visible));
+                }
+
+                @Override
+                public AnnotationVisitor visitTypeAnnotation(int typeRef, TypePath typePath, String desc, boolean visible) {
+                    return wrapAnnotation(super.visitTypeAnnotation(typeRef, typePath, mapDesc(desc), visible));
+                }
+
+                @Override
+                public AnnotationVisitor visitParameterAnnotation(int parameter, String desc, boolean visible) {
+                    return wrapAnnotation(super.visitParameterAnnotation(parameter, mapDesc(desc), visible));
+                }
+
+                @Override
+                public void visitFrame(int type, int numLocal, Object[] local, int numStack, Object[] stack) {
+                    super.visitFrame(
+                            type,
+                            numLocal,
+                            mapFrameArray(numLocal, local),
+                            numStack,
+                            mapFrameArray(numStack, stack)
+                    );
+                }
+
+                @Override
+                public void visitTypeInsn(int opcode, String type) {
+                    super.visitTypeInsn(opcode, mapInternalName(type));
+                }
+
+                @Override
+                public void visitFieldInsn(int opcode, String owner, String fieldName, String desc) {
+                    super.visitFieldInsn(opcode, mapInternalName(owner), fieldName, mapDesc(desc));
+                }
+
+                @Override
+                public void visitMethodInsn(int opcode, String owner, String methodName, String desc, boolean isInterface) {
+                    super.visitMethodInsn(opcode, mapInternalName(owner), methodName, mapDesc(desc), isInterface);
+                }
+
+                @Override
+                public void visitInvokeDynamicInsn(String indyName, String desc, Handle bsm, Object... bsmArgs) {
+                    Object[] mappedArgs = bsmArgs;
+                    if (bsmArgs != null && bsmArgs.length > 0) {
+                        mappedArgs = new Object[bsmArgs.length];
+                        for (int i = 0; i < bsmArgs.length; i++) {
+                            mappedArgs[i] = mapValue(bsmArgs[i]);
+                        }
+                    }
+                    super.visitInvokeDynamicInsn(indyName, mapDesc(desc), mapHandle(bsm), mappedArgs);
+                }
+
+                @Override
+                public void visitLdcInsn(Object value) {
+                    super.visitLdcInsn(mapValue(value));
+                }
+
+                @Override
+                public void visitMultiANewArrayInsn(String desc, int numDimensions) {
+                    super.visitMultiANewArrayInsn(mapDesc(desc), numDimensions);
+                }
+
+                @Override
+                public AnnotationVisitor visitInsnAnnotation(int typeRef, TypePath typePath, String desc, boolean visible) {
+                    return wrapAnnotation(super.visitInsnAnnotation(typeRef, typePath, mapDesc(desc), visible));
+                }
+
+                @Override
+                public void visitTryCatchBlock(Label start, Label end, Label handler, String type) {
+                    super.visitTryCatchBlock(start, end, handler, mapInternalName(type));
+                }
+
+                @Override
+                public AnnotationVisitor visitTryCatchAnnotation(int typeRef, TypePath typePath, String desc, boolean visible) {
+                    return wrapAnnotation(super.visitTryCatchAnnotation(typeRef, typePath, mapDesc(desc), visible));
+                }
+
+                @Override
+                public void visitLocalVariable(String lvName, String desc, String sig, Label start, Label end, int index) {
+                    super.visitLocalVariable(lvName, mapDesc(desc), mapSignature(sig, true), start, end, index);
+                }
+
+                @Override
+                public AnnotationVisitor visitLocalVariableAnnotation(int typeRef, TypePath typePath, Label[] start,
+                                                                      Label[] end, int[] index, String desc, boolean visible) {
+                    return wrapAnnotation(super.visitLocalVariableAnnotation(
+                            typeRef, typePath, start, end, index, mapDesc(desc), visible));
+                }
+            };
+        }
+    }
+
+    private static final class FallbackDefineKey {
+        private final String internalName;
+        private final int length;
+        private final int javaHash;
+        private final long fnv64a;
+        private final long fnv64b;
+        private final int hashCode;
+
+        private FallbackDefineKey(String internalName, int length, int javaHash, long fnv64a, long fnv64b) {
+            this.internalName = internalName;
+            this.length = length;
+            this.javaHash = javaHash;
+            this.fnv64a = fnv64a;
+            this.fnv64b = fnv64b;
+            int h = internalName.hashCode();
+            h = 31 * h + length;
+            h = 31 * h + javaHash;
+            h = 31 * h + Long.hashCode(fnv64a);
+            h = 31 * h + Long.hashCode(fnv64b);
+            this.hashCode = h;
+        }
+
+        static FallbackDefineKey of(String internalName, byte[] data) {
+            int jh = 1;
+            long h1 = 0xcbf29ce484222325L;
+            long h2 = 0x84222325cbf29ce4L;
+            for (byte b : data) {
+                int ub = b & 0xFF;
+                jh = 31 * jh + b;
+                h1 ^= ub;
+                h1 *= 0x100000001b3L;
+                h2 ^= (ub + 0x9e);
+                h2 *= 0x100000001b3L;
+            }
+            return new FallbackDefineKey(internalName, data.length, jh, h1, h2);
+        }
+
+        @Override
+        public int hashCode() {
+            return hashCode;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof FallbackDefineKey other)) {
+                return false;
+            }
+            return this.length == other.length
+                    && this.javaHash == other.javaHash
+                    && this.fnv64a == other.fnv64a
+                    && this.fnv64b == other.fnv64b
+                    && this.internalName.equals(other.internalName);
+        }
     }
     private static void ensureInternalUnsafeMethodHandles() {
         if (staticFieldBaseInternal != null && staticFieldOffsetInternal != null

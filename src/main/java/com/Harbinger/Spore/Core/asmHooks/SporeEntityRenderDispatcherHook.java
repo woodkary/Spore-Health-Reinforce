@@ -1,6 +1,7 @@
 package com.Harbinger.Spore.Core.asmHooks;
 
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
+import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.simpleRemoval.SimpleRemoveUtil;
 import com.Harbinger.Spore.Sentities.BaseEntities.CustomDeathTimeEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -26,7 +27,7 @@ public final class SporeEntityRenderDispatcherHook implements ISporeEntityRender
     );
 
     static {
-        if (!INSTANCE.getClass().isHidden()) {
+        if (!ClassUtil.isHiddenOrFallbackCopy(INSTANCE.getClass())) {
             throw new IllegalStateException("EntityRenderDispatcher hook must be a hidden class");
         }
     }

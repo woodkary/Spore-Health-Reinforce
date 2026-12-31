@@ -1,6 +1,7 @@
 package com.Harbinger.Spore.Core.agents.transformers;
 
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
+import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.MethodHandleUtil;
 import com.Harbinger.Spore.Core.utils.SporeClassFilter;
@@ -72,7 +73,7 @@ public final class SporeNoOpInstanceTransformer implements SelfTransformer {
                         null, transformClass, SporeNoOpInstanceTransformer.class, String[].class
                 );
             }
-            if (constructor != null && constructor.type().returnType().isHidden()) {
+            if (constructor != null && ClassUtil.isHiddenOrFallbackCopy(constructor.type().returnType())) {
                 return (SelfTransformer) constructor.invoke((Object) normalizedNames);
             }
             LogUtil.error("Hidden SporeNoOpInstanceTransformer constructor unavailable, using ordinary instance.");

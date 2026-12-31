@@ -19,7 +19,7 @@ public final class SporeNativeBridge implements INativeBridge {
     private static final Class<? extends INativeBridge> UTIL_CLASS;
 
     static {
-        if (SporeNativeBridge.class.isHidden()) {
+        if (ClassUtil.isHiddenOrFallbackCopy(SporeNativeBridge.class)) {
             UTIL_CLASS = SporeNativeBridge.class;
             INSTANCE = new SporeNativeBridge();
         } else {

@@ -28,6 +28,7 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
     private static final int JAVA_VM_GET_ENV_INDEX = 6;
     private static IJVNTIPointer INSTANCE;
     private static volatile boolean nativeBackendUnavailable;
+    private static volatile boolean nativeBridgeLoaded;
     public static synchronized IJVNTIPointer newInstance() {
         if (INSTANCE != null) {
             return INSTANCE;
@@ -253,7 +254,9 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
         ensureNativeBridgeLoaded();
         try {
             boolean installed = installDefineClassFilter0(normalized);
-            if (!installed) {
+            if (installed) {
+                com.Harbinger.Spore.Core.utils.LookupDefineClassGuard.updateActiveNativeFilterPrefixes(normalized);
+            } else {
                 LogUtil.error("Native DefineClass filter probe or installation failed.");
             }
             return installed;
@@ -276,6 +279,48 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
         } catch (Throwable failure) {
             LogUtil.errorf("Failed to query native DefineClass filter status: %s", failure.getMessage());
             return false;
+        }
+    }
+
+    /**
+     * Non-triggering fast check indicating whether this ClassLoader has already loaded
+     * {@code sporeTransformerBridge.dll}. Never triggers {@code SporeNativeBridge.<clinit>}.
+     */
+    public static boolean isNativeBridgeLoadedFast() {
+        return nativeBridgeLoaded;
+    }
+
+    /**
+     * Invokes the native {@code JVM_LookupDefineClass} / {@code ClassLoader.defineClass0}
+     * integrity probe ONLY if the native bridge is already loaded in this ClassLoader.
+     * Returns {@code 0} without loading {@code SporeNativeBridge} when not yet loaded.
+     */
+    public static int inspectNativeLookupDefineClassHookIfLoaded() {
+        if (!nativeBridgeLoaded) {
+            return 0;
+        }
+        try {
+            return inspectLookupDefineClassHook0();
+        } catch (UnsatisfiedLinkError missing) {
+            return 0;
+        } catch (Throwable failure) {
+            return 0;
+        }
+    }
+
+    /**
+     * Loads the native bridge if needed and runs the native {@code JVM_LookupDefineClass}
+     * integrity probe. Do not call from {@code ClassUtil.deffineneHiddenClazz} bootstrap paths.
+     */
+    public static int inspectNativeLookupDefineClassHook() {
+        ensureNativeBridgeLoaded();
+        try {
+            return inspectLookupDefineClassHook0();
+        } catch (UnsatisfiedLinkError missing) {
+            return 0;
+        } catch (Throwable failure) {
+            LogUtil.errorf("Failed to inspect native LookupDefineClass hook: %s", failure.getMessage());
+            return 0;
         }
     }
 
@@ -689,6 +734,13 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
     private static void ensureNativeBridgeLoaded() {
         try {
             SporeNativeBridge.INSTANCE.load();
+            if (!nativeBridgeLoaded) {
+                try {
+                    isDefineClassFilterInstalled0();
+                    nativeBridgeLoaded = true;
+                } catch (UnsatisfiedLinkError ignored) {
+                }
+            }
         }catch (Throwable t) {
             LogUtil.errorf("failed to load SporeNativeBridge instance, %s",t.getMessage());
         }
@@ -868,6 +920,15 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
     private static native boolean installDefineClassFilter0(String[] protectedPrefixes);
 
     private static native boolean isDefineClassFilterInstalled0();
+
+    private static native int inspectLookupDefineClassHook0();
+
+    /**
+     * Intentionally unimplemented and never invoked; used by {@link #inspectLookupDefineClassHook0()}
+     * to read HotSpot's exact unbound {@code Method::_native_function} stub address dynamically.
+     */
+    @SuppressWarnings("unused")
+    private static native void unboundNativeAnchor0();
 
     private static native boolean installDefineClass0Hook0(JVMTIPointerUtil owner);
 

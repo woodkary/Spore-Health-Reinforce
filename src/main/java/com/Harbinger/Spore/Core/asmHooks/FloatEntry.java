@@ -11,7 +11,7 @@ final class FloatEntry implements IFloatEntry {
             IFloatEntryFactory.class,
             FloatEntryFactory.class
     );
-    private static final Class<? extends IFloatEntry> entryClass = (Class<? extends IFloatEntry>) BytecodeUtil.resolveHiddenClassOrSelf(
+    static final Class<? extends IFloatEntry> entryClass = (Class<? extends IFloatEntry>) BytecodeUtil.resolveHiddenClassOrSelf(
             FloatEntry.class,
             float.class
     );

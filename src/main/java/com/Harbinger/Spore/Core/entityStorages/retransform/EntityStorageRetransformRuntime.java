@@ -6,6 +6,7 @@ import com.Harbinger.Spore.Core.agents.transformers.storage.ISporeEntityStorageT
 import com.Harbinger.Spore.Core.agents.transformers.storage.StorageTransformResult;
 import com.Harbinger.Spore.Core.agents.transformers.storage.StorageTransformers;
 import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
+import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.SporeClassFilter;
 import com.Harbinger.Spore.Core.utils.threads.HiddenThreads;
@@ -47,7 +48,7 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
                     List<ISporeEntityStorageTransformer> created = environment.createTransformers();
                     if (created.isEmpty()) throw new IllegalStateException("No storage transformers");
                     for (ISporeEntityStorageTransformer transformer : created) {
-                        if (!transformer.getClass().isHidden()) throw new IllegalStateException("Storage transformer is not hidden: " + transformer.responsibility());
+                        if (!ClassUtil.isHiddenOrFallbackCopy(transformer.getClass())) throw new IllegalStateException("Storage transformer is not hidden: " + transformer.responsibility());
                     }
                     List<ISporeEntityStorageTransformer> prepared = List.copyOf(created);
                     prewarm(prepared);

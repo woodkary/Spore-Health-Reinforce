@@ -240,12 +240,12 @@ public final class SporeEntityByIdMap<V extends EntityAccess> extends ProtectedE
     // ============================================================
     //                 ProtectedEntrySet
     // ============================================================
-    private static final class ProtectedEntrySet<V>
+    static final class ProtectedEntrySet<V>
             extends AbstractObjectSet<Entry<V>>
             implements FastSortedEntrySet<V> {
         private final ProtectedEntityMapBase<V> owner;
 
-        private ProtectedEntrySet(ProtectedEntityMapBase<V> owner) {
+        ProtectedEntrySet(ProtectedEntityMapBase<V> owner) {
             this.owner = owner;
         }
 
@@ -459,10 +459,10 @@ public final class SporeEntityByIdMap<V extends EntityAccess> extends ProtectedE
         }
         @Override public int hashCode() { return Integer.hashCode(key) ^ java.util.Objects.hashCode(getValue()); }
     }
-    private static final class ProtectedValuesView<V> extends AbstractObjectCollection<V> {
+    static final class ProtectedValuesView<V> extends AbstractObjectCollection<V> {
         private final ProtectedEntityMapBase<V> owner;
 
-        private ProtectedValuesView(ProtectedEntityMapBase<V> owner) {
+        ProtectedValuesView(ProtectedEntityMapBase<V> owner) {
             this.owner = owner;
         }
 

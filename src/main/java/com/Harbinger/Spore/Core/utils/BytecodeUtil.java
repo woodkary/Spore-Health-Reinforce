@@ -102,7 +102,7 @@ public class BytecodeUtil {
     }
 
     public static Class<?> resolveHiddenClassOrSelf(Class<?> clazz, Class<?>... ctorParamTypes) {
-        if (clazz == null || clazz.isHidden()) {
+        if (clazz == null || ClassUtil.isHiddenOrFallbackCopy(clazz)) {
             return clazz;
         }
 

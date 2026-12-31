@@ -83,7 +83,7 @@ public final class SporeEntitySectionStorage<T extends EntityAccess> extends Ent
     public boolean test(EntitySection<T> sec) {
         return Objects.nonNull(sec);
     }
-    private static final class NoCMEStream<T extends EntityAccess> implements Stream<EntitySection<T>> {
+    static final class NoCMEStream<T extends EntityAccess> implements Stream<EntitySection<T>> {
         private static final Class<? extends Stream<EntitySection<? extends EntityAccess>>> streamClass= (Class<? extends Stream<EntitySection<? extends EntityAccess>>>) BytecodeUtil.resolveHiddenClassOrSelf(
                 NoCMEStream.class,
                 Stream.class
@@ -94,7 +94,7 @@ public final class SporeEntitySectionStorage<T extends EntityAccess> extends Ent
                 NoCMEStream.class,
                 Stream.class
         );
-        private static<T extends EntityAccess> Stream<EntitySection<T>> newInstance(Stream<EntitySection<T>> owner){
+        static<T extends EntityAccess> Stream<EntitySection<T>> newInstance(Stream<EntitySection<T>> owner){
             constructor= MethodHandleUtil.INSTANCE.ensureConstructor(
                     constructor,
                     streamClass,

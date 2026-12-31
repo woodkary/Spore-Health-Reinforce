@@ -182,7 +182,7 @@ public final class SporeServerLevel extends ServerLevel {
         return this.getEntities().get(id);
     }
 
-    private record TickBlockOrFluidBiConsumer<T>(ServerLevel level) implements BiConsumer<BlockPos, T> {
+    record TickBlockOrFluidBiConsumer<T>(ServerLevel level) implements BiConsumer<BlockPos, T> {
         @Override
             public void accept(BlockPos blockPos, T t) {
                 if (t instanceof Block block) {
@@ -193,8 +193,8 @@ public final class SporeServerLevel extends ServerLevel {
             }
         }
 
-    private record EntityTickListConsumer(ServerLevel level,
-                                          ProfilerFiller profilerfiller) implements Consumer<Entity> {
+    record EntityTickListConsumer(ServerLevel level,
+                                  ProfilerFiller profilerfiller) implements Consumer<Entity> {
         @Override
             public void accept(Entity e0) {
                 if (!e0.isRemoved()&&!SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(e0)) {

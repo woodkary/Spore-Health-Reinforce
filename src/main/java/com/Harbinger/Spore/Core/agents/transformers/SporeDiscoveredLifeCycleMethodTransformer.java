@@ -304,7 +304,7 @@ public final class SporeDiscoveredLifeCycleMethodTransformer
         return transformed;
     }
 
-    private record HookSpec(String methodName,
+    record HookSpec(String methodName,
                             String descriptor,
                             int returnOpcode,
                             int storeOpcode,

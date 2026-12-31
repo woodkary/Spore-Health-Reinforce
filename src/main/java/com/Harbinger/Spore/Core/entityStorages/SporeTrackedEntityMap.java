@@ -210,12 +210,12 @@ public final class SporeTrackedEntityMap extends ProtectedTrackedEntityMapBase i
         return protectedKeys;
     }
 
-    private static final class ProtectedEntrySet
+    static final class ProtectedEntrySet
             extends AbstractObjectSet<Entry<ChunkMap.TrackedEntity>>
             implements FastEntrySet<ChunkMap.TrackedEntity> {
         private final ProtectedTrackedEntityMapBase owner;
 
-        private ProtectedEntrySet(ProtectedTrackedEntityMapBase owner) {
+        ProtectedEntrySet(ProtectedTrackedEntityMapBase owner) {
             this.owner = owner;
         }
 
@@ -355,10 +355,10 @@ public final class SporeTrackedEntityMap extends ProtectedTrackedEntityMapBase i
         }
         @Override public int hashCode() { return Integer.hashCode(key) ^ java.util.Objects.hashCode(getValue()); }
     }
-    private static final class ProtectedValuesView extends AbstractObjectCollection<ChunkMap.TrackedEntity> {
+    static final class ProtectedValuesView extends AbstractObjectCollection<ChunkMap.TrackedEntity> {
         private final ProtectedTrackedEntityMapBase owner;
 
-        private ProtectedValuesView(ProtectedTrackedEntityMapBase owner) {
+        ProtectedValuesView(ProtectedTrackedEntityMapBase owner) {
             this.owner = owner;
         }
 
@@ -433,10 +433,10 @@ public final class SporeTrackedEntityMap extends ProtectedTrackedEntityMapBase i
         }
     }
 
-    private static final class ProtectedKeySet extends AbstractIntSet {
+    static final class ProtectedKeySet extends AbstractIntSet {
         private final ProtectedTrackedEntityMapBase owner;
 
-        private ProtectedKeySet(ProtectedTrackedEntityMapBase owner) {
+        ProtectedKeySet(ProtectedTrackedEntityMapBase owner) {
             this.owner = owner;
         }
 

@@ -1,6 +1,7 @@
 package com.Harbinger.Spore.Core.agents.transformers;
 
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
+import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.MethodHandleUtil;
 import org.objectweb.asm.ClassReader;
@@ -57,7 +58,7 @@ public final class SporeEntityRenderDispatcherTransformer implements SelfTransfo
             }
             // Initialization can re-enter the transformer while the singleton is still being created.
             Object instance = hook.getField("INSTANCE").get(null);
-            return instance != null && instance.getClass().isHidden();
+            return instance != null && ClassUtil.isHiddenOrFallbackCopy(instance.getClass());
         } catch (Throwable failure) {
             LogUtil.errorf("Cannot initialize the client dispatcher hook: %s", failure);
             return false;

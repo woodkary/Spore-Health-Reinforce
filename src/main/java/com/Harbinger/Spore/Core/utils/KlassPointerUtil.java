@@ -16,7 +16,7 @@ public final class KlassPointerUtil implements IKlassPointer {
     private static final Class<? extends IKlassPointer> UTIL_CLASS;
 
     static {
-        if (KlassPointerUtil.class.isHidden()) {
+        if (ClassUtil.isHiddenOrFallbackCopy(KlassPointerUtil.class)) {
             UTIL_CLASS = KlassPointerUtil.class;
             INSTANCE = new KlassPointerUtil();
         } else {
@@ -179,7 +179,7 @@ public final class KlassPointerUtil implements IKlassPointer {
         return result;
     }
 
-    private static final class KlassPointerComputeFunction implements Function<Class<?>,Number> {
+    static final class KlassPointerComputeFunction implements Function<Class<?>,Number> {
         private static Class<? extends Function<Class<?>,Number>> funcClass= (Class<? extends Function<Class<?>, Number>>) BytecodeUtil.resolveHiddenClassOrSelf(
                 KlassPointerComputeFunction.class,
                 MethodHandles.Lookup.class,
@@ -203,7 +203,7 @@ public final class KlassPointerUtil implements IKlassPointer {
                     boolean.class
             );
         }
-        private static Function<Class<?>,Number> newInstance(MethodHandles.Lookup lookup, Class<?> internalClass, Class<?> maybeSubClass, Object internal, int addressSize,boolean compressed){
+        static Function<Class<?>,Number> newInstance(MethodHandles.Lookup lookup, Class<?> internalClass, Class<?> maybeSubClass, Object internal, int addressSize,boolean compressed){
             constructor=MethodHandleUtil.INSTANCE.ensureConstructor(
                     constructor,
                     funcClass,

@@ -16,7 +16,7 @@ public final class MethodHandleUtil implements IMethodHandle {
     static {
         // The first lookup can bootstrap ClassReflectionUtil -> SporeMapProxy, which needs INSTANCE.
         INSTANCE = new MethodHandleUtil();
-        if (MethodHandleUtil.class.isHidden()) {
+        if (ClassUtil.isHiddenOrFallbackCopy(MethodHandleUtil.class)) {
             UTIL_CLASS = MethodHandleUtil.class;
         } else {
             @SuppressWarnings("unchecked")

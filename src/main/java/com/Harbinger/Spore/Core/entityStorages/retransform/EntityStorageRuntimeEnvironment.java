@@ -4,6 +4,7 @@ import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.agents.transformers.storage.ISporeEntityStorageTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.storage.StorageTransformers;
+import com.Harbinger.Spore.Core.utils.ClassUtil;
 import net.minecraft.server.MinecraftServer;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.loading.FMLEnvironment;
@@ -13,7 +14,7 @@ import java.util.List;
 public final class EntityStorageRuntimeEnvironment implements IEntityStorageRuntimeEnvironment {
     private IEntityStorageClientAccess clientAccess;
     @Override public void prepare() {
-        if (!EntityStorageHooks.INSTANCE.getClass().isHidden()) {
+        if (!ClassUtil.isHiddenOrFallbackCopy(EntityStorageHooks.INSTANCE.getClass())) {
             throw new IllegalStateException("Entity-storage Hooks factory did not create a hidden instance");
         }
         EntityStorageHooks.INSTANCE.prewarm();

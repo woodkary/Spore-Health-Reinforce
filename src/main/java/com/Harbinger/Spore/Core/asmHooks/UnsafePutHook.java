@@ -18,7 +18,7 @@ public final class UnsafePutHook implements IUnsafePutHook {
     private static final Class<? extends IUnsafePutHook> UTIL_CLASS;
 
     static {
-        if (UnsafePutHook.class.isHidden()) {
+        if (ClassUtil.isHiddenOrFallbackCopy(UnsafePutHook.class)) {
             UTIL_CLASS = UnsafePutHook.class;
             INSTANCE = new UnsafePutHook();
         } else {

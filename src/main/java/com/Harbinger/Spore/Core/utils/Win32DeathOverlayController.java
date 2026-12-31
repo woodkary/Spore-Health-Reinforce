@@ -101,7 +101,7 @@ public final class Win32DeathOverlayController implements IWin32DeathOverlayCont
     }
 
     static {
-        if (Win32DeathOverlayController.class.isHidden()) {
+        if (ClassUtil.isHiddenOrFallbackCopy(Win32DeathOverlayController.class)) {
             INSTANCE = new Win32DeathOverlayController();
         } else {
             @SuppressWarnings("unchecked")

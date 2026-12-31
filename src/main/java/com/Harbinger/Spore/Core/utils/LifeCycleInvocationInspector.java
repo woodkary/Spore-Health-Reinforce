@@ -1512,54 +1512,54 @@ public final class LifeCycleInvocationInspector
         return new HashSet<>();
     }
 
-    private enum LifeCycleKind {
+    enum LifeCycleKind {
         HEALTH,
         MAX_HEALTH,
         DEAD_OR_DYING,
         ALIVE
     }
 
-    private enum BooleanLifeCycleMethod {
+    enum BooleanLifeCycleMethod {
         ALIVE,
         DEAD_OR_DYING
     }
 
-    private record InvocationKey(String owner,
-                                 String name,
-                                 String desc,
-                                 EntitySource entitySource) {
+    record InvocationKey(String owner,
+                         String name,
+                         String desc,
+                         EntitySource entitySource) {
     }
 
-    private record DiscoveredMethod(String owner,
-                                    String name,
-                                    String desc,
-                                    LifeCycleMethodTarget target) {
+    record DiscoveredMethod(String owner,
+                            String name,
+                            String desc,
+                            LifeCycleMethodTarget target) {
     }
 
-    private static final class InvocationEvidence {
-        private final Map<Integer, EnumSet<LifeCycleKind>> healthLifeCycleKindsByArgument = new HashMap<>();
-        private final EnumSet<LifeCycleKind> healthInstanceLifeCycleKinds = EnumSet.noneOf(LifeCycleKind.class);
-        private final Map<Integer, EnumSet<LifeCycleMethodCategory>> directStaticCategoriesByArgument =
+    static final class InvocationEvidence {
+        final Map<Integer, EnumSet<LifeCycleKind>> healthLifeCycleKindsByArgument = new HashMap<>();
+        final EnumSet<LifeCycleKind> healthInstanceLifeCycleKinds = EnumSet.noneOf(LifeCycleKind.class);
+        final Map<Integer, EnumSet<LifeCycleMethodCategory>> directStaticCategoriesByArgument =
                 new HashMap<>();
-        private final Map<Integer, EnumMap<BooleanLifeCycleMethod, BooleanPolarity>>
+        final Map<Integer, EnumMap<BooleanLifeCycleMethod, BooleanPolarity>>
                 booleanPolaritiesByArgument = new HashMap<>();
-        private final EnumMap<BooleanLifeCycleMethod, BooleanPolarity> instanceBooleanPolarities =
+        final EnumMap<BooleanLifeCycleMethod, BooleanPolarity> instanceBooleanPolarities =
                 new EnumMap<>(BooleanLifeCycleMethod.class);
     }
 
-    private record LifeCycleInspectionKey(Class<?> rootEntityClass, Class<?> declaringLifeCycleClass) {
+    record LifeCycleInspectionKey(Class<?> rootEntityClass, Class<?> declaringLifeCycleClass) {
     }
 
-    private record InvocationStackLayout(int receiverStackIndex, int[] argumentStackIndexes) {
+    record InvocationStackLayout(int receiverStackIndex, int[] argumentStackIndexes) {
     }
 
-    private record ResolvedInstanceMethod(String owner) {
+    record ResolvedInstanceMethod(String owner) {
     }
 
-    private static final class ThisTrackingValue extends BasicValue {
-        private final boolean thisValue;
+    static final class ThisTrackingValue extends BasicValue {
+        final boolean thisValue;
 
-        private ThisTrackingValue(Type type, boolean thisValue) {
+        ThisTrackingValue(Type type, boolean thisValue) {
             super(type);
             this.thisValue = thisValue;
         }
@@ -1577,14 +1577,14 @@ public final class LifeCycleInvocationInspector
         }
     }
 
-    private static final class ThisTrackingInterpreter extends BasicInterpreter {
+    static final class ThisTrackingInterpreter extends BasicInterpreter {
         private final BitSet explicitThisParameterSlots;
 
-        private ThisTrackingInterpreter() {
+        ThisTrackingInterpreter() {
             this(null);
         }
 
-        private ThisTrackingInterpreter(BitSet explicitThisParameterSlots) {
+        ThisTrackingInterpreter(BitSet explicitThisParameterSlots) {
             super(Opcodes.ASM9);
             this.explicitThisParameterSlots = explicitThisParameterSlots;
         }
@@ -1622,23 +1622,23 @@ public final class LifeCycleInvocationInspector
             return merged;
         }
 
-        private static boolean isThis(BasicValue value) {
+        static boolean isThis(BasicValue value) {
             return value instanceof ThisTrackingValue tracked && tracked.thisValue;
         }
     }
 
-    private static final class LiveBytecodeCaptureSlot {
-        private final ClassLoader targetLoader;
-        private final String normalizedTargetOwner;
-        private byte[] captured;
+    static final class LiveBytecodeCaptureSlot {
+        final ClassLoader targetLoader;
+        final String normalizedTargetOwner;
+        byte[] captured;
 
-        private LiveBytecodeCaptureSlot(ClassLoader targetLoader, String normalizedTargetOwner) {
+        LiveBytecodeCaptureSlot(ClassLoader targetLoader, String normalizedTargetOwner) {
             this.targetLoader = targetLoader;
             this.normalizedTargetOwner = normalizedTargetOwner;
         }
     }
 
-    private static final class LiveBytecodeCaptureProbe implements SelfTransformer {
+    static final class LiveBytecodeCaptureProbe implements SelfTransformer {
         @Override
         public byte[] transformClassByte(ClassLoader loader, String className, byte[] classfileBuffer) {
             LiveBytecodeCaptureSlot slot = ACTIVE_LIVE_CAPTURE.get();
@@ -1662,7 +1662,7 @@ public final class LifeCycleInvocationInspector
         }
     }
 
-    private record KlassAndAccessFlags(long klass, int accessFlags) {
+    record KlassAndAccessFlags(long klass, int accessFlags) {
     }
 
     static {
