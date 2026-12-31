@@ -95,7 +95,7 @@ public class AOEMeleeAttackGoal extends Goal implements ASMSetHealthMeleeAttackG
         } else if (!this.mob.isWithinRestriction(livingentity.blockPosition())) {
             return false;
         } else {
-            return !(livingentity instanceof Player) || !livingentity.isSpectator() && !((Player)livingentity).isCreative();
+            return !SporeJudge.isRealPlayer(livingentity) || !livingentity.isSpectator() && !((Player)livingentity).isCreative();
         }
     }
 

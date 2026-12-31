@@ -4,6 +4,7 @@ import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Seffects;
 import com.Harbinger.Spore.Core.Sentities;
 import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
+import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.ExtremelySusThings.CustomJsonReader.SporeMobConversionData;
 import com.Harbinger.Spore.ExtremelySusThings.SporeSavedData;
 import com.Harbinger.Spore.Sentities.BaseEntities.EvolvedInfected;
@@ -106,7 +107,8 @@ public class Infection {
         }
 
         // === Player to infected conversion ===
-        if (entity instanceof Player player && player.hasEffect(Seffects.MYCELIUM.get()) && SConfig.SERVER.inf_player.get()) {
+        Player player = SporeJudge.asRealPlayer(entity);
+        if (player != null && player.hasEffect(Seffects.MYCELIUM.get()) && SConfig.SERVER.inf_player.get()) {
             InfectedPlayer infectedPlayer = new InfectedPlayer(Sentities.INF_PLAYER.get(), level);
             for (EquipmentSlot slot : EquipmentSlot.values()) {
                 if (slot.getType() == EquipmentSlot.Type.ARMOR || slot.getType() == EquipmentSlot.Type.HAND) {
@@ -120,7 +122,7 @@ public class Infection {
         }
 
         // === General conversion based on config map ===
-        if (entity.hasEffect(Seffects.MYCELIUM.get()) && !(entity instanceof Player)) {
+        if (entity.hasEffect(Seffects.MYCELIUM.get()) && !SporeJudge.isRealPlayer(entity)) {
             if (level instanceof ServerLevel serverLevel) {
                 if (tryToMakeChild(entity,serverLevel)){
                     return;

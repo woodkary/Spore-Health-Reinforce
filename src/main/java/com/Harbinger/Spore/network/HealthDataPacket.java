@@ -118,7 +118,8 @@ public class HealthDataPacket {
         }
         boolean willDie = health <= 0.0f;
         if (willDie) {
-            if (entity instanceof Player player
+            Player player = SporeJudge.asRealPlayer(entity);
+            if (player != null
                     && !LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)
                     && EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player)) {
                 return;

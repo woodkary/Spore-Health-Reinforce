@@ -1,6 +1,7 @@
 package com.Harbinger.Spore.Sblocks;
 
 import com.Harbinger.Spore.Core.Seffects;
+import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
 import com.Harbinger.Spore.Sentities.BaseEntities.UtilityEntity;
 import net.minecraft.core.BlockPos;
@@ -30,7 +31,8 @@ public class MembraneBlock extends Block {
         if (livingEntity instanceof Infected || livingEntity instanceof UtilityEntity){
             return true;
         }
-        return livingEntity instanceof Player player && (player.getAbilities().instabuild || player.hasEffect(Seffects.SYMBIOSIS.get()));
+        Player player = SporeJudge.asRealPlayer(livingEntity);
+        return player != null && (player.getAbilities().instabuild || player.hasEffect(Seffects.SYMBIOSIS.get()));
     }
 
     @Override

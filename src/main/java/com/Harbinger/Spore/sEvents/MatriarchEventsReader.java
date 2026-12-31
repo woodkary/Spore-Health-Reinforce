@@ -4,6 +4,7 @@ import com.Harbinger.Spore.Core.MatriarchConfig;
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Seffects;
 import com.Harbinger.Spore.Core.Sentities;
+import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.ExtremelySusThings.MatriarchDataStorage;
 import com.Harbinger.Spore.ExtremelySusThings.Utilities;
 import com.Harbinger.Spore.Sentities.BaseEntities.*;
@@ -190,7 +191,7 @@ public class MatriarchEventsReader {
             if (MatriarchDataStorage.MATRIARCH_LIST.isEmpty()){
                 return;
             }
-            if (living instanceof Player){
+            if (SporeJudge.isRealPlayer(living)){
                 return;
             }
             if (!(event.getLevel() instanceof ServerLevel serverLevel)){
@@ -507,7 +508,7 @@ public class MatriarchEventsReader {
         List<LivingEntity> entities = level.getEntitiesOfClass(LivingEntity.class,aabb);
         List<String> values = new ArrayList<>();
         for (LivingEntity living : entities){
-            if (!(living instanceof Player) && Utilities.TARGET_SELECTOR.Test(living)){
+            if (!SporeJudge.isRealPlayer(living) && Utilities.TARGET_SELECTOR.Test(living)){
                 values.add(living.getEncodeId());
             }
         }

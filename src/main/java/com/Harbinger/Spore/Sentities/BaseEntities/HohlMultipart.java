@@ -330,7 +330,7 @@ public class HohlMultipart extends LivingEntity implements TrueCalamity, ColdWea
             DamageSource source = level().damageSources().mobAttack(this);
             entity.hurt(source,damage);
             if (entity instanceof LivingEntity living && !SporeJudge.isSporeEntity(living) && EntityHeealuthManager.INSTANCE.rawIsAlliive(living)
-                    && !(living instanceof Player player && EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player))) {
+                    && !(SporeJudge.isRealPlayer(living) && EntityHeealuthManager.INSTANCE.isSpectatorOrCreative((Player) living))) {
                 SporeAttackUtil.INSTANCE.attack(living, source, damage);
             }
         }

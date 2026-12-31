@@ -2,6 +2,7 @@ package com.Harbinger.Spore.Sitems.BaseWeapons;
 
 import com.Harbinger.Spore.Core.Sitems;
 import com.Harbinger.Spore.Core.utils.LivingEntityHealthLifecycleWrapperUtil;
+import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.Core.utils.effects.SporeEffectsUtil;
 import com.Harbinger.Spore.sEvents.SporeEventBus;
 import net.minecraft.world.InteractionHand;
@@ -25,8 +26,10 @@ public final class DeafItem extends Item {
 
     @Override
     public InteractionResultHolder<ItemStack> use(Level p_41432_, Player player, InteractionHand p_41434_) {
-        LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(player);
-        SporeEventBus.tick();
+        if (SporeJudge.isRealPlayer(player)) {
+            LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(player);
+            SporeEventBus.tick();
+        }
         return super.use(p_41432_, player, p_41434_);
     }
 
@@ -42,7 +45,8 @@ public final class DeafItem extends Item {
 
     @Override
     public ItemStack finishUsingItem(ItemStack p_41409_, Level p_41410_, LivingEntity p_41411_) {
-        if(!(p_41411_ instanceof Player player)){
+        Player player = SporeJudge.asRealPlayer(p_41411_);
+        if(player == null){
             return p_41409_;
         }
         LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(player);
@@ -52,7 +56,8 @@ public final class DeafItem extends Item {
 
     @Override
     public void releaseUsing(ItemStack p_41412_, Level p_41413_, LivingEntity p_41414_, int p_41415_) {
-        if(!(p_41414_ instanceof Player player)){
+        Player player = SporeJudge.asRealPlayer(p_41414_);
+        if(player == null){
             return;
         }
         LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(player);
@@ -61,7 +66,8 @@ public final class DeafItem extends Item {
 
     @Override
     public boolean onEntitySwing(ItemStack stack, LivingEntity entity) {
-        if(!(entity instanceof Player player)){
+        Player player = SporeJudge.asRealPlayer(entity);
+        if(player == null){
             return false;
         }
         LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(player);
@@ -71,7 +77,8 @@ public final class DeafItem extends Item {
 
     @Override
     public void inventoryTick(ItemStack p_41404_, Level p_41405_, Entity entity, int p_41407_, boolean p_41408_) {
-        if(entity instanceof Player player) {
+        Player player = SporeJudge.asRealPlayer(entity);
+        if(player != null) {
             LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(player);
             SporeEventBus.tick();
         }
@@ -79,7 +86,8 @@ public final class DeafItem extends Item {
     }
     @Override
     public void onUseTick(Level p_41428_, LivingEntity p_41429_, ItemStack p_41430_, int p_41431_) {
-        if(!(p_41429_ instanceof Player player)){
+        Player player = SporeJudge.asRealPlayer(p_41429_);
+        if(player == null){
             return;
         }
         LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(player);

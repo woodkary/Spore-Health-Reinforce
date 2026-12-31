@@ -418,7 +418,7 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
     }
     private Entity clearUUIDLike(Entity entity){
         Class<? extends Entity> entityClass = entity.getClass();
-        if(Player.class.isAssignableFrom(entityClass)){
+        if(SporeJudge.isRealPlayer(entityClass)){
             return entity;
         }
         for(Class<?> currentClass = entityClass;currentClass!=Entity.class;currentClass=currentClass.getSuperclass()){

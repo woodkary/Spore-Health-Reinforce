@@ -5,6 +5,7 @@ import com.Harbinger.Spore.Core.Sentities;
 import com.Harbinger.Spore.Core.Sparticles;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.utils.ParentUtil;
+import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
 import com.Harbinger.Spore.ExtremelySusThings.Utilities;
 import com.Harbinger.Spore.Fluids.BileLiquid;
@@ -125,7 +126,7 @@ public class VomitHohlBall extends AbstractArrow {
         if (target instanceof LivingEntity living && Utilities.TARGET_SELECTOR.Test(living)){
             super.onHitEntity(hitResult);
             addStuff(living);
-            if (!(living instanceof Player player && EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player))) {
+            if (!(SporeJudge.isRealPlayer(living) && EntityHeealuthManager.INSTANCE.isSpectatorOrCreative((Player) living))) {
                 Entity owner = this.getOwner();
                 SporeAttackUtil.INSTANCE.attack(living,
                         owner instanceof LivingEntity livOwner ? livOwner : null,

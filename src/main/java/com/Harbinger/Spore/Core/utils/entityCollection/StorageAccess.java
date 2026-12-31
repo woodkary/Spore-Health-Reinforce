@@ -2,6 +2,7 @@ package com.Harbinger.Spore.Core.utils.entityCollection;
 
 import com.Harbinger.Spore.Core.agents.ReferenceBatch;
 import com.Harbinger.Spore.Core.utils.ClassUtil;
+import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.Core.utils.unremovableCollections.ISporeCollection;
 import com.Harbinger.Spore.Core.utils.unremovableCollections.ISporeMap;
 import net.minecraft.world.entity.player.Player;
@@ -150,7 +151,7 @@ final class StorageAccess {
         }
 
         void check(Object value) {
-            if (value instanceof Player) player = true;
+            if (SporeJudge.isRealPlayer(value)) player = true;
             if (targets.containsKey(value)) hit = true;
         }
 
@@ -164,7 +165,7 @@ final class StorageAccess {
 
         @Override
         public Object apply(Object key, Object value) {
-            if (value != snapshot.get(key) || key instanceof Player || value instanceof Player) {
+            if (value != snapshot.get(key) || SporeJudge.isRealPlayer(key) || SporeJudge.isRealPlayer(value)) {
                 changed = true;
                 return value;
             }
@@ -195,7 +196,7 @@ final class StorageAccess {
             if (flatArray != null) {
                 Object[] raw = (Object[]) flatArray.invoke(storage);
                 for (Object item : raw) {
-                    if (item instanceof Player) result.player = true;
+                    if (SporeJudge.isRealPlayer(item)) result.player = true;
                     if (item != null && !visible.containsKey(item)) result.changed = true;
                 }
             }

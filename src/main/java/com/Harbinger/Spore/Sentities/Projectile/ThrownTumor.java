@@ -93,7 +93,7 @@ public class ThrownTumor extends ThrowableItemProjectile {
         this.level().getEntitiesOfClass(
                 LivingEntity.class,
                 this.getBoundingBox().inflate(explodeRadius),
-                living -> EntityHeealuthManager.INSTANCE.rawIsAlliive(living) && !SporeJudge.isSporeEntity(living) && !(living instanceof Player)
+                living -> EntityHeealuthManager.INSTANCE.rawIsAlliive(living) && !SporeJudge.isSporeEntity(living) && !SporeJudge.isRealPlayer(living)
         ).forEach(living -> SporeAttackUtil.INSTANCE.attack(
                 living,
                 calamity,
@@ -173,7 +173,7 @@ public class ThrownTumor extends ThrowableItemProjectile {
                 boolean isTargetOwner = target.equals(ownerEntity);
                 if (ownerEntity instanceof LivingEntity owner){
                     DamageSource source = this.level().damageSources().mobProjectile(this, owner);
-                    if (isTargetOwner||target instanceof Player) {
+                    if (isTargetOwner||SporeJudge.isRealPlayer(target)) {
                         target.hurt(source, 10.0F);
                     } else {
                         target.hurtTime = 0;

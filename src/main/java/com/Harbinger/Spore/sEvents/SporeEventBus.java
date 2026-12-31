@@ -387,7 +387,8 @@ public final class SporeEventBus implements ISporeEventBus,IEventBusInvokeDispat
             MobEffectInstance effectInstance = removeEffect.getEffectInstance();
             if (SporeEffectsUtil.INSTANCE.checkEffect(effectInstance)) {
                 //禁止移除禁疗效果
-                if (!(removeEffect.getEntity() instanceof Player player &&
+                Player player = SporeJudge.asRealPlayer(removeEffect.getEntity());
+                if (!(player != null &&
                         EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player))) {
                     return true;
                 }

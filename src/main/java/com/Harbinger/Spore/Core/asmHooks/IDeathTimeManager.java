@@ -13,7 +13,7 @@ public interface IDeathTimeManager extends Consumer<LivingEvent.LivingTickEvent>
     int REMOVAL_TICK = 20;
 
     static boolean protects(LivingEntity entity) {
-        return entity != null && !(entity instanceof Player) && SporeJudge.isSporeEntity(entity);
+        return entity != null && !SporeJudge.isRealPlayer(entity) && SporeJudge.isSporeEntity(entity);
     }
 
     /** A positive time selects the custom death render for this dispatch. */

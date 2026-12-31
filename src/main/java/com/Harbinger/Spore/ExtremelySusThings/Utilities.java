@@ -76,7 +76,7 @@ public class Utilities {
             LivingEntity ownerLiving = (LivingEntity) owner;
             DamageSource source = level.damageSources().mobAttack(ownerLiving);
             if (!SporeJudge.isSporeEntity(entity) && entity instanceof LivingEntity living && EntityHeealuthManager.INSTANCE.rawIsAlliive(living)
-                    && !(living instanceof Player player && EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player))) {
+                    && !(SporeJudge.isRealPlayer(living) && EntityHeealuthManager.INSTANCE.isSpectatorOrCreative((Player) living))) {
                 SporeAttackUtil.INSTANCE.attack(living, ownerLiving, source, damage);
             }
             entity.hurt(source, damage);

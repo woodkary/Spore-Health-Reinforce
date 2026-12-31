@@ -104,7 +104,9 @@ public final class ClassLoaderUtil extends ClassLoader implements IClassLoader, 
         if (callback == null) {
             return null;
         }
-        if (Entity.class.isAssignableFrom(callback) && !Player.class.isAssignableFrom(callback)) {
+        if (Entity.class.isAssignableFrom(callback)
+                && !Modifier.isAbstract(callback.getModifiers())
+                && !SporeJudge.isRealPlayer(callback)) {
             if (callback.isSealed()) {
                 return null;
             }

@@ -1,6 +1,7 @@
 package com.Harbinger.Spore.Sentities.AI;
 
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
+import com.Harbinger.Spore.Core.utils.SporeJudge;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.LivingEntity;
@@ -77,7 +78,7 @@ public class CustomMeleeAttackGoal extends Goal implements ASMSetHealthMeleeAtta
         } else if (!this.mob.isWithinRestriction(livingentity.blockPosition())) {
             return false;
         } else {
-            return !(livingentity instanceof Player) || !livingentity.isSpectator() && !((Player)livingentity).isCreative();
+            return !SporeJudge.isRealPlayer(livingentity) || !livingentity.isSpectator() && !((Player)livingentity).isCreative();
         }
     }
 

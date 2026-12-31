@@ -4,6 +4,7 @@ import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.agents.ReferenceBatch;
 import com.Harbinger.Spore.Core.utils.LogUtil;
+import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.Core.utils.threads.PersistentThreadPool;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -41,7 +42,7 @@ final class HiddenCleaner implements IEntityCollectionCleaner {
         }
         for (Entity entity : entities) {
             if (entity == null) continue;
-            int requested = entity instanceof Player ? mode & CLEAR_COLLECTIONS : mode;
+            int requested = SporeJudge.isRealPlayer(entity) ? mode & CLEAR_COLLECTIONS : mode;
             if (requested != 0) waiting.put(entity, waiting.getOrDefault(entity, 0) | requested);
         }
         if (waiting.isEmpty()) return;

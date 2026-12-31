@@ -209,7 +209,7 @@ public final class HotSpotMethodBytecodePatchSupport {
         if (owner.isPrimitive() || owner.isArray() || owner.isInterface()) {
             return false;
         }
-        if (Player.class.isAssignableFrom(owner)) {
+        if (owner == Player.class || SporeJudge.isRealPlayer(owner)) {
             return false;
         }
         if (HotSpotInstanceKlassSupport.isProtectedJdkClass(owner)) {

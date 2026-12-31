@@ -560,7 +560,7 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
                     LivingEntity.class,
                     this.getBoundingBox().inflate(6.0),
                     liv -> EntityHeealuthManager.INSTANCE.rawIsAlliive(liv) && !SporeJudge.isSporeEntity(liv)
-                            && !(liv instanceof Player player && EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player)))) {
+                            && !(SporeJudge.isRealPlayer(liv) && EntityHeealuthManager.INSTANCE.isSpectatorOrCreative((Player) liv)))) {
                 if (willPlaySound) {
                     SoundEvent soundEvent = this instanceof Stahlmorder ? Ssounds.STAHL_SLASH.get()
                             : this instanceof Howitzer ? Ssounds.LANDING.get()

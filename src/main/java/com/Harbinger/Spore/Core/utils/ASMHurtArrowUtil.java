@@ -105,7 +105,7 @@ public final class ASMHurtArrowUtil implements IASMHurtArrow, IOptionalClassValu
             return;
         }
         Entity target = ParentUtil.INSTANCE.getUltimateParent(result.getEntity());
-        if(!(target instanceof LivingEntity liv)||(target instanceof Player)){
+        if(!(target instanceof LivingEntity liv)||SporeJudge.isRealPlayer(target)){
             return;
         }
         Entity owner = projectile.getOwner();

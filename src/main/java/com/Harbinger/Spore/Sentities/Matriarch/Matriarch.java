@@ -1406,7 +1406,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         List<LivingEntity> validTargets = level().getEntitiesOfClass(LivingEntity.class, aabb, entity ->
                 entity != this &&
                         EntityHeealuthManager.INSTANCE.rawIsAlliive(entity) &&
-                        !(entity instanceof Player p && (p.getAbilities().instabuild || p.isSpectator())) &&
+                        !(SporeJudge.isRealPlayer(entity) && (((Player) entity).getAbilities().instabuild || entity.isSpectator())) &&
                         TARGET_SELECTOR.test(entity)
         );
         if (level().getEntity(getTargetSync()) instanceof LivingEntity living

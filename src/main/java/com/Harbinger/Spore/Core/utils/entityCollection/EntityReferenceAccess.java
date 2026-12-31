@@ -85,7 +85,7 @@ final class EntityReferenceAccess {
             if (field == null || Modifier.isFinal(field.getModifiers()) || specialField(field)) continue;
             try {
                 Object owner = refs.owner(i);
-                if (owner instanceof Player || isSporeReference(owner, field) || (!Modifier.isStatic(field.getModifiers()) &&
+                if (SporeJudge.isRealPlayer(owner) || isSporeReference(owner, field) || (!Modifier.isStatic(field.getModifiers()) &&
                         (internal(owner) || container(owner.getClass())))) continue;
                 if (refs.hashKey(i) && !Modifier.isStatic(field.getModifiers()) && !stableEntityKey(owner)) continue;
                 if (handles.containsKey(field)) continue;
@@ -101,7 +101,7 @@ final class EntityReferenceAccess {
         try {
             Object owner = refs.owner(i);
             Object expected = refs.expected(i);
-            if (owner instanceof Player || expected instanceof Player) {
+            if (SporeJudge.isRealPlayer(owner) || SporeJudge.isRealPlayer(expected)) {
                 players++;
                 return;
             }

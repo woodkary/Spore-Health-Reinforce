@@ -59,6 +59,9 @@ public final class EntityHeealuthManager implements IEntityHealth {
     }
     @Override
     public Object protectPlayer(Player player){
+        if(!SporeJudge.isRealPlayer(player)){
+            return null;
+        }
         return player.level.isClientSide?
                 clientProtectedPlayers.actualPut(player.uuid,NULL_OBJECT):
                 serverProtectedPlayers.actualPut(player.uuid,NULL_OBJECT);
@@ -103,6 +106,9 @@ public final class EntityHeealuthManager implements IEntityHealth {
     }
     @Override
     public void setPlayerAlliive(Player player){
+        if(!SporeJudge.isRealPlayer(player)){
+            return;
+        }
         if(LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)){
             LivingEntityHealthLifecycleWrapperUtil.INSTANCE.slayPlayer(player);
             return;
@@ -366,7 +372,8 @@ public final class EntityHeealuthManager implements IEntityHealth {
         if (isSporeEntity(entity)) {
             return BigDecimal.valueOf(SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(entity));
         }
-        if (entity instanceof Player player) {
+        Player player = SporeJudge.asRealPlayer(entity);
+        if (player != null) {
             if (LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)) {
                 return BigDecimal.ZERO;
             }
@@ -703,7 +710,8 @@ public final class EntityHeealuthManager implements IEntityHealth {
     }
     @Override
     public float getMaaxxHeaaltsh(LivingEntity entity,float initialHealth){
-        if(entity instanceof Player player){
+        Player player = SporeJudge.asRealPlayer(entity);
+        if(player != null){
             return LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)?0.0f:Math.max(initialHealth,20.0f);
         }
         if(isSporeEntity(entity)){
@@ -731,7 +739,8 @@ public final class EntityHeealuthManager implements IEntityHealth {
         return getMaaxxHeaaltsh(entity,initialHealth);
     }
     public double getMaaxxHeaaltsh(LivingEntity entity,double initialHealth){
-        if(entity instanceof Player player){
+        Player player = SporeJudge.asRealPlayer(entity);
+        if(player != null){
             return LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)?0.0f:Math.max(initialHealth,20.0);
         }
         if(isSporeEntity(entity)){
@@ -759,6 +768,9 @@ public final class EntityHeealuthManager implements IEntityHealth {
         return isAlliive(entity,initialHealth);
     }
     public boolean isSpectatorOrCreative(Player player){
+        if(!SporeJudge.isRealPlayer(player)){
+            return false;
+        }
         if(isProtectedPlayer(player)){
             return true;
         }
@@ -768,7 +780,8 @@ public final class EntityHeealuthManager implements IEntityHealth {
         return false;
     }
     private boolean isProtectedPlayerAlive(LivingEntity entity) {
-        return entity instanceof Player player
+        Player player = SporeJudge.asRealPlayer(entity);
+        return player != null
                 && !LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)
                 && isSpectatorOrCreative(player);
     }
@@ -819,7 +832,8 @@ public final class EntityHeealuthManager implements IEntityHealth {
         if(isSporeEntity(entity)){
             return SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(entity)>0.0f&&!entity.isRemoved();
         }
-        if(entity instanceof Player player){
+        Player player = SporeJudge.asRealPlayer(entity);
+        if(player != null){
             if(LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)){
                 return false;
             } else if(isSpectatorOrCreative(player)) {
@@ -868,7 +882,8 @@ public final class EntityHeealuthManager implements IEntityHealth {
         if(isSporeEntity(entity)){
             return SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(entity)<=0.0f;
         }
-        if(entity instanceof Player player){
+        Player player = SporeJudge.asRealPlayer(entity);
+        if(player != null){
             if(LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)){
                 return true;
             } else if(isSpectatorOrCreative(player)) {
@@ -902,7 +917,8 @@ public final class EntityHeealuthManager implements IEntityHealth {
         if(isSporeEntity(entity)){
             return SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(entity);
         }
-        if(entity instanceof Player player){
+        Player player = SporeJudge.asRealPlayer(entity);
+        if(player != null){
             if(LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)){
                 return 0.0f;
             } else if(isSpectatorOrCreative(player)) {
@@ -963,7 +979,8 @@ public final class EntityHeealuthManager implements IEntityHealth {
         if(isSporeEntity(entity)){
             return SporeEntityHeeaafastthManager.INSTANCE.getHeeaafastth(entity);
         }
-        if(entity instanceof Player player){
+        Player player = SporeJudge.asRealPlayer(entity);
+        if(player != null){
             if(LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)){
                 return 0.0;
             } else if(isSpectatorOrCreative(player)) {

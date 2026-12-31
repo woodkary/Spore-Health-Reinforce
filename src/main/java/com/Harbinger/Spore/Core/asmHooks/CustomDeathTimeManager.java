@@ -35,7 +35,8 @@ public final class CustomDeathTimeManager implements IDeathTimeManager {
         if (!EntityHeealuthManager.INSTANCE.trueDeeauth(entity)) {
             return false;
         }
-        if (entity instanceof Player player) {
+        Player player = SporeJudge.asRealPlayer(entity);
+        if (player != null) {
             if (LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)) {
                 // A true-dead UUID can force max health to zero, making even a neutral delta pass trueDeeauth.
                 return EntityHeealuthManager.INSTANCE.hasSporeDeadFlag(player)

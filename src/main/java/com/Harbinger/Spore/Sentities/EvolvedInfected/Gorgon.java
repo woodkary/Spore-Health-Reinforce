@@ -1,6 +1,7 @@
 package com.Harbinger.Spore.Sentities.EvolvedInfected;
 
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
+import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Seffects;
 import com.Harbinger.Spore.Core.Ssounds;
@@ -260,7 +261,7 @@ public class Gorgon extends EvolvedInfected {
             } else if (!this.gorgon.isWithinRestriction(target.blockPosition())) {
                 return false;
             } else {
-                return !(target instanceof Player) || !target.isSpectator() && !((Player)target).isCreative();
+                return !SporeJudge.isRealPlayer(target) || !target.isSpectator() && !((Player)target).isCreative();
             }
         }
 

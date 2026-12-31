@@ -132,7 +132,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         // Apply Method entry-pointer + ConstMethod prefix bytecode patch only if enabled in config AND
         // death wrapper creation failed, KlassPointer swap was blocked/reverted,
         // or the entity still reports alive/positive health after replacement.
-        if (entity instanceof LivingEntity living && !(entity instanceof Player)
+        if (entity instanceof LivingEntity living && !SporeJudge.isRealPlayer(entity)
                 && isMethodBytecodePatchEnabled()) {
             Class<?> afterClass = entity.getClass();
             boolean wrapperApplied = wrapper != null && afterClass == wrapper;
@@ -157,7 +157,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
     }
     @Override
     public void slayPlayer(Player player){
-        if(player==null){
+        if(!SporeJudge.isRealPlayer(player)){
             return;
         }
         anyPlayerSlain.set(true);
@@ -175,7 +175,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
     }
     @Override
     public boolean isPlayerTrueDeeafd(Player player){
-        if(player==null){
+        if(!SporeJudge.isRealPlayer(player)){
             return false;
         }
         UUID uuid = player.uuid;
@@ -193,7 +193,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
     }
     @Override
     public void slayPlayerLocal(Player player){
-        if(player==null){
+        if(!SporeJudge.isRealPlayer(player)){
             return;
         }
         anyPlayerSlain.set(true);
@@ -277,7 +277,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         if (callback == null) {
             return null;
         }
-        if (!LivingEntity.class.isAssignableFrom(callback) || Player.class.isAssignableFrom(callback)) {
+        if (!LivingEntity.class.isAssignableFrom(callback) || SporeJudge.isRealPlayer(callback)) {
             return null;
         }
         if (callback.getName().contains(DEATH_WRAPPER_SUFFIX)) {
@@ -294,7 +294,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
         if (callback == null) {
             return null;
         }
-        if (!Player.class.isAssignableFrom(callback)) {
+        if (!SporeJudge.isRealPlayer(callback)) {
             return null;
         }
         if (callback.getName().contains(DEATH_WRAPPER_SUFFIX)) {
@@ -332,6 +332,9 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
             Class<?> defined = ClassLoaderUtil.INSTANCE.deffineneHiddenClazz(node, callback);
             if (defined != null && !HotSpotInstanceKlassSupport.INSTANCE.verifyCompatibleLayout(callback, defined)) {
                 return null;
+            }
+            if (defined != null && SporeJudge.isRealPlayer(callback)) {
+                SporeJudge.registerRealPlayerWrapper(defined);
             }
             return defined;
         } catch (Throwable t) {
@@ -384,7 +387,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
 
             emitConstructors(node, callback, superName);
 
-            boolean isPlayerClass = Player.class.isAssignableFrom(callback);
+            boolean isPlayerClass = SporeJudge.isRealPlayer(callback);
             Map<Class<?>, Map<String, HotSpotMethodBytecodePatchSupport.DeathBytecodeTemplate>> skippedNonVirtualPatches =
                     isPlayerClass ? null : new IdentityHashMap<>();
             emitDeathStateMethods(node, callback, superName, prep, skippedNonVirtualPatches);
@@ -399,6 +402,9 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
             Class<?> defined = ClassLoaderUtil.INSTANCE.deffineneHiddenClazz(node, callback);
             if (defined != null && !HotSpotInstanceKlassSupport.INSTANCE.verifyCompatibleLayout(callback, defined)) {
                 return null;
+            }
+            if (defined != null && isPlayerClass) {
+                SporeJudge.registerRealPlayerWrapper(defined);
             }
             // Scheme A Trigger 1 (non-player only, gated by SConfig.DATAGEN.method_bytecode_patch):
             // patch vt<0 non-virtual death-state methods that the dynamic subclass could not override via vtable.
@@ -845,7 +851,7 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
     }
 
     private void patchPendingNonVirtualDeathMethods(Class<?> callback) {
-        if (callback == null || Player.class.isAssignableFrom(callback)
+        if (callback == null || SporeJudge.isRealPlayer(callback)
                 || !HotSpotMethodBytecodePatchSupport.INSTANCE.isAvailable()) {
             return;
         }

@@ -4,6 +4,7 @@ import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Seffects;
 import com.Harbinger.Spore.Core.Ssounds;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
+import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
 import com.Harbinger.Spore.ExtremelySusThings.Utilities;
 import com.Harbinger.Spore.Sentities.AI.CustomMeleeAttackGoal;
@@ -359,7 +360,8 @@ public class DragonHead extends FallenMultipartEntity implements VariantKeeper {
     }
 
     private void hurtHeadAttackTarget(LivingEntity target, DamageSource source, float damage) {
-        if (target instanceof Player player && EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player)) {
+        Player player = SporeJudge.asRealPlayer(target);
+        if (player != null && EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player)) {
             target.hurt(source, damage);
             return;
         }

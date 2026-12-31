@@ -2,6 +2,7 @@ package com.Harbinger.Spore.Sentities.Hyper;
 
 
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
+import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.ExtremelySusThings.Utilities;
 import com.Harbinger.Spore.Sentities.BaseEntities.Hyper;
 import com.Harbinger.Spore.Sentities.BaseEntities.Infected;
@@ -472,7 +473,8 @@ public class Hollenhund extends Hyper implements RangedAttackMob {
                 return false;
             }
 
-            return !(target instanceof Player player)
+            Player player = SporeJudge.asRealPlayer(target);
+            return player == null
                     || (!player.isCreative() && !player.isSpectator());
         }
 

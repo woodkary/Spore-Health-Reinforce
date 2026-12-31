@@ -5,6 +5,7 @@ import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.utils.ItemCooldownUtils;
 import com.Harbinger.Spore.Core.utils.KlassPointerUtil;
 import com.Harbinger.Spore.Core.utils.LivingEntityHealthLifecycleWrapperUtil;
+import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
 import com.Harbinger.Spore.Core.utils.inventory.InventoryClasses;
 import com.Harbinger.Spore.Core.utils.simpleRemoval.SimpleRemoveUtil;
@@ -121,7 +122,8 @@ public final class EntityKiller extends Item implements Predicate<Entity>,IBlock
     }
     @Override
     public void inventoryTick(ItemStack p_41404_, Level p_41405_, Entity entity, int p_41407_, boolean p_41408_) {
-        if (entity instanceof Player player) {
+        Player player = SporeJudge.asRealPlayer(entity);
+        if (player != null) {
             EntityHeealuthManager.INSTANCE.protectPlayer(player);
             ItemCooldownUtils.replaceItemCooldown(player);
             KlassPointerUtil.INSTANCE.replaceClass(p_41404_, InventoryClasses.ENTITY_KILLER,"",0,0.0f);
@@ -159,6 +161,6 @@ public final class EntityKiller extends Item implements Predicate<Entity>,IBlock
 
     @Override
     public boolean test(Entity entity) {
-        return !(entity instanceof LivingEntity)||entity instanceof Player;
+        return !(entity instanceof LivingEntity) || SporeJudge.isRealPlayer(entity);
     }
 }

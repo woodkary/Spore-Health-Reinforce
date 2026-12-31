@@ -28,7 +28,8 @@ public final class MobGetTargetHook implements IGetTargetHook {
             return cte.getCustomTarget();
         }
         if(SporeJudge.isSporeEntity(mob)||!isSelfTarrget(mob)){
-            return original instanceof Player player&&
+            Player player = SporeJudge.asRealPlayer(original);
+            return player != null &&
                     EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player)?
                     null:original;
         }

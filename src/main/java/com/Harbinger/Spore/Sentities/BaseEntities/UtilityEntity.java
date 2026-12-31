@@ -284,7 +284,8 @@ public class UtilityEntity extends PathfinderMob implements ICustomLifeCycleEnti
     }
     @Override
     public boolean canAttack(LivingEntity target) {
-        if(target instanceof Player player){
+        Player player = SporeJudge.asRealPlayer(target);
+        if(player != null){
             return player.isAlive()&&!EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player)&&level().getDifficulty() != Difficulty.PEACEFUL;
         }
         if(SporeJudge.isSporeEntity(target)){

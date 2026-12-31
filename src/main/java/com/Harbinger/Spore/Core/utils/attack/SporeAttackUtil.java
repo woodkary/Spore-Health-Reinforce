@@ -194,11 +194,12 @@ public final class SporeAttackUtil implements IAttack {
     public void attack(LivingEntity target, LivingEntity attacker, DamageSource damageSource, float baseDamage){
         boolean mobAttackFlag = attacker instanceof Mob;
         // ============ 原来的攻击逻辑 ============
+        Player targetPlayer = SporeJudge.asRealPlayer(target);
         if (!ModList.get().isLoaded("sporesrp")) {
-            if(mobAttackFlag&&target instanceof Player) {
+            if(mobAttackFlag && targetPlayer != null) {
                 return;
             }
-        }else if(mobAttackFlag&&target instanceof Player player&&EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player)) {
+        }else if(mobAttackFlag && targetPlayer != null && EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(targetPlayer)) {
             return;
         }
         float damage = baseDamage;
@@ -247,9 +248,10 @@ public final class SporeAttackUtil implements IAttack {
             damage*=5.0f;
         }
         float targetHealth = EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(target);
-        boolean protectedPlayer = target instanceof Player player
-                && !LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)
-                && EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player);
+        Player targetPlayer = SporeJudge.asRealPlayer(target);
+        boolean protectedPlayer = targetPlayer != null
+                && !LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(targetPlayer)
+                && EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(targetPlayer);
         boolean wasSporeDead = !isSpore && EntityHeealuthManager.INSTANCE.hasSporeDeadFlag(target);
         boolean willDie = !protectedPlayer && targetHealth - damage <= 0.0f;
         int flag=0;
@@ -291,7 +293,7 @@ public final class SporeAttackUtil implements IAttack {
             EntityHeealuthManager.INSTANCE.killEntity(target,damageSource);
         }
         if((EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(target)<=0.0f || EntityHeealuthManager.INSTANCE.trueDeeauth(target))
-                &&(attacker instanceof Calamity || attacker instanceof Matriarch)&&!(target instanceof Player)&& SConfig.SERVER.revive_inhibit.get()){
+                &&(attacker instanceof Calamity || attacker instanceof Matriarch)&&!SporeJudge.isRealPlayer(target)&& SConfig.SERVER.revive_inhibit.get()){
             //清除赖着不死的实体
             AttributeInstance penetration = attacker.getAttribute(SAttributes.LACERATION.get());
             if (penetration == null){

@@ -5,6 +5,7 @@ import com.Harbinger.Spore.Core.Sentities;
 import com.Harbinger.Spore.Core.Sitems;
 import com.Harbinger.Spore.Core.Ssounds;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
+import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
 import com.Harbinger.Spore.ExtremelySusThings.Utilities;
 
@@ -75,7 +76,8 @@ public class DrownedFleshBomb extends AbstractArrow {
                         effect = Seffects.MYCELIUM.get();
                     }
                     living.addEffect(new MobEffectInstance(effect, 200, 0));
-                    if(living instanceof Player player){
+                    Player player = SporeJudge.asRealPlayer(living);
+                    if(player != null){
                         if(!ModList.get().isLoaded("sporesrp")){
                             continue;
                         }else if(EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player)){

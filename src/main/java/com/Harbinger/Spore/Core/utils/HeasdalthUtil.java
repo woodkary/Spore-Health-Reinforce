@@ -769,9 +769,9 @@ public final class HeasdalthUtil implements IHeasdalthUtil, IHeasdalthClassValue
                 }
             }
         }
-        boolean skipClientPlayerPvpDeath = target instanceof Player
+        boolean skipClientPlayerPvpDeath = SporeJudge.isRealPlayer(target)
                 && actualSource != null
-                && actualSource.getEntity() instanceof Player
+                && SporeJudge.isRealPlayer(actualSource.getEntity())
                 && target.level != null
                 && target.level.isClientSide;
         if(!skipClientPlayerPvpDeath) {

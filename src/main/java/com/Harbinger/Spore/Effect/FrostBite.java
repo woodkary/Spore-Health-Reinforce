@@ -31,7 +31,7 @@ public final class FrostBite extends MobEffect {
                     float damage = (float) (entity.getMaxHealth() * modifier + intense);
                     DamageSource freeze = entity.damageSources().freeze();
                     entity.hurt(freeze, damage);
-                    if(!SporeJudge.isSporeEntity(entity)&&!(entity instanceof Player)) {
+                    if(!SporeJudge.isSporeEntity(entity)&&!SporeJudge.isRealPlayer(entity)) {
                         SporeAttackUtil.INSTANCE.attack(entity,freeze,damage);
                     }
                     entity.setTicksFrozen(entity.getTicksFrozen()+100);

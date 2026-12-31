@@ -3,6 +3,7 @@ package com.Harbinger.Spore.Effect;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Seffects;
+import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
 import com.Harbinger.Spore.Damage.SdamageTypes;
 import com.Harbinger.Spore.ExtremelySusThings.Utilities;
@@ -20,11 +21,12 @@ public final class Mycelium extends MobEffect {
     public void applyEffectTick(LivingEntity entity, int intense) {
         if (Utilities.TARGET_SELECTOR.Test(entity) && !SConfig.SERVER.mycelium.get().contains(entity.getEncodeId())){
             if (this == Seffects.MYCELIUM.get()) {
-                if (!entity.level().isClientSide && entity instanceof Player player && player.getFoodData().getFoodLevel() > 0 && intense < 1){
-                    player.causeFoodExhaustion(1.0F);
+                Player realPlayer = SporeJudge.asRealPlayer(entity);
+                if (!entity.level().isClientSide && realPlayer != null && realPlayer.getFoodData().getFoodLevel() > 0 && intense < 1){
+                    realPlayer.causeFoodExhaustion(1.0F);
                 }else {
                     DamageSource source = SdamageTypes.mycelium_overtake(entity);
-                    if (entity instanceof Player||!EntityHeealuthManager.INSTANCE.rawIsAlliive(entity)) {
+                    if (realPlayer != null || !EntityHeealuthManager.INSTANCE.rawIsAlliive(entity)) {
                         entity.hurt(source, 1.0F);
                     } else {
                         SporeAttackUtil.INSTANCE.attack(entity, entity, source, 1.0f);

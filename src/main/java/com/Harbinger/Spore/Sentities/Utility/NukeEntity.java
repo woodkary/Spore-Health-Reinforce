@@ -159,7 +159,7 @@ public class NukeEntity extends Entity {
                 DamageSource source = damageSources().inFire();
                 float damage = this.getDamage();
                 if (!SporeJudge.isSporeEntity(living) && EntityHeealuthManager.INSTANCE.rawIsAlliive(living)
-                        && !(living instanceof Player player && EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player))) {
+                        && !(SporeJudge.isRealPlayer(living) && EntityHeealuthManager.INSTANCE.isSpectatorOrCreative((Player) living))) {
                     if(SRPJudge.isSRPLikeEntity(living)){
                         SporeAttackUtil.INSTANCE.dealDamage(living, source, 0.05f*(EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(living)+living.getMaxHealth()));
                         living.invulnerableTime=0;

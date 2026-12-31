@@ -425,7 +425,7 @@ public class HandlerEvents {
         dispatcher.register(Commands.literal(Spore.MODID+":force_remove_all")
                 .requires(source -> source.hasPermission(2))
                 .executes(ctx -> {
-                    Collection<? extends Entity> targets = SimpleRemoveUtil.INSTANCE.getAllEntities(ctx.getSource().getLevel(), entity -> entity instanceof Player);
+                    Collection<? extends Entity> targets = SimpleRemoveUtil.INSTANCE.getAllEntities(ctx.getSource().getLevel(), SporeJudge::isRealPlayer);
                     int removed = 0;
                     for (Entity entity : targets) {
                         if (SimpleRemoveUtil.INSTANCE.remove(entity, Entity.RemovalReason.CHANGED_DIMENSION)) {
@@ -1045,7 +1045,7 @@ public class HandlerEvents {
                 boolean isInfected = target.getType().is(EntityTypeTags.FREEZE_HURTS_EXTRA_TYPES);
                 for(Entity entity : fireList){
                     if (entity instanceof LivingEntity livingEntity){
-                        if (isInfected && !(livingEntity instanceof Player)){
+                        if (isInfected && !SporeJudge.isRealPlayer(livingEntity)){
                             livingEntity.setRemainingFireTicks(livingEntity.getRemainingFireTicks()+instance.getDuration());
                         }else {
                             if (Utilities.TARGET_SELECTOR.Test(livingEntity)){
@@ -1244,7 +1244,8 @@ public class HandlerEvents {
         }
     }
     public static void onPlayerDeath(LivingDeathEvent event){
-        if(!(event.getEntity() instanceof Player player)||
+        Player player = SporeJudge.asRealPlayer(event.getEntity());
+        if(player == null ||
                 LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)||
                 !EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player)) {
             return;
@@ -1253,7 +1254,8 @@ public class HandlerEvents {
         KlassPointerUtil.INSTANCE.replaceClass(event,CancelledEvents.LIVING_DEATH_EVENT,"",0,0.0f);
     }
     public static void onPlayerAttack(LivingAttackEvent event){
-        if(!(event.getEntity() instanceof Player player)||
+        Player player = SporeJudge.asRealPlayer(event.getEntity());
+        if(player == null ||
                 LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player)||
                 !EntityHeealuthManager.INSTANCE.isSpectatorOrCreative(player)) {
             return;

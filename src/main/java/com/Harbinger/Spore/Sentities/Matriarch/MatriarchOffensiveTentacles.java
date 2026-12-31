@@ -411,7 +411,8 @@ public class MatriarchOffensiveTentacles {
     // ------------------------------------------------------------------
     private boolean isValidVictim(LivingEntity e) {
         if (e == matriarch || !e.isAlive()) return false;
-        if (e instanceof Player player) {
+        Player player = SporeJudge.asRealPlayer(e);
+        if (player != null) {
             return !player.getAbilities().instabuild && !player.isSpectator();
         }
         return Utilities.TARGET_SELECTOR.Test(e);

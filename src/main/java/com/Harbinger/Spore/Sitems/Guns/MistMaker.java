@@ -6,6 +6,7 @@ import com.Harbinger.Spore.Client.AnimationTrackers.MistMakerShootAnimationTrack
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Sentities;
 import com.Harbinger.Spore.Core.Ssounds;
+import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
 import com.Harbinger.Spore.Sentities.Projectile.GunProjectiles.GoreBullet;
 import com.Harbinger.Spore.Sitems.BaseWeapons.SporeToolsMutations;
@@ -132,7 +133,7 @@ public final class MistMaker extends AbstractSporeGun implements CustomModelArmo
                         if (entity instanceof LivingEntity living) {
                             DamageSource source = level.damageSources().playerAttack(player);
                             float damage = (float) calculateTrueDamage(stack, SConfig.SERVER.mistmaker_melee_damage.get());
-                            if(living instanceof Player||this.getVariant(stack)!=SporeToolsMutations.BEZERK||!EntityHeealuthManager.INSTANCE.rawIsAlliive(living)){
+                            if(SporeJudge.isRealPlayer(living)||this.getVariant(stack)!=SporeToolsMutations.BEZERK||!EntityHeealuthManager.INSTANCE.rawIsAlliive(living)){
                                 living.hurt(source, damage);
                             }else{
                                 SporeAttackUtil.INSTANCE.attack(living,player,source,damage);

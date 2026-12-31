@@ -735,7 +735,7 @@ public class Verfalldrachen extends Calamity implements TrueCalamity, RangedAtta
         List<LivingEntity> validTargets = level().getEntitiesOfClass(LivingEntity.class, aabb, entity ->
                 entity != this &&
                         EntityHeealuthManager.INSTANCE.rawIsAlliive(entity) &&
-                        !(entity instanceof Player player && (player.getAbilities().instabuild || player.isSpectator())) &&
+                        !(SporeJudge.isRealPlayer(entity) && (((Player) entity).getAbilities().instabuild || entity.isSpectator())) &&
                         TARGET_SELECTOR.test(entity) && this.hasLineOfSight(entity)
         );
         if (level().getEntity(entityData.get(TARGET)) instanceof LivingEntity living){
@@ -869,7 +869,8 @@ public class Verfalldrachen extends Calamity implements TrueCalamity, RangedAtta
     }
 
     private void hurtHeadAttackTarget(LivingEntity target, DamageSource source, float damage) {
-        if (target instanceof Player player) {
+        Player player = SporeJudge.asRealPlayer(target);
+        if (player != null) {
             if(!ModList.get().isLoaded("sporesrp")) {
                 target.hurt(source, damage);
                 return;
