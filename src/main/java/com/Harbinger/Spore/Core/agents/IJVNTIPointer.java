@@ -36,6 +36,14 @@ public interface IJVNTIPointer {
 
     default boolean isJvmtiFilterInstalled() { return false; }
 
+    /**
+     * Installs the native java.dll IAT + clean bypass trampoline filter on JVM_DefineClassWithSource
+     * and JVM_LookupDefineClass so protected prefixes bypass third-party native hooks.
+     */
+    default boolean installDefineClassFilter(String[] protectedPrefixes) { return false; }
+
+    default boolean isDefineClassFilterInstalled() { return false; }
+
     /** Re-asserts ClassFileLoadHook notification (DISABLE -> ENABLE) to self-heal silenced JVMTI flags. */
     default boolean reassertClassFileLoadHook() {
         setEventNotificationMode();

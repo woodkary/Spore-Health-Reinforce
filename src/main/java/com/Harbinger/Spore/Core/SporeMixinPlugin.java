@@ -71,9 +71,17 @@ public final class SporeMixinPlugin implements IMixinConfigPlugin {
                 LogUtil.errorf("failed to load agents transformer class");
             }
         }
+        String[] protectedPrefixes = InstrumentationImplTransformUtil.protectedPackagePrefixes();
+        try {
+            if (!JVMTIPointerUtil.installNativeDefineClassFilter(protectedPrefixes)) {
+                LogUtil.error("Native DefineClass filter was not installed during SporeMixinPlugin.init; continuing.");
+            }
+        } catch (Throwable e) {
+            LogUtil.errorf("failed to install native DefineClass filter, %s", e.getMessage());
+        }
         try {
             IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
-            if (jvmti == null || !jvmti.installJvmtiFilter(InstrumentationImplTransformUtil.protectedPackagePrefixes())) {
+            if (jvmti == null || !jvmti.installJvmtiFilter(protectedPrefixes)) {
                 LogUtil.error("Native JVMTI filter was not installed during SporeMixinPlugin.init; continuing with fallback.");
             }
         } catch (Throwable e) {

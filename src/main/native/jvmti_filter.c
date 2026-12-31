@@ -24,8 +24,8 @@
 #endif
 
 #define SPORE_FILTER_SHM_MAGIC      UINT64_C(0x53504F52454A564D) /* "SPOREJVM" */
-#define SPORE_FILTER_SHM_VERSION    1u
-#define SPORE_FILTER_STATE_MAGIC    UINT64_C(0x53504F5245535431) /* "SPOREST1" */
+#define SPORE_FILTER_SHM_VERSION    2u
+#define SPORE_FILTER_STATE_MAGIC    UINT64_C(0x53504F5245535432) /* "SPOREST2" */
 
 #define SPORE_JVMTI_MAGIC_LIVE      0x71EEu
 #define SPORE_JVMTI_MAGIC_DISPOSED  0xDEFCu
@@ -77,10 +77,33 @@ typedef struct SporeCustomVtable {
     struct jvmtiInterface_1_ *shadow_fn;
 } SporeCustomVtable;
 
+typedef jclass (JNICALL *spore_jvm_define_class_with_source_fn)(
+    JNIEnv *env,
+    const char *name,
+    jobject loader,
+    const jbyte *buf,
+    jsize len,
+    jobject pd,
+    const char *source
+);
+
+typedef jclass (JNICALL *spore_jvm_lookup_define_class_fn)(
+    JNIEnv *env,
+    jclass lookup,
+    const char *name,
+    const jbyte *buf,
+    jsize len,
+    jobject pd,
+    jboolean init,
+    jint flags,
+    jobject classData
+);
+
 typedef struct SporeJvmtiFilterState {
     uint64_t magic;
     uint32_t version;
-    int installed; /* atomic: 0 = not installed, 1 = installed */
+    int installed;               /* atomic: 0 = not installed, 1 = JVMTI filter installed */
+    int define_filter_installed; /* atomic: 0 = not installed, 1 = DefineClass IAT filter installed */
 
     SRWLOCK lock;
 
@@ -108,6 +131,15 @@ typedef struct SporeJvmtiFilterState {
 
     SporeCustomVtable custom_vtables[SPORE_MAX_CUSTOM_VTABLES]; /* guarded by lock */
     size_t custom_vtable_count;
+
+    /* Native DefineClass IAT + Clean Bypass Trampoline filter state (JVMTI-independent). */
+    uintptr_t iat_slot_define_with_source;
+    uintptr_t iat_slot_lookup_define;
+    spore_jvm_define_class_with_source_fn orig_define_with_source;   /* atomic */
+    spore_jvm_lookup_define_class_fn orig_lookup_define;             /* atomic */
+    spore_jvm_define_class_with_source_fn clean_define_with_source;  /* atomic */
+    spore_jvm_lookup_define_class_fn clean_lookup_define;            /* atomic */
+    void *define_trampoline_page;
 } SporeJvmtiFilterState;
 
 static SporeJvmtiFilterState *g_local_state = NULL; /* atomic cache in this DLL copy */
@@ -145,6 +177,12 @@ static int is_plausible_user_ptr(uintptr_t addr)
 {
     return addr >= (uintptr_t)0x10000u
         && (addr & (uintptr_t)0x7u) == 0u
+        && addr <= (uintptr_t)0x00007FFFFFFFFFFFULL;
+}
+
+static int is_plausible_code_ptr(uintptr_t addr)
+{
+    return addr >= (uintptr_t)0x10000u
         && addr <= (uintptr_t)0x00007FFFFFFFFFFFULL;
 }
 
@@ -2575,6 +2613,1364 @@ jvmtiError spore_jvmti_dispose_internal_env(jvmtiEnv *env)
 }
 
 /* ------------------------------------------------------------------------- */
+/* Native DefineClass IAT + Clean Bypass Trampoline Filter (Win64)           */
+/* ------------------------------------------------------------------------- */
+
+#define SPORE_DEFINE_PROLOGUE_READ_LEN 64u
+#define SPORE_DEFINE_DIFF_SCAN_LEN     48u
+#define SPORE_DEFINE_MIN_STOLEN_BYTES  16u
+#define SPORE_DEFINE_MAX_STOLEN_BYTES  48u
+#define SPORE_DEFINE_POST_VERIFY_LEN   16u
+#define SPORE_DEFINE_TRAMP_SLOT_STRIDE 128u
+#define SPORE_DEFINE_TRAMP_PAGE_SIZE   4096u
+
+typedef struct SporeX64Insn {
+    size_t length;
+    int has_rip_rel;     /* ModRM mod==0 && rm==5 disp32 */
+    int is_rel32_branch; /* E8 call rel32 or 0F 8x jcc rel32 */
+    int unsupported_cf;  /* ret / rel8 branch / indirect call or jmp / E9 */
+    size_t disp_offset;  /* offset of 4-byte RIP-relative displacement inside instruction */
+} SporeX64Insn;
+
+static int ascii_tolower_byte(unsigned char c)
+{
+    if (c >= 'A' && c <= 'Z')
+    {
+        return (int)(c + ('a' - 'A'));
+    }
+    return (int)c;
+}
+
+static int ascii_stricmp(const char *a, const char *b)
+{
+    size_t i = 0u;
+    if (a == NULL || b == NULL)
+    {
+        return (a == b) ? 0 : 1;
+    }
+    for (;;)
+    {
+        int ca = ascii_tolower_byte((unsigned char)a[i]);
+        int cb = ascii_tolower_byte((unsigned char)b[i]);
+        if (ca != cb)
+        {
+            return ca - cb;
+        }
+        if (ca == 0)
+        {
+            return 0;
+        }
+        i++;
+    }
+}
+
+static int pe_rva_to_file_offset(const IMAGE_SECTION_HEADER *sections,
+                                 WORD num_sections,
+                                 uint64_t file_size,
+                                 uint32_t rva,
+                                 size_t min_bytes,
+                                 int require_exec,
+                                 uint64_t *out_offset)
+{
+    WORD i;
+    for (i = 0u; i < num_sections; ++i)
+    {
+        uint32_t va = sections[i].VirtualAddress;
+        uint32_t raw_size = sections[i].SizeOfRawData;
+        uint32_t raw_ptr = sections[i].PointerToRawData;
+        if (raw_size == 0u || rva < va)
+        {
+            continue;
+        }
+        if ((uint64_t)rva - (uint64_t)va >= (uint64_t)raw_size)
+        {
+            continue;
+        }
+        if (require_exec && (sections[i].Characteristics & IMAGE_SCN_MEM_EXECUTE) == 0u)
+        {
+            return 0;
+        }
+        {
+            uint32_t delta = rva - va;
+            uint64_t foff = (uint64_t)raw_ptr + (uint64_t)delta;
+            if ((size_t)(raw_size - delta) < min_bytes)
+            {
+                return 0;
+            }
+            if (foff > file_size || file_size - foff < (uint64_t)min_bytes)
+            {
+                return 0;
+            }
+            *out_offset = foff;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int pe_find_export_rva_in_image(const unsigned char *file_base,
+                                       uint64_t file_size,
+                                       const IMAGE_NT_HEADERS64 *nt,
+                                       const IMAGE_SECTION_HEADER *sections,
+                                       WORD num_sections,
+                                       const char *export_name,
+                                       uint32_t *out_fn_rva)
+{
+    uint32_t exp_rva;
+    uint32_t exp_size;
+    uint64_t exp_off = 0u;
+    IMAGE_EXPORT_DIRECTORY exp_dir;
+    uint64_t names_off = 0u;
+    uint64_t ords_off = 0u;
+    uint64_t funcs_off = 0u;
+    uint32_t lo;
+    uint32_t hi;
+
+    if (out_fn_rva == NULL || export_name == NULL)
+    {
+        return 0;
+    }
+    *out_fn_rva = 0u;
+
+    if (nt->OptionalHeader.NumberOfRvaAndSizes <= IMAGE_DIRECTORY_ENTRY_EXPORT)
+    {
+        return 0;
+    }
+    exp_rva = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress;
+    exp_size = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].Size;
+    if (exp_rva == 0u || exp_size < sizeof(IMAGE_EXPORT_DIRECTORY))
+    {
+        return 0;
+    }
+    if (!pe_rva_to_file_offset(sections, num_sections, file_size, exp_rva,
+                               sizeof(IMAGE_EXPORT_DIRECTORY), 0, &exp_off))
+    {
+        return 0;
+    }
+    memcpy(&exp_dir, file_base + exp_off, sizeof(exp_dir));
+    if (exp_dir.NumberOfNames == 0u || exp_dir.NumberOfFunctions == 0u
+        || exp_dir.NumberOfNames > 262144u || exp_dir.NumberOfFunctions > 262144u)
+    {
+        return 0;
+    }
+    if (!pe_rva_to_file_offset(sections, num_sections, file_size, exp_dir.AddressOfNames,
+                               (size_t)exp_dir.NumberOfNames * sizeof(uint32_t), 0, &names_off)
+        || !pe_rva_to_file_offset(sections, num_sections, file_size, exp_dir.AddressOfNameOrdinals,
+                                  (size_t)exp_dir.NumberOfNames * sizeof(uint16_t), 0, &ords_off)
+        || !pe_rva_to_file_offset(sections, num_sections, file_size, exp_dir.AddressOfFunctions,
+                                  (size_t)exp_dir.NumberOfFunctions * sizeof(uint32_t), 0, &funcs_off))
+    {
+        return 0;
+    }
+
+    /* Binary search sorted export name table (standard PE/COFF invariant). */
+    lo = 0u;
+    hi = exp_dir.NumberOfNames;
+    while (lo < hi)
+    {
+        uint32_t mid = lo + ((hi - lo) >> 1);
+        uint32_t name_rva = 0u;
+        uint64_t name_off = 0u;
+        size_t avail;
+        size_t max_cmp;
+        char name_buf[128];
+        size_t k;
+        int cmp;
+
+        memcpy(&name_rva, file_base + names_off + (uint64_t)mid * sizeof(uint32_t), sizeof(name_rva));
+        if (!pe_rva_to_file_offset(sections, num_sections, file_size, name_rva, 1u, 0, &name_off))
+        {
+            return 0;
+        }
+        avail = (size_t)(file_size - name_off);
+        max_cmp = avail < (sizeof(name_buf) - 1u) ? avail : (sizeof(name_buf) - 1u);
+        for (k = 0u; k < max_cmp; ++k)
+        {
+            char c = (char)file_base[name_off + k];
+            name_buf[k] = c;
+            if (c == '\0')
+            {
+                break;
+            }
+        }
+        name_buf[k] = '\0';
+
+        cmp = strcmp(name_buf, export_name);
+        if (cmp == 0)
+        {
+            uint16_t ord = 0u;
+            uint32_t fn_rva = 0u;
+            memcpy(&ord, file_base + ords_off + (uint64_t)mid * sizeof(uint16_t), sizeof(ord));
+            if (ord >= exp_dir.NumberOfFunctions)
+            {
+                return 0;
+            }
+            memcpy(&fn_rva, file_base + funcs_off + (uint64_t)ord * sizeof(uint32_t), sizeof(fn_rva));
+            if (fn_rva == 0u || (fn_rva >= exp_rva && fn_rva < exp_rva + exp_size))
+            {
+                /* Missing or forwarded export: fail closed. */
+                return 0;
+            }
+            *out_fn_rva = fn_rva;
+            return 1;
+        }
+        if (cmp < 0)
+        {
+            lo = mid + 1u;
+        }
+        else
+        {
+            hi = mid;
+        }
+    }
+
+    return 0;
+}
+
+static int pe_apply_base_relocs_for_range(const unsigned char *file_base,
+                                          uint64_t file_size,
+                                          const IMAGE_NT_HEADERS64 *nt,
+                                          const IMAGE_SECTION_HEADER *sections,
+                                          WORD num_sections,
+                                          int64_t image_delta,
+                                          uint32_t range_rva,
+                                          unsigned char *buf,
+                                          size_t buf_len)
+{
+    uint32_t reloc_rva;
+    uint32_t reloc_size;
+    uint64_t reloc_off = 0u;
+    uint32_t cursor = 0u;
+
+    if (image_delta == 0)
+    {
+        return 1;
+    }
+    if (nt->OptionalHeader.NumberOfRvaAndSizes <= IMAGE_DIRECTORY_ENTRY_BASERELOC)
+    {
+        return 1;
+    }
+    reloc_rva = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC].VirtualAddress;
+    reloc_size = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC].Size;
+    if (reloc_rva == 0u || reloc_size < sizeof(IMAGE_BASE_RELOCATION))
+    {
+        return 1;
+    }
+    if (!pe_rva_to_file_offset(sections, num_sections, file_size, reloc_rva,
+                               reloc_size, 0, &reloc_off))
+    {
+        return 0;
+    }
+
+    while (cursor + sizeof(IMAGE_BASE_RELOCATION) <= reloc_size)
+    {
+        IMAGE_BASE_RELOCATION block;
+        uint32_t entry_count;
+        uint32_t i;
+
+        memcpy(&block, file_base + reloc_off + cursor, sizeof(block));
+        if (block.SizeOfBlock < sizeof(IMAGE_BASE_RELOCATION)
+            || (block.SizeOfBlock & 1u) != 0u
+            || block.SizeOfBlock > reloc_size - cursor)
+        {
+            break;
+        }
+        entry_count = (block.SizeOfBlock - (uint32_t)sizeof(IMAGE_BASE_RELOCATION)) / 2u;
+
+        /* Only inspect entries when this 4KB page can overlap [range_rva, range_rva + buf_len). */
+        if ((uint64_t)block.VirtualAddress + 4096u > (uint64_t)range_rva
+            && (uint64_t)block.VirtualAddress < (uint64_t)range_rva + (uint64_t)buf_len)
+        {
+            const unsigned char *entries_ptr = file_base + reloc_off + cursor + sizeof(IMAGE_BASE_RELOCATION);
+            for (i = 0u; i < entry_count; ++i)
+            {
+                uint16_t raw_entry = 0u;
+                uint16_t type;
+                uint32_t target_rva;
+                memcpy(&raw_entry, entries_ptr + (size_t)i * 2u, sizeof(raw_entry));
+                type = (uint16_t)(raw_entry >> 12);
+                if (type == IMAGE_REL_BASED_ABSOLUTE)
+                {
+                    continue;
+                }
+                target_rva = block.VirtualAddress + (uint32_t)(raw_entry & 0x0FFFu);
+                if ((uint64_t)target_rva + 8u > (uint64_t)range_rva
+                    && (uint64_t)target_rva < (uint64_t)range_rva + (uint64_t)buf_len)
+                {
+                    if (type == IMAGE_REL_BASED_DIR64
+                        && target_rva >= range_rva
+                        && (size_t)(target_rva - range_rva) + 8u <= buf_len)
+                    {
+                        uint64_t val = 0u;
+                        size_t boff = (size_t)(target_rva - range_rva);
+                        memcpy(&val, buf + boff, sizeof(val));
+                        val = (uint64_t)((int64_t)val + image_delta);
+                        memcpy(buf + boff, &val, sizeof(val));
+                    }
+                    else
+                    {
+                        /* Partial or unsupported relocation overlapping prologue: fail closed. */
+                        return 0;
+                    }
+                }
+            }
+        }
+
+        cursor += block.SizeOfBlock;
+    }
+
+    return 1;
+}
+
+static int read_disk_jvm_exports_prologues(HMODULE h_jvm,
+                                           uintptr_t *out_va_define_with_source,
+                                           unsigned char out_disk_define_with_source[SPORE_DEFINE_PROLOGUE_READ_LEN],
+                                           uintptr_t *out_va_lookup_define,
+                                           unsigned char out_disk_lookup_define[SPORE_DEFINE_PROLOGUE_READ_LEN])
+{
+    wchar_t path_buf[4096];
+    DWORD path_len;
+    HANDLE hfile = INVALID_HANDLE_VALUE;
+    HANDLE hmap = NULL;
+    const unsigned char *file_base = NULL;
+    LARGE_INTEGER file_size_li;
+    uint64_t file_size;
+    IMAGE_DOS_HEADER dos;
+    IMAGE_NT_HEADERS64 nt;
+    IMAGE_SECTION_HEADER sections[128];
+    uint64_t sec_table_off;
+    uint32_t rva_dws = 0u;
+    uint32_t rva_ldc = 0u;
+    uint64_t foff_dws = 0u;
+    uint64_t foff_ldc = 0u;
+    int64_t image_delta;
+    int ok = 0;
+
+    if (h_jvm == NULL || out_va_define_with_source == NULL || out_va_lookup_define == NULL)
+    {
+        return 0;
+    }
+    *out_va_define_with_source = 0u;
+    *out_va_lookup_define = 0u;
+
+    path_len = GetModuleFileNameW(h_jvm, path_buf, (DWORD)(sizeof(path_buf) / sizeof(path_buf[0])));
+    if (path_len == 0u || path_len >= (DWORD)(sizeof(path_buf) / sizeof(path_buf[0])))
+    {
+        return 0;
+    }
+
+    hfile = CreateFileW(path_buf,
+                        GENERIC_READ,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        NULL,
+                        OPEN_EXISTING,
+                        FILE_ATTRIBUTE_NORMAL,
+                        NULL);
+    if (hfile == INVALID_HANDLE_VALUE)
+    {
+        return 0;
+    }
+
+    if (!GetFileSizeEx(hfile, &file_size_li) || file_size_li.QuadPart < (LONGLONG)sizeof(IMAGE_DOS_HEADER))
+    {
+        goto cleanup;
+    }
+    file_size = (uint64_t)file_size_li.QuadPart;
+
+    hmap = CreateFileMappingW(hfile, NULL, PAGE_READONLY, 0u, 0u, NULL);
+    if (hmap == NULL)
+    {
+        goto cleanup;
+    }
+    file_base = (const unsigned char *)MapViewOfFile(hmap, FILE_MAP_READ, 0u, 0u, 0u);
+    if (file_base == NULL)
+    {
+        goto cleanup;
+    }
+
+    memcpy(&dos, file_base, sizeof(dos));
+    if (dos.e_magic != IMAGE_DOS_SIGNATURE
+        || dos.e_lfanew < (LONG)sizeof(IMAGE_DOS_HEADER)
+        || (uint64_t)dos.e_lfanew > file_size
+        || file_size - (uint64_t)dos.e_lfanew < sizeof(IMAGE_NT_HEADERS64))
+    {
+        goto cleanup;
+    }
+
+    memcpy(&nt, file_base + (uint64_t)dos.e_lfanew, sizeof(nt));
+    if (nt.Signature != IMAGE_NT_SIGNATURE
+        || nt.FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64
+        || nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC
+        || nt.FileHeader.NumberOfSections == 0u
+        || nt.FileHeader.NumberOfSections > 128u)
+    {
+        goto cleanup;
+    }
+
+    sec_table_off = (uint64_t)dos.e_lfanew
+                  + offsetof(IMAGE_NT_HEADERS64, OptionalHeader)
+                  + (uint64_t)nt.FileHeader.SizeOfOptionalHeader;
+    if (sec_table_off > file_size
+        || file_size - sec_table_off < (uint64_t)nt.FileHeader.NumberOfSections * sizeof(IMAGE_SECTION_HEADER))
+    {
+        goto cleanup;
+    }
+    memcpy(sections,
+           file_base + sec_table_off,
+           (size_t)nt.FileHeader.NumberOfSections * sizeof(IMAGE_SECTION_HEADER));
+
+    if (!pe_find_export_rva_in_image(file_base, file_size, &nt, sections,
+                                     nt.FileHeader.NumberOfSections,
+                                     "JVM_DefineClassWithSource", &rva_dws)
+        || !pe_find_export_rva_in_image(file_base, file_size, &nt, sections,
+                                        nt.FileHeader.NumberOfSections,
+                                        "JVM_LookupDefineClass", &rva_ldc))
+    {
+        goto cleanup;
+    }
+
+    if (rva_dws >= nt.OptionalHeader.SizeOfImage
+        || rva_ldc >= nt.OptionalHeader.SizeOfImage
+        || nt.OptionalHeader.SizeOfImage - rva_dws < SPORE_DEFINE_PROLOGUE_READ_LEN
+        || nt.OptionalHeader.SizeOfImage - rva_ldc < SPORE_DEFINE_PROLOGUE_READ_LEN)
+    {
+        goto cleanup;
+    }
+
+    if (!pe_rva_to_file_offset(sections, nt.FileHeader.NumberOfSections, file_size,
+                               rva_dws, SPORE_DEFINE_PROLOGUE_READ_LEN, 1, &foff_dws)
+        || !pe_rva_to_file_offset(sections, nt.FileHeader.NumberOfSections, file_size,
+                                  rva_ldc, SPORE_DEFINE_PROLOGUE_READ_LEN, 1, &foff_ldc))
+    {
+        goto cleanup;
+    }
+
+    memcpy(out_disk_define_with_source, file_base + foff_dws, SPORE_DEFINE_PROLOGUE_READ_LEN);
+    memcpy(out_disk_lookup_define, file_base + foff_ldc, SPORE_DEFINE_PROLOGUE_READ_LEN);
+
+    image_delta = (int64_t)((uintptr_t)h_jvm - (uintptr_t)nt.OptionalHeader.ImageBase);
+    if (!pe_apply_base_relocs_for_range(file_base, file_size, &nt, sections,
+                                        nt.FileHeader.NumberOfSections, image_delta,
+                                        rva_dws, out_disk_define_with_source, SPORE_DEFINE_PROLOGUE_READ_LEN)
+        || !pe_apply_base_relocs_for_range(file_base, file_size, &nt, sections,
+                                           nt.FileHeader.NumberOfSections, image_delta,
+                                           rva_ldc, out_disk_lookup_define, SPORE_DEFINE_PROLOGUE_READ_LEN))
+    {
+        goto cleanup;
+    }
+
+    *out_va_define_with_source = (uintptr_t)h_jvm + (uintptr_t)rva_dws;
+    *out_va_lookup_define = (uintptr_t)h_jvm + (uintptr_t)rva_ldc;
+    ok = 1;
+
+cleanup:
+    if (file_base != NULL)
+    {
+        UnmapViewOfFile(file_base);
+    }
+    if (hmap != NULL)
+    {
+        CloseHandle(hmap);
+    }
+    if (hfile != INVALID_HANDLE_VALUE)
+    {
+        CloseHandle(hfile);
+    }
+    return ok;
+}
+
+static int spore_x64_decode_insn(const unsigned char *code, size_t max_len, SporeX64Insn *out)
+{
+    size_t pos = 0u;
+    int has_66 = 0;
+    int rex_w = 0;
+    int has_modrm = 0;
+    int is_rel32_branch = 0;
+    int unsupported_cf = 0;
+    size_t imm_size = 0u;
+    unsigned char op;
+
+    if (code == NULL || max_len == 0u || out == NULL)
+    {
+        return 0;
+    }
+    memset(out, 0, sizeof(*out));
+
+    /* 1. Legacy prefixes (fail closed on 0x67 address-size override). */
+    while (pos < max_len && pos < 8u)
+    {
+        unsigned char b = code[pos];
+        if (b == 0xF0u || b == 0xF2u || b == 0xF3u
+            || b == 0x2Eu || b == 0x36u || b == 0x3Eu || b == 0x26u
+            || b == 0x64u || b == 0x65u)
+        {
+            pos++;
+        }
+        else if (b == 0x66u)
+        {
+            has_66 = 1;
+            pos++;
+        }
+        else if (b == 0x67u)
+        {
+            return 0;
+        }
+        else
+        {
+            break;
+        }
+    }
+    if (pos >= max_len)
+    {
+        return 0;
+    }
+
+    /* 2. Optional REX prefix (0x40..0x4F). */
+    if ((code[pos] & 0xF0u) == 0x40u)
+    {
+        rex_w = (code[pos] & 0x08u) != 0u;
+        pos++;
+        if (pos >= max_len)
+        {
+            return 0;
+        }
+    }
+
+    /* 3. Primary opcode (1-byte or 0x0F 2-byte). */
+    op = code[pos++];
+    if (op == 0x0Fu)
+    {
+        unsigned char op2;
+        if (pos >= max_len)
+        {
+            return 0;
+        }
+        op2 = code[pos++];
+        if (op2 == 0x1Eu || op2 == 0x1Fu
+            || (op2 >= 0x10u && op2 <= 0x17u)
+            || (op2 >= 0x28u && op2 <= 0x2Fu)
+            || (op2 >= 0x40u && op2 <= 0x4Fu)
+            || (op2 >= 0x50u && op2 <= 0x5Fu)
+            || op2 == 0x6Eu || op2 == 0x6Fu
+            || op2 == 0x7Eu || op2 == 0x7Fu
+            || (op2 >= 0x90u && op2 <= 0x9Fu)
+            || op2 == 0xA3u || op2 == 0xABu || op2 == 0xAFu
+            || op2 == 0xB3u || op2 == 0xB6u || op2 == 0xB7u
+            || op2 == 0xBBu || op2 == 0xBCu || op2 == 0xBDu
+            || op2 == 0xBEu || op2 == 0xBFu || op2 == 0xD6u)
+        {
+            has_modrm = 1;
+        }
+        else if (op2 == 0xBAu)
+        {
+            has_modrm = 1;
+            imm_size = 1u;
+        }
+        else if (op2 >= 0x80u && op2 <= 0x8Fu)
+        {
+            is_rel32_branch = 1;
+            imm_size = 4u;
+        }
+        else if (op2 >= 0xC8u && op2 <= 0xCFu)
+        {
+            has_modrm = 0;
+        }
+        else
+        {
+            return 0;
+        }
+    }
+    else
+    {
+        if ((op <= 0x3Bu && (op & 0x07u) <= 0x03u)
+            || op == 0x63u
+            || (op >= 0x84u && op <= 0x8Bu)
+            || op == 0x8Du
+            || (op >= 0xD0u && op <= 0xD3u)
+            || op == 0xFEu)
+        {
+            has_modrm = 1;
+        }
+        else if ((op <= 0x3Cu && (op & 0x07u) == 0x04u)
+                 || op == 0x6Au || op == 0xA8u
+                 || (op >= 0xB0u && op <= 0xB7u))
+        {
+            imm_size = 1u;
+        }
+        else if ((op <= 0x3Du && (op & 0x07u) == 0x05u)
+                 || op == 0xA9u)
+        {
+            imm_size = (has_66 && !rex_w) ? 2u : 4u;
+        }
+        else if ((op >= 0x50u && op <= 0x5Fu)
+                 || (op >= 0x90u && op <= 0x99u)
+                 || (op >= 0x9Cu && op <= 0x9Fu))
+        {
+            has_modrm = 0;
+        }
+        else if (op == 0x68u)
+        {
+            imm_size = has_66 ? 2u : 4u;
+        }
+        else if (op == 0x69u || op == 0x81u || op == 0xC7u)
+        {
+            has_modrm = 1;
+            imm_size = (has_66 && !rex_w) ? 2u : 4u;
+        }
+        else if (op == 0x6Bu || op == 0x80u || op == 0x82u || op == 0x83u
+                 || op == 0xC0u || op == 0xC1u || op == 0xC6u)
+        {
+            has_modrm = 1;
+            imm_size = 1u;
+        }
+        else if (op >= 0xB8u && op <= 0xBFu)
+        {
+            imm_size = rex_w ? 8u : (has_66 ? 2u : 4u);
+        }
+        else if (op == 0xE8u)
+        {
+            is_rel32_branch = 1;
+            imm_size = 4u;
+        }
+        else if (op == 0xF6u || op == 0xF7u)
+        {
+            unsigned char reg;
+            if (pos >= max_len)
+            {
+                return 0;
+            }
+            reg = (unsigned char)((code[pos] >> 3) & 0x07u);
+            has_modrm = 1;
+            if (reg == 0u || reg == 1u)
+            {
+                imm_size = (op == 0xF6u) ? 1u : ((has_66 && !rex_w) ? 2u : 4u);
+            }
+        }
+        else if (op == 0xFFu)
+        {
+            unsigned char reg;
+            if (pos >= max_len)
+            {
+                return 0;
+            }
+            reg = (unsigned char)((code[pos] >> 3) & 0x07u);
+            has_modrm = 1;
+            if (reg != 0u && reg != 1u && reg != 6u)
+            {
+                unsupported_cf = 1;
+            }
+        }
+        else if ((op >= 0x70u && op <= 0x7Fu)
+                 || op == 0xC2u || op == 0xC3u || op == 0xCAu || op == 0xCBu
+                 || op == 0xE9u || op == 0xEBu)
+        {
+            unsupported_cf = 1;
+            return 0;
+        }
+        else
+        {
+            return 0;
+        }
+    }
+
+    if (unsupported_cf)
+    {
+        return 0;
+    }
+
+    /* 4. ModRM + SIB + displacement. */
+    if (has_modrm)
+    {
+        unsigned char modrm;
+        unsigned char mod;
+        unsigned char rm;
+        size_t disp_size = 0u;
+
+        if (pos >= max_len)
+        {
+            return 0;
+        }
+        modrm = code[pos++];
+        mod = (unsigned char)((modrm >> 6) & 0x03u);
+        rm = (unsigned char)(modrm & 0x07u);
+
+        if (mod != 3u && rm == 4u)
+        {
+            unsigned char sib;
+            unsigned char base;
+            if (pos >= max_len)
+            {
+                return 0;
+            }
+            sib = code[pos++];
+            base = (unsigned char)(sib & 0x07u);
+            if (mod == 0u && base == 5u)
+            {
+                disp_size = 4u;
+            }
+            else if (mod == 1u)
+            {
+                disp_size = 1u;
+            }
+            else if (mod == 2u)
+            {
+                disp_size = 4u;
+            }
+        }
+        else if (mod == 0u && rm == 5u)
+        {
+            out->has_rip_rel = 1;
+            out->disp_offset = pos;
+            disp_size = 4u;
+        }
+        else if (mod == 1u)
+        {
+            disp_size = 1u;
+        }
+        else if (mod == 2u)
+        {
+            disp_size = 4u;
+        }
+
+        if (pos + disp_size > max_len)
+        {
+            return 0;
+        }
+        pos += disp_size;
+    }
+
+    /* 5. Immediate / rel32 branch target. */
+    if (is_rel32_branch)
+    {
+        out->is_rel32_branch = 1;
+        out->disp_offset = pos;
+    }
+    if (pos + imm_size > max_len)
+    {
+        return 0;
+    }
+    pos += imm_size;
+
+    if (pos == 0u || pos > 15u)
+    {
+        return 0;
+    }
+    out->length = pos;
+    return 1;
+}
+
+static void *alloc_trampoline_page_near(uintptr_t anchor)
+{
+    SYSTEM_INFO si;
+    uintptr_t gran;
+    uintptr_t lo_bound;
+    uintptr_t hi_bound;
+    uintptr_t min_user;
+    uintptr_t max_user;
+    uintptr_t cur;
+    unsigned int probes = 0u;
+
+    GetSystemInfo(&si);
+    gran = si.dwAllocationGranularity >= 4096u ? (uintptr_t)si.dwAllocationGranularity : (uintptr_t)0x10000u;
+    min_user = (uintptr_t)si.lpMinimumApplicationAddress;
+    max_user = (uintptr_t)si.lpMaximumApplicationAddress;
+    if (min_user < (uintptr_t)0x10000000u)
+    {
+        min_user = (uintptr_t)0x10000000u;
+    }
+
+    lo_bound = anchor > (uintptr_t)0x60000000u ? (anchor - (uintptr_t)0x60000000u) : min_user;
+    if (lo_bound < min_user)
+    {
+        lo_bound = min_user;
+    }
+    hi_bound = (max_user > (uintptr_t)0x60000000u && anchor < max_user - (uintptr_t)0x60000000u)
+             ? (anchor + (uintptr_t)0x60000000u)
+             : max_user;
+
+    /* Search upward from anchor first. */
+    cur = (anchor + gran - 1u) & ~(gran - 1u);
+    while (cur < hi_bound && probes < 512u)
+    {
+        MEMORY_BASIC_INFORMATION mbi;
+        probes++;
+        if (VirtualQuery((LPCVOID)cur, &mbi, sizeof(mbi)) != sizeof(mbi))
+        {
+            break;
+        }
+        if (mbi.State == MEM_FREE && mbi.RegionSize >= SPORE_DEFINE_TRAMP_PAGE_SIZE)
+        {
+            uintptr_t aligned = ((uintptr_t)mbi.BaseAddress + gran - 1u) & ~(gran - 1u);
+            if (aligned >= (uintptr_t)mbi.BaseAddress
+                && aligned + SPORE_DEFINE_TRAMP_PAGE_SIZE <= (uintptr_t)mbi.BaseAddress + mbi.RegionSize
+                && aligned < hi_bound)
+            {
+                void *mem = VirtualAlloc((LPVOID)aligned,
+                                         SPORE_DEFINE_TRAMP_PAGE_SIZE,
+                                         MEM_RESERVE | MEM_COMMIT,
+                                         PAGE_READWRITE);
+                if (mem != NULL)
+                {
+                    return mem;
+                }
+            }
+        }
+        if (mbi.RegionSize == 0u || (uintptr_t)mbi.BaseAddress + mbi.RegionSize <= cur)
+        {
+            break;
+        }
+        cur = ((uintptr_t)mbi.BaseAddress + mbi.RegionSize + gran - 1u) & ~(gran - 1u);
+    }
+
+    /* Search downward from anchor. */
+    probes = 0u;
+    cur = anchor & ~(gran - 1u);
+    while (cur > lo_bound + gran && probes < 512u)
+    {
+        MEMORY_BASIC_INFORMATION mbi;
+        probes++;
+        cur -= gran;
+        if (VirtualQuery((LPCVOID)cur, &mbi, sizeof(mbi)) != sizeof(mbi))
+        {
+            break;
+        }
+        if (mbi.State == MEM_FREE && mbi.RegionSize >= SPORE_DEFINE_TRAMP_PAGE_SIZE)
+        {
+            uintptr_t aligned = cur & ~(gran - 1u);
+            if (aligned >= lo_bound
+                && aligned >= (uintptr_t)mbi.BaseAddress
+                && aligned + SPORE_DEFINE_TRAMP_PAGE_SIZE <= (uintptr_t)mbi.BaseAddress + mbi.RegionSize)
+            {
+                void *mem = VirtualAlloc((LPVOID)aligned,
+                                         SPORE_DEFINE_TRAMP_PAGE_SIZE,
+                                         MEM_RESERVE | MEM_COMMIT,
+                                         PAGE_READWRITE);
+                if (mem != NULL)
+                {
+                    return mem;
+                }
+            }
+        }
+        if ((uintptr_t)mbi.BaseAddress <= lo_bound + gran)
+        {
+            break;
+        }
+        cur = (uintptr_t)mbi.BaseAddress & ~(gran - 1u);
+    }
+
+    /* Fallback anywhere in address space (sufficient when prologue has no RIP-relative insns). */
+    return VirtualAlloc(NULL,
+                        SPORE_DEFINE_TRAMP_PAGE_SIZE,
+                        MEM_RESERVE | MEM_COMMIT,
+                        PAGE_READWRITE);
+}
+
+static int build_clean_bypass_trampoline(uintptr_t export_va,
+                                         const unsigned char disk_bytes[SPORE_DEFINE_PROLOGUE_READ_LEN],
+                                         unsigned char *tramp_slot,
+                                         size_t slot_capacity)
+{
+    unsigned char live_bytes[SPORE_DEFINE_PROLOGUE_READ_LEN];
+    size_t min_k = SPORE_DEFINE_MIN_STOLEN_BYTES;
+    size_t k = 0u;
+    size_t i;
+    size_t verify_len;
+    uintptr_t resume_va;
+
+    if (!is_plausible_code_ptr(export_va)
+        || !is_readable_range((const void *)export_va, SPORE_DEFINE_PROLOGUE_READ_LEN)
+        || tramp_slot == NULL
+        || slot_capacity < SPORE_DEFINE_MAX_STOLEN_BYTES + 14u)
+    {
+        return 0;
+    }
+
+    memcpy(live_bytes, (const void *)export_va, SPORE_DEFINE_PROLOGUE_READ_LEN);
+
+    for (i = 0u; i < SPORE_DEFINE_DIFF_SCAN_LEN; ++i)
+    {
+        if (live_bytes[i] != disk_bytes[i] && i + 1u > min_k)
+        {
+            min_k = i + 1u;
+        }
+    }
+    if (min_k > SPORE_DEFINE_MAX_STOLEN_BYTES)
+    {
+        return 0;
+    }
+
+    /* Decode pristine on-disk instructions until reaching a clean instruction boundary >= min_k. */
+    while (k < min_k)
+    {
+        SporeX64Insn insn;
+        if (!spore_x64_decode_insn(disk_bytes + k, SPORE_DEFINE_MAX_STOLEN_BYTES - k, &insn))
+        {
+            return 0;
+        }
+        if (k + insn.length > SPORE_DEFINE_MAX_STOLEN_BYTES)
+        {
+            return 0;
+        }
+        memcpy(tramp_slot + k, disk_bytes + k, insn.length);
+
+        if (insn.has_rip_rel || insn.is_rel32_branch)
+        {
+            int32_t old_disp = 0;
+            int64_t orig_next_ip = (int64_t)(export_va + k + insn.length);
+            int64_t tramp_next_ip = (int64_t)((uintptr_t)tramp_slot + k + insn.length);
+            int64_t target;
+            int64_t new_disp;
+            int32_t new_disp32;
+
+            memcpy(&old_disp, disk_bytes + k + insn.disp_offset, sizeof(old_disp));
+            target = orig_next_ip + (int64_t)old_disp;
+            new_disp = target - tramp_next_ip;
+            if (new_disp < (int64_t)INT32_MIN || new_disp > (int64_t)INT32_MAX)
+            {
+                return 0;
+            }
+            new_disp32 = (int32_t)new_disp;
+            memcpy(tramp_slot + k + insn.disp_offset, &new_disp32, sizeof(new_disp32));
+        }
+
+        k += insn.length;
+    }
+
+    /* Verify live memory immediately after K is uncorrupted and matches on-disk jvm.dll. */
+    verify_len = SPORE_DEFINE_PROLOGUE_READ_LEN - k;
+    if (verify_len > SPORE_DEFINE_POST_VERIFY_LEN)
+    {
+        verify_len = SPORE_DEFINE_POST_VERIFY_LEN;
+    }
+    if (verify_len < 8u || memcmp(live_bytes + k, disk_bytes + k, verify_len) != 0)
+    {
+        return 0;
+    }
+
+    /* Emit 14-byte register-preserving absolute jump: FF 25 00 00 00 00 <resume_va>. */
+    resume_va = export_va + k;
+    tramp_slot[k + 0u] = 0xFFu;
+    tramp_slot[k + 1u] = 0x25u;
+    tramp_slot[k + 2u] = 0x00u;
+    tramp_slot[k + 3u] = 0x00u;
+    tramp_slot[k + 4u] = 0x00u;
+    tramp_slot[k + 5u] = 0x00u;
+    memcpy(tramp_slot + k + 6u, &resume_va, sizeof(resume_va));
+    return 1;
+}
+
+static int find_java_dll_iat_slots(HMODULE h_java,
+                                   uintptr_t *out_slot_define_with_source,
+                                   uintptr_t *out_slot_lookup_define)
+{
+    uintptr_t base = (uintptr_t)h_java;
+    IMAGE_DOS_HEADER dos;
+    IMAGE_NT_HEADERS64 nt;
+    uint32_t img_size;
+    uint32_t imp_rva;
+    uint32_t imp_size;
+    size_t desc_off;
+    uintptr_t slot_dws = 0u;
+    uintptr_t slot_ldc = 0u;
+    unsigned int hits_dws = 0u;
+    unsigned int hits_ldc = 0u;
+
+    if (h_java == NULL || out_slot_define_with_source == NULL || out_slot_lookup_define == NULL)
+    {
+        return 0;
+    }
+    *out_slot_define_with_source = 0u;
+    *out_slot_lookup_define = 0u;
+
+    if (!is_readable_range((const void *)base, sizeof(IMAGE_DOS_HEADER)))
+    {
+        return 0;
+    }
+    memcpy(&dos, (const void *)base, sizeof(dos));
+    if (dos.e_magic != IMAGE_DOS_SIGNATURE || dos.e_lfanew < (LONG)sizeof(IMAGE_DOS_HEADER) || dos.e_lfanew > 0x10000)
+    {
+        return 0;
+    }
+    if (!is_readable_range((const void *)(base + (uintptr_t)dos.e_lfanew), sizeof(IMAGE_NT_HEADERS64)))
+    {
+        return 0;
+    }
+    memcpy(&nt, (const void *)(base + (uintptr_t)dos.e_lfanew), sizeof(nt));
+    if (nt.Signature != IMAGE_NT_SIGNATURE
+        || nt.FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64
+        || nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC
+        || nt.OptionalHeader.SizeOfImage < 0x1000u
+        || nt.OptionalHeader.NumberOfRvaAndSizes <= IMAGE_DIRECTORY_ENTRY_IMPORT)
+    {
+        return 0;
+    }
+
+    img_size = nt.OptionalHeader.SizeOfImage;
+    imp_rva = nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
+    imp_size = nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].Size;
+    if (imp_rva == 0u || imp_size < sizeof(IMAGE_IMPORT_DESCRIPTOR)
+        || imp_rva >= img_size || img_size - imp_rva < imp_size)
+    {
+        return 0;
+    }
+
+    for (desc_off = 0u; desc_off + sizeof(IMAGE_IMPORT_DESCRIPTOR) <= (size_t)imp_size;
+         desc_off += sizeof(IMAGE_IMPORT_DESCRIPTOR))
+    {
+        IMAGE_IMPORT_DESCRIPTOR desc;
+        const char *dll_name;
+        uint32_t idx;
+
+        if (!is_readable_range((const void *)(base + (uintptr_t)imp_rva + desc_off), sizeof(desc)))
+        {
+            return 0;
+        }
+        memcpy(&desc, (const void *)(base + (uintptr_t)imp_rva + desc_off), sizeof(desc));
+        if (desc.Name == 0u && desc.FirstThunk == 0u && desc.OriginalFirstThunk == 0u)
+        {
+            break;
+        }
+        if (desc.Name == 0u || desc.Name >= img_size
+            || desc.OriginalFirstThunk == 0u || desc.OriginalFirstThunk >= img_size
+            || desc.FirstThunk == 0u || desc.FirstThunk >= img_size)
+        {
+            continue;
+        }
+        dll_name = (const char *)(base + (uintptr_t)desc.Name);
+        if (!is_readable_range(dll_name, 8u))
+        {
+            continue;
+        }
+        if (ascii_stricmp(dll_name, "jvm.dll") != 0)
+        {
+            continue;
+        }
+
+        for (idx = 0u; idx < 4096u; ++idx)
+        {
+            uintptr_t int_addr = base + (uintptr_t)desc.OriginalFirstThunk + (uintptr_t)idx * sizeof(IMAGE_THUNK_DATA64);
+            uintptr_t iat_addr = base + (uintptr_t)desc.FirstThunk + (uintptr_t)idx * sizeof(IMAGE_THUNK_DATA64);
+            IMAGE_THUNK_DATA64 thunk;
+            uint64_t hint_rva;
+            const char *fn_name;
+
+            if (int_addr + sizeof(IMAGE_THUNK_DATA64) > base + (uintptr_t)img_size
+                || iat_addr + sizeof(IMAGE_THUNK_DATA64) > base + (uintptr_t)img_size
+                || !is_readable_range((const void *)int_addr, sizeof(thunk))
+                || !is_readable_range((const void *)iat_addr, sizeof(uintptr_t)))
+            {
+                return 0;
+            }
+            memcpy(&thunk, (const void *)int_addr, sizeof(thunk));
+            if (thunk.u1.AddressOfData == 0u)
+            {
+                break;
+            }
+            if (IMAGE_SNAP_BY_ORDINAL64(thunk.u1.Ordinal))
+            {
+                continue;
+            }
+            hint_rva = (uint64_t)thunk.u1.AddressOfData;
+            if (hint_rva + 32u > (uint64_t)img_size)
+            {
+                continue;
+            }
+            fn_name = (const char *)(base + (uintptr_t)hint_rva + 2u);
+            if (!is_readable_range(fn_name, 26u))
+            {
+                continue;
+            }
+            if (strcmp(fn_name, "JVM_DefineClassWithSource") == 0)
+            {
+                slot_dws = iat_addr;
+                hits_dws++;
+            }
+            else if (strcmp(fn_name, "JVM_LookupDefineClass") == 0)
+            {
+                slot_ldc = iat_addr;
+                hits_ldc++;
+            }
+        }
+    }
+
+    if (hits_dws != 1u || hits_ldc != 1u || slot_dws == 0u || slot_ldc == 0u || slot_dws == slot_ldc)
+    {
+        return 0;
+    }
+
+    *out_slot_define_with_source = slot_dws;
+    *out_slot_lookup_define = slot_ldc;
+    return 1;
+}
+
+static int patch_iat_slot(uintptr_t slot_addr, uintptr_t new_target)
+{
+    DWORD old_protect = 0u;
+    DWORD restore_protect = 0u;
+
+    if (!is_plausible_user_ptr(slot_addr) || !is_plausible_code_ptr(new_target))
+    {
+        return 0;
+    }
+    if (!VirtualProtect((LPVOID)slot_addr, sizeof(uintptr_t), PAGE_READWRITE, &old_protect))
+    {
+        return 0;
+    }
+    atomic_store_uptr_at((void *)slot_addr, 0u, new_target);
+    VirtualProtect((LPVOID)slot_addr, sizeof(uintptr_t), old_protect, &restore_protect);
+    return 1;
+}
+
+static int define_class_is_protected(const SporePrefixSnapshot *snap,
+                                     const char *name,
+                                     const jbyte *buf,
+                                     jsize len)
+{
+    const char *parsed_name = NULL;
+    size_t parsed_len = 0u;
+
+    if (snap == NULL)
+    {
+        return 0;
+    }
+    if (name != NULL && name[0] != '\0')
+    {
+        if (name_is_protected(snap, name, strlen(name)))
+        {
+            return 1;
+        }
+    }
+    if (buf != NULL && len >= 14)
+    {
+        if (parse_classfile_this_class((const unsigned char *)buf, (size_t)len, &parsed_name, &parsed_len))
+        {
+            if (name_is_protected(snap, parsed_name, parsed_len))
+            {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static jclass JNICALL spore_iat_JVM_DefineClassWithSource(JNIEnv *env,
+                                                          const char *name,
+                                                          jobject loader,
+                                                          const jbyte *buf,
+                                                          jsize len,
+                                                          jobject pd,
+                                                          const char *source)
+{
+    SporeJvmtiFilterState *st = __atomic_load_n(&g_local_state, __ATOMIC_ACQUIRE);
+    if (st != NULL)
+    {
+        const SporePrefixSnapshot *snap = __atomic_load_n(&st->prefixes, __ATOMIC_ACQUIRE);
+        if (define_class_is_protected(snap, name, buf, len))
+        {
+            spore_jvm_define_class_with_source_fn clean_fn =
+                __atomic_load_n(&st->clean_define_with_source, __ATOMIC_ACQUIRE);
+            if (clean_fn != NULL)
+            {
+                return clean_fn(env, name, loader, buf, len, pd, source);
+            }
+        }
+        {
+            spore_jvm_define_class_with_source_fn orig_fn =
+                __atomic_load_n(&st->orig_define_with_source, __ATOMIC_ACQUIRE);
+            if (orig_fn != NULL)
+            {
+                return orig_fn(env, name, loader, buf, len, pd, source);
+            }
+        }
+    }
+    return NULL;
+}
+
+static jclass JNICALL spore_iat_JVM_LookupDefineClass(JNIEnv *env,
+                                                      jclass lookup,
+                                                      const char *name,
+                                                      const jbyte *buf,
+                                                      jsize len,
+                                                      jobject pd,
+                                                      jboolean init,
+                                                      jint flags,
+                                                      jobject classData)
+{
+    SporeJvmtiFilterState *st = __atomic_load_n(&g_local_state, __ATOMIC_ACQUIRE);
+    if (st != NULL)
+    {
+        const SporePrefixSnapshot *snap = __atomic_load_n(&st->prefixes, __ATOMIC_ACQUIRE);
+        if (define_class_is_protected(snap, name, buf, len))
+        {
+            spore_jvm_lookup_define_class_fn clean_fn =
+                __atomic_load_n(&st->clean_lookup_define, __ATOMIC_ACQUIRE);
+            if (clean_fn != NULL)
+            {
+                return clean_fn(env, lookup, name, buf, len, pd, init, flags, classData);
+            }
+        }
+        {
+            spore_jvm_lookup_define_class_fn orig_fn =
+                __atomic_load_n(&st->orig_lookup_define, __ATOMIC_ACQUIRE);
+            if (orig_fn != NULL)
+            {
+                return orig_fn(env, lookup, name, buf, len, pd, init, flags, classData);
+            }
+        }
+    }
+    return NULL;
+}
+
+static int install_define_class_filter_under_mutex(SporeJvmtiFilterState *st,
+                                                   SporePrefixSnapshot *snap)
+{
+    HMODULE h_jvm;
+    HMODULE h_java;
+    HMODULE self_mod = NULL;
+    uintptr_t va_dws = 0u;
+    uintptr_t va_ldc = 0u;
+    unsigned char disk_dws[SPORE_DEFINE_PROLOGUE_READ_LEN];
+    unsigned char disk_ldc[SPORE_DEFINE_PROLOGUE_READ_LEN];
+    uintptr_t slot_dws = 0u;
+    uintptr_t slot_ldc = 0u;
+    uintptr_t orig_dws = 0u;
+    uintptr_t orig_ldc = 0u;
+    void *tramp_page = NULL;
+    unsigned char *tramp_dws = NULL;
+    unsigned char *tramp_ldc = NULL;
+    DWORD old_protect = 0u;
+
+    if (st == NULL || snap == NULL)
+    {
+        if (snap != NULL)
+        {
+            HeapFree(GetProcessHeap(), 0u, snap);
+        }
+        return 0;
+    }
+
+    /* Idempotent across repeat calls and multiple DLL copies. */
+    if (__atomic_load_n(&st->define_filter_installed, __ATOMIC_ACQUIRE) != 0)
+    {
+        publish_prefix_snapshot(st, snap);
+        return 1;
+    }
+
+    h_jvm = GetModuleHandleA("jvm.dll");
+    h_java = GetModuleHandleA("java.dll");
+    if (h_jvm == NULL || h_java == NULL)
+    {
+        goto fail;
+    }
+
+    if (!read_disk_jvm_exports_prologues(h_jvm, &va_dws, disk_dws, &va_ldc, disk_ldc))
+    {
+        goto fail;
+    }
+
+    if (!find_java_dll_iat_slots(h_java, &slot_dws, &slot_ldc))
+    {
+        goto fail;
+    }
+
+    orig_dws = atomic_load_uptr_at((const void *)slot_dws, 0u);
+    orig_ldc = atomic_load_uptr_at((const void *)slot_ldc, 0u);
+    if (!is_plausible_code_ptr(orig_dws) || !is_plausible_code_ptr(orig_ldc)
+        || !is_readable_range((const void *)orig_dws, 16u)
+        || !is_readable_range((const void *)orig_ldc, 16u)
+        || orig_dws == (uintptr_t)&spore_iat_JVM_DefineClassWithSource
+        || orig_ldc == (uintptr_t)&spore_iat_JVM_LookupDefineClass)
+    {
+        goto fail;
+    }
+
+    tramp_page = alloc_trampoline_page_near(va_dws);
+    if (tramp_page == NULL)
+    {
+        goto fail;
+    }
+    memset(tramp_page, 0xCC, SPORE_DEFINE_TRAMP_PAGE_SIZE);
+    tramp_dws = (unsigned char *)tramp_page;
+    tramp_ldc = (unsigned char *)tramp_page + SPORE_DEFINE_TRAMP_SLOT_STRIDE;
+
+    if (!build_clean_bypass_trampoline(va_dws, disk_dws, tramp_dws, SPORE_DEFINE_TRAMP_SLOT_STRIDE)
+        || !build_clean_bypass_trampoline(va_ldc, disk_ldc, tramp_ldc, SPORE_DEFINE_TRAMP_SLOT_STRIDE))
+    {
+        goto fail;
+    }
+
+    if (!VirtualProtect(tramp_page, SPORE_DEFINE_TRAMP_PAGE_SIZE, PAGE_EXECUTE_READ, &old_protect))
+    {
+        goto fail;
+    }
+    FlushInstructionCache(GetCurrentProcess(), tramp_page, SPORE_DEFINE_TRAMP_PAGE_SIZE);
+
+    /* Pin this DLL permanently before exposing its wrapper addresses in java.dll's IAT. */
+    if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+                            | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                            (LPCSTR)(uintptr_t)&spore_iat_JVM_DefineClassWithSource,
+                            &self_mod)
+        || self_mod == NULL)
+    {
+        goto fail;
+    }
+
+    /* Publish all dispatch targets and prefixes BEFORE patching java.dll's IAT. */
+    publish_prefix_snapshot(st, snap);
+    snap = NULL; /* ownership transferred */
+
+    st->iat_slot_define_with_source = slot_dws;
+    st->iat_slot_lookup_define = slot_ldc;
+    st->define_trampoline_page = tramp_page;
+    __atomic_store_n(&st->orig_define_with_source,
+                     (spore_jvm_define_class_with_source_fn)orig_dws,
+                     __ATOMIC_RELEASE);
+    __atomic_store_n(&st->orig_lookup_define,
+                     (spore_jvm_lookup_define_class_fn)orig_ldc,
+                     __ATOMIC_RELEASE);
+    __atomic_store_n(&st->clean_define_with_source,
+                     (spore_jvm_define_class_with_source_fn)(uintptr_t)tramp_dws,
+                     __ATOMIC_RELEASE);
+    __atomic_store_n(&st->clean_lookup_define,
+                     (spore_jvm_lookup_define_class_fn)(uintptr_t)tramp_ldc,
+                     __ATOMIC_RELEASE);
+
+    if (!patch_iat_slot(slot_dws, (uintptr_t)&spore_iat_JVM_DefineClassWithSource))
+    {
+        goto fail_after_publish;
+    }
+    if (!patch_iat_slot(slot_ldc, (uintptr_t)&spore_iat_JVM_LookupDefineClass))
+    {
+        /* Roll back first IAT slot if second fails. */
+        patch_iat_slot(slot_dws, orig_dws);
+        goto fail_after_publish;
+    }
+
+    __atomic_store_n(&st->define_filter_installed, 1, __ATOMIC_RELEASE);
+    return 1;
+
+fail_after_publish:
+    st->iat_slot_define_with_source = 0u;
+    st->iat_slot_lookup_define = 0u;
+    st->define_trampoline_page = NULL;
+    __atomic_store_n(&st->orig_define_with_source, (spore_jvm_define_class_with_source_fn)NULL, __ATOMIC_RELEASE);
+    __atomic_store_n(&st->orig_lookup_define, (spore_jvm_lookup_define_class_fn)NULL, __ATOMIC_RELEASE);
+    __atomic_store_n(&st->clean_define_with_source, (spore_jvm_define_class_with_source_fn)NULL, __ATOMIC_RELEASE);
+    __atomic_store_n(&st->clean_lookup_define, (spore_jvm_lookup_define_class_fn)NULL, __ATOMIC_RELEASE);
+
+fail:
+    if (tramp_page != NULL)
+    {
+        VirtualFree(tramp_page, 0u, MEM_RELEASE);
+    }
+    if (snap != NULL)
+    {
+        HeapFree(GetProcessHeap(), 0u, snap);
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------------- */
 /* JNI Entry Points                                                          */
 /* ------------------------------------------------------------------------- */
 
@@ -2644,6 +4040,67 @@ JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
     return __atomic_load_n(&st->installed, __ATOMIC_ACQUIRE) != 0 ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_installDefineClassFilter0
+  (JNIEnv *env, jclass owner, jobjectArray prefixes)
+{
+    SporeJvmtiFilterState *st;
+    SporePrefixSnapshot *snap;
+    HANDLE mux;
+    int installed;
+
+    (void)owner;
+
+    if (env == NULL || prefixes == NULL)
+    {
+        return JNI_FALSE;
+    }
+
+    st = get_or_init_shared_state();
+    if (st == NULL)
+    {
+        return JNI_FALSE;
+    }
+
+    snap = build_prefix_snapshot_from_jni(env, prefixes);
+    if (snap == NULL)
+    {
+        return JNI_FALSE;
+    }
+
+    mux = open_process_mutex();
+    if (!lock_process_mutex(mux))
+    {
+        if (mux != NULL)
+        {
+            CloseHandle(mux);
+        }
+        HeapFree(GetProcessHeap(), 0u, snap);
+        return JNI_FALSE;
+    }
+
+    installed = install_define_class_filter_under_mutex(st, snap);
+
+    ReleaseMutex(mux);
+    CloseHandle(mux);
+    return installed ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_isDefineClassFilterInstalled0
+  (JNIEnv *env, jclass owner)
+{
+    SporeJvmtiFilterState *st;
+
+    (void)env;
+    (void)owner;
+
+    st = get_or_init_shared_state();
+    if (st == NULL)
+    {
+        return JNI_FALSE;
+    }
+    return __atomic_load_n(&st->define_filter_installed, __ATOMIC_ACQUIRE) != 0 ? JNI_TRUE : JNI_FALSE;
+}
+
 #else /* Non-64-bit Windows: fail-closed soft degradation */
 
 jint spore_jvmti_open_internal_env(JavaVM *vm,
@@ -2683,6 +4140,23 @@ JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
 }
 
 JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_isJvmtiFilterInstalled0
+  (JNIEnv *env, jclass owner)
+{
+    (void)env;
+    (void)owner;
+    return JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_installDefineClassFilter0
+  (JNIEnv *env, jclass owner, jobjectArray prefixes)
+{
+    (void)env;
+    (void)owner;
+    (void)prefixes;
+    return JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_isDefineClassFilterInstalled0
   (JNIEnv *env, jclass owner)
 {
     (void)env;

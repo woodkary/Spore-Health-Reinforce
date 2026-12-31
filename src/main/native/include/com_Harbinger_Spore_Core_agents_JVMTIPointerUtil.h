@@ -153,6 +153,22 @@ JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
 
 /*
  * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    installDefineClassFilter0
+ * Signature: ([Ljava/lang/String;)Z
+ */
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_installDefineClassFilter0
+  (JNIEnv *, jclass, jobjectArray);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    isDefineClassFilterInstalled0
+ * Signature: ()Z
+ */
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_isDefineClassFilterInstalled0
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
  * Method:    installDefineClass0Hook0
  * Signature: (Lcom/Harbinger/Spore/Core/agents/JVMTIPointerUtil;)Z
  */

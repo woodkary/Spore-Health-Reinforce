@@ -42,9 +42,17 @@ public final class SporeEarlyTransformation {
     }
 
     private static void installInstrumentation() {
+        String[] protectedPrefixes = InstrumentationImplTransformUtil.protectedPackagePrefixes();
+        try {
+            if (!JVMTIPointerUtil.installNativeDefineClassFilter(protectedPrefixes)) {
+                LogUtil.error("Native DefineClass filter was not installed; continuing with JVMTI/InstrumentationImpl filters.");
+            }
+        } catch (Throwable failure) {
+            LogUtil.errorf("Native DefineClass filter installation failed: %s", failure.getMessage());
+        }
         try {
             IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
-            if (jvmti == null || !jvmti.installJvmtiFilter(InstrumentationImplTransformUtil.protectedPackagePrefixes())) {
+            if (jvmti == null || !jvmti.installJvmtiFilter(protectedPrefixes)) {
                 LogUtil.error("Native JVMTI filter was not installed; continuing with InstrumentationImpl filter.");
             }
         } catch (Throwable failure) {

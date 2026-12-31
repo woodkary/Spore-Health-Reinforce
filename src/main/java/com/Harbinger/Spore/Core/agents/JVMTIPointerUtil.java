@@ -222,23 +222,87 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
         }
     }
 
-    @Override
-    public boolean installJvmtiFilter(String[] protectedPrefixes) {
-        if (!nativeBackend) {
-            return false;
-        }
+    private static String[] normalizeProtectedPrefixes(String[] protectedPrefixes, String filterName) {
         if (protectedPrefixes == null || protectedPrefixes.length == 0) {
-            LogUtil.error("Native JVMTI filter requires at least one protected package prefix.");
-            return false;
+            LogUtil.errorf("%s requires at least one protected package prefix.", filterName);
+            return null;
         }
         String[] normalized = new String[protectedPrefixes.length];
         for (int i = 0; i < protectedPrefixes.length; i++) {
             String prefix = protectedPrefixes[i];
             if (prefix == null || prefix.isEmpty()) {
-                LogUtil.errorf("Native JVMTI filter prefix[%d] must be non-empty; skipping installation.", i);
-                return false;
+                LogUtil.errorf("%s prefix[%d] must be non-empty; skipping installation.", filterName, i);
+                return null;
             }
             normalized[i] = prefix.replace('.', '/');
+        }
+        return normalized;
+    }
+
+    /**
+     * Installs the native java.dll IAT + clean bypass trampoline filter on
+     * {@code JVM_DefineClassWithSource} and {@code JVM_LookupDefineClass}.
+     * Deliberately independent of JVMTI availability so protection stays active
+     * even if a third-party native agent disabled or killed JVMTI.
+     */
+    public static boolean installNativeDefineClassFilter(String[] protectedPrefixes) {
+        String[] normalized = normalizeProtectedPrefixes(protectedPrefixes, "Native DefineClass filter");
+        if (normalized == null) {
+            return false;
+        }
+        ensureNativeBridgeLoaded();
+        try {
+            boolean installed = installDefineClassFilter0(normalized);
+            if (!installed) {
+                LogUtil.error("Native DefineClass filter probe or installation failed.");
+            }
+            return installed;
+        } catch (UnsatisfiedLinkError missing) {
+            LogUtil.errorf("Native DefineClass filter is unavailable in installed bridge: %s", missing.getMessage());
+            return false;
+        } catch (Throwable failure) {
+            LogUtil.errorf("Native DefineClass filter installation failed: %s", failure.getMessage());
+            LogUtil.printStackTrace(failure);
+            return false;
+        }
+    }
+
+    public static boolean isNativeDefineClassFilterInstalled() {
+        ensureNativeBridgeLoaded();
+        try {
+            return isDefineClassFilterInstalled0();
+        } catch (UnsatisfiedLinkError missing) {
+            return false;
+        } catch (Throwable failure) {
+            LogUtil.errorf("Failed to query native DefineClass filter status: %s", failure.getMessage());
+            return false;
+        }
+    }
+
+    @Override
+    public boolean installDefineClassFilter(String[] protectedPrefixes) {
+        if (!nativeBackend) {
+            return false;
+        }
+        return installNativeDefineClassFilter(protectedPrefixes);
+    }
+
+    @Override
+    public boolean isDefineClassFilterInstalled() {
+        if (!nativeBackend) {
+            return false;
+        }
+        return isNativeDefineClassFilterInstalled();
+    }
+
+    @Override
+    public boolean installJvmtiFilter(String[] protectedPrefixes) {
+        if (!nativeBackend) {
+            return false;
+        }
+        String[] normalized = normalizeProtectedPrefixes(protectedPrefixes, "Native JVMTI filter");
+        if (normalized == null) {
+            return false;
         }
         try {
             // Ensure Spore's own native jvmtiEnv is initialized and registered in the shared whitelist first.
@@ -800,6 +864,10 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
     private static native boolean installJvmtiFilter0(String[] protectedPrefixes, int mode);
 
     private static native boolean isJvmtiFilterInstalled0();
+
+    private static native boolean installDefineClassFilter0(String[] protectedPrefixes);
+
+    private static native boolean isDefineClassFilterInstalled0();
 
     private static native boolean installDefineClass0Hook0(JVMTIPointerUtil owner);
 
