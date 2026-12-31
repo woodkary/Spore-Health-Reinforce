@@ -4,9 +4,11 @@ import com.Harbinger.Spore.Core.entityStorages.*;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.simpleRemoval.SimpleRemoveUtil;
 import com.Harbinger.Spore.sEvents.SporeEventBus;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
+import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.AbortableIterationConsumer;
@@ -130,10 +132,66 @@ public final class EntityStorageHooksRuntime implements IEntityStorageHooks {
                 : new EntityStorageViews.VisibleList<>(this, source);
     }
 
+    @Override public <T> List<T> filterSelectorList(List<T> source) {
+        if (source == null || source.isEmpty()) {
+            return new ArrayList<>();
+        }
+        List<T> filtered = new ArrayList<>(source.size());
+        for (T value : source) {
+            if (!shouldFilterConsumed(value)) {
+                filtered.add(value);
+            }
+        }
+        return filtered;
+    }
+
     @Override public <T> Collection<T> filterCollection(Collection<T> source) {
         if (source == null || source instanceof EntityStorageViews.VisibleCollection<?>) return source;
         if (source instanceof List<T> list) return filterList(list);
         return new EntityStorageViews.VisibleCollection<>(this, source);
+    }
+
+    @Override public <T> Collection<T> filterSelectorCollection(Collection<T> source) {
+        if (source == null || source.isEmpty()) {
+            return new ArrayList<>();
+        }
+        List<T> filtered = new ArrayList<>(source.size());
+        for (T value : source) {
+            if (!shouldFilterConsumed(value)) {
+                filtered.add(value);
+            }
+        }
+        return filtered;
+    }
+
+    @Override public <T> Collection<T> filterRequiredEntities(Collection<T> source) throws CommandSyntaxException {
+        Collection<T> filtered = filterSelectorCollection(source);
+        if (filtered.isEmpty()) {
+            throw EntityArgument.NO_ENTITIES_FOUND.create();
+        }
+        return filtered;
+    }
+
+    @Override public <T> Collection<T> filterRequiredPlayers(Collection<T> source) throws CommandSyntaxException {
+        Collection<T> filtered = filterSelectorCollection(source);
+        if (filtered.isEmpty()) {
+            throw EntityArgument.NO_PLAYERS_FOUND.create();
+        }
+        return filtered;
+    }
+
+    @Override public Object filterRequiredSingleEntity(Object entity) throws CommandSyntaxException {
+        if (entity == null || shouldFilterConsumed(entity)) {
+            throw EntityArgument.NO_ENTITIES_FOUND.create();
+        }
+        return entity;
+    }
+
+    @Override public Object filterRequiredSinglePlayer(Object player) throws CommandSyntaxException {
+        if (player == null || shouldFilterConsumed(player)) {
+            throw EntityArgument.NO_PLAYERS_FOUND.create();
+        }
+        return player;
     }
 
     @Override public <T> Stream<T> filterStream(Stream<T> source) {

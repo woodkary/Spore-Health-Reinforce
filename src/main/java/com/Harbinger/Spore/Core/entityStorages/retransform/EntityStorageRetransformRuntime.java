@@ -22,6 +22,11 @@ import java.util.*;
 public final class EntityStorageRetransformRuntime
         implements IEntityStorageRetransform, IJVNTIPointer.VmRedefineCallback {
     private static final String PROP_DISABLE_EETOP_MASK = "spore.entityStorage.disableEetopMask";
+    private static final String PROP_SELECTOR_SCAN_INTERVAL_MS = "spore.entityStorage.selectorScanIntervalMs";
+    private static final long DEFAULT_SELECTOR_SUBCLASS_SCAN_INTERVAL_MS = 5_000L;
+    private static final String ENTITY_SELECTOR_NAME = "net.minecraft.commands.arguments.selector.EntitySelector";
+    private static final String ENTITY_ARGUMENT_NAME = "net.minecraft.commands.arguments.EntityArgument";
+    private static final String ENTITY_LIST_COMMAND_NAME = "net.minecraftforge.server.command.EntityCommand$EntityListCommand";
     private final IEntityStorageRuntimeEnvironment environment;
     private final EntityStorageTargets targets = new EntityStorageTargets();
     private final EntityStorageSnapshotCollector serverCollector = new EntityStorageSnapshotCollector();
@@ -37,6 +42,7 @@ public final class EntityStorageRetransformRuntime
     private volatile long activeWorkerTid;
     private int workerStarts;
     private long lastErrorLog;
+    private long lastSelectorSubclassScanNanos;
 
     public EntityStorageRetransformRuntime() { this(new EntityStorageRuntimeEnvironment()); }
     public EntityStorageRetransformRuntime(IEntityStorageRuntimeEnvironment environment) {
@@ -88,10 +94,11 @@ public final class EntityStorageRetransformRuntime
                     useVmRedefine = false;
                     installed = true;
                 }
-                targets.loadAnchors(getClass().getClassLoader(), environment.physicalClient());
-                ClassLoader context = Thread.currentThread().getContextClassLoader();
-                if (context != getClass().getClassLoader()) targets.loadAnchors(context, environment.physicalClient());
+                for (ClassLoader loader : anchorLoaders()) {
+                    targets.loadAnchors(loader, environment.physicalClient());
+                }
                 sweepLoadedClasses();
+                lastSelectorSubclassScanNanos = System.nanoTime();
             } catch (Throwable failure) {
                 logFailure("Entity-storage installation/initial sweep failed", failure);
                 if (!installed) return;
@@ -178,11 +185,8 @@ public final class EntityStorageRetransformRuntime
             return snapshot;
         }
         Set<Class<?>> fallback = Collections.newSetFromMap(new IdentityHashMap<>());
-        ClassLoader own = getClass().getClassLoader();
-        fallback.addAll(targets.resolveAnchorClasses(own, environment.physicalClient()));
-        ClassLoader context = Thread.currentThread().getContextClassLoader();
-        if (context != own) {
-            fallback.addAll(targets.resolveAnchorClasses(context, environment.physicalClient()));
+        for (ClassLoader loader : anchorLoaders()) {
+            fallback.addAll(targets.resolveAnchorClasses(loader, environment.physicalClient()));
         }
         return fallback.toArray(new Class<?>[0]);
     }
@@ -384,9 +388,8 @@ public final class EntityStorageRetransformRuntime
                 clientWorldActive = false;
             }
         }
-        if (active) {
-            collectPendingEntityListCommand(candidates);
-        }
+        collectPendingCommandAnchors(candidates);
+        collectPendingSelectorSubclasses(candidates);
         if (!candidates.isEmpty()) {
             resolveResidentFailures(candidates.toArray(new Class<?>[0]));
             submitByLoader(candidates);
@@ -394,13 +397,78 @@ public final class EntityStorageRetransformRuntime
         return active;
     }
 
-    private void collectPendingEntityListCommand(List<Class<?>> candidates) {
-        String name = "net.minecraftforge.server.command.EntityCommand$EntityListCommand";
-        ClassLoader own = getClass().getClassLoader();
-        addIfPendingAnchor(candidates, own, name);
-        ClassLoader context = Thread.currentThread().getContextClassLoader();
-        if (context != own) {
-            addIfPendingAnchor(candidates, context, name);
+    private void collectPendingCommandAnchors(List<Class<?>> candidates) {
+        List<ClassLoader> loaders = anchorLoaders();
+        for (ClassLoader loader : loaders) {
+            addIfPendingAnchor(candidates, loader, ENTITY_SELECTOR_NAME);
+            addIfPendingAnchor(candidates, loader, ENTITY_ARGUMENT_NAME);
+            addIfPendingAnchor(candidates, loader, ENTITY_LIST_COMMAND_NAME);
+        }
+    }
+
+    private void collectPendingSelectorSubclasses(List<Class<?>> candidates) {
+        long now = System.nanoTime();
+        long intervalMs = Math.max(50L, Long.getLong(PROP_SELECTOR_SCAN_INTERVAL_MS, DEFAULT_SELECTOR_SUBCLASS_SCAN_INTERVAL_MS));
+        if (lastSelectorSubclassScanNanos != 0L
+                && now - lastSelectorSubclassScanNanos < intervalMs * 1_000_000L) {
+            return;
+        }
+        lastSelectorSubclassScanNanos = now;
+        IJVNTIPointer backend = jvmti;
+        if (backend == null) {
+            return;
+        }
+        Class<?> selectorBase = resolveLoadedAnchor(ENTITY_SELECTOR_NAME);
+        Class<?> argumentBase = resolveLoadedAnchor(ENTITY_ARGUMENT_NAME);
+        if (selectorBase == null && argumentBase == null) {
+            return;
+        }
+        Class<?>[] loaded;
+        try {
+            loaded = backend.getAllLoadedClasses();
+        } catch (Throwable ignored) {
+            return;
+        }
+        if (loaded == null || loaded.length == 0) {
+            return;
+        }
+        for (Class<?> cls : loaded) {
+            if (cls == null) continue;
+            boolean matches = (selectorBase != null && selectorBase.isAssignableFrom(cls))
+                    || (argumentBase != null && argumentBase.isAssignableFrom(cls));
+            if (matches && targets.eligible(cls) && due(cls)) {
+                candidates.add(cls);
+            }
+        }
+    }
+
+    private Class<?> resolveLoadedAnchor(String name) {
+        for (ClassLoader loader : anchorLoaders()) {
+            try {
+                return Class.forName(name, false, loader);
+            } catch (ClassNotFoundException | LinkageError ignored) {
+            }
+        }
+        return null;
+    }
+
+    private List<ClassLoader> anchorLoaders() {
+        List<ClassLoader> loaders = new ArrayList<>(3);
+        addDistinctLoader(loaders, getClass().getClassLoader());
+        try {
+            addDistinctLoader(loaders, Thread.currentThread().getContextClassLoader());
+        } catch (Throwable ignored) {
+        }
+        try {
+            addDistinctLoader(loaders, net.minecraft.server.MinecraftServer.class.getClassLoader());
+        } catch (Throwable ignored) {
+        }
+        return loaders;
+    }
+
+    private static void addDistinctLoader(List<ClassLoader> loaders, ClassLoader loader) {
+        if (loader != null && !loaders.contains(loader)) {
+            loaders.add(loader);
         }
     }
 

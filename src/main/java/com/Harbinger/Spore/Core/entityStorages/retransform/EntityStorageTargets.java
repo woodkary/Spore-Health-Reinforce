@@ -21,6 +21,7 @@ public final class EntityStorageTargets {
             List.of("net.minecraft.world.level.Level", "net.minecraft.server.level.ServerLevel",
                     "net.minecraft.client.multiplayer.ClientLevel"),
             List.of("net.minecraft.commands.arguments.selector.EntitySelector",
+                    "net.minecraft.commands.arguments.EntityArgument",
                     "net.minecraftforge.server.command.EntityCommand$EntityListCommand"),
             List.of("net.minecraft.server.MinecraftServer", "net.minecraft.client.Minecraft"));
 

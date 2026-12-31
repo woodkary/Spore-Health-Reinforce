@@ -109,7 +109,8 @@ public abstract class AbstractSporeEntityStorageTransformer implements ISporeEnt
 
     private boolean patch(ClassNode owner, MethodNode method, StorageHierarchy hierarchy, StorageQueryPlan queryPlan) throws AnalyzerException {
         boolean queryHost = queryPlan != null && queryPlan.isHost(method);
-        if ((method.access & ACC_STATIC) != 0 && !queryHost && role != StorageRole.ENTITY_LIST_COMMAND) return false;
+        if ((method.access & ACC_STATIC) != 0 && !queryHost
+                && role != StorageRole.ENTITY_LIST_COMMAND && role != StorageRole.ENTITY_ARGUMENT) return false;
         return switch (role) {
             case MULTI_MAP -> patchMultiMap(method);
             case SECTION -> patchSection(method);
@@ -124,7 +125,8 @@ public abstract class AbstractSporeEntityStorageTransformer implements ISporeEnt
             case LEVEL -> patchLevel(owner, method, hierarchy, queryHost, queryPlan);
             case SERVER_LEVEL -> patchServerLevel(owner, method, hierarchy, queryHost, queryPlan);
             case CLIENT_LEVEL -> patchClientLevel(method, hierarchy);
-            case SELECTOR -> patchSelector(method);
+            case SELECTOR -> patchSelector(method, hierarchy);
+            case ENTITY_ARGUMENT -> patchEntityArgument(method, hierarchy);
             case ENTITY_LIST_COMMAND -> patchEntityListCommand(method, hierarchy);
             case SERVER -> matches(method, "(Ljava/util/function/BooleanSupplier;)V", "tickServer", "m_5705_")
                     && tickScope(method, false);
@@ -314,10 +316,52 @@ public abstract class AbstractSporeEntityStorageTransformer implements ISporeEnt
         return false;
     }
 
-    private boolean patchSelector(MethodNode method) {
-        if (matches(method, "(Lnet/minecraft/commands/CommandSourceStack;)" + list,
-                "findEntities", "m_121160_", "findEntitiesRaw", "m_245733_"))
-            return filterReturns(method, "filterList", "(" + list + ")" + list, null);
+    private boolean patchSelector(MethodNode method, StorageHierarchy hierarchy) {
+        String sourceStack = "(Lnet/minecraft/commands/CommandSourceStack;)";
+        if (matches(method, sourceStack + list,
+                "findEntities", "m_121160_",
+                "findEntitiesRaw", "m_245733_",
+                "findPlayers", "m_121166_")) {
+            return SporeEntitySelectorListReturnPatch.forSelectorList().apply(method);
+        }
+        if (matchesCovariant(method, hierarchy, sourceStack, Type.getType(entity).getInternalName(),
+                "findSingleEntity", "m_121139_")) {
+            return SporeEntitySelectorListReturnPatch.forRequiredSingleEntity(
+                    Type.getReturnType(method.desc).getInternalName()).apply(method);
+        }
+        if (matchesCovariant(method, hierarchy, sourceStack, "net/minecraft/server/level/ServerPlayer",
+                "findSinglePlayer", "m_121163_")) {
+            return SporeEntitySelectorListReturnPatch.forRequiredSinglePlayer(
+                    Type.getReturnType(method.desc).getInternalName()).apply(method);
+        }
+        return false;
+    }
+
+    private boolean patchEntityArgument(MethodNode method, StorageHierarchy hierarchy) {
+        String cmdCtxArgs = "(Lcom/mojang/brigadier/context/CommandContext;Ljava/lang/String;)";
+        if (matches(method, cmdCtxArgs + "Ljava/util/Collection;",
+                "getOptionalEntities", "m_91467_",
+                "getOptionalPlayers", "m_91471_")) {
+            return SporeEntitySelectorListReturnPatch.forSelectorCollection().apply(method);
+        }
+        if (matches(method, cmdCtxArgs + "Ljava/util/Collection;",
+                "getEntities", "m_91461_")) {
+            return SporeEntitySelectorListReturnPatch.forRequiredEntities().apply(method);
+        }
+        if (matches(method, cmdCtxArgs + "Ljava/util/Collection;",
+                "getPlayers", "m_91477_")) {
+            return SporeEntitySelectorListReturnPatch.forRequiredPlayers().apply(method);
+        }
+        if (matchesCovariant(method, hierarchy, cmdCtxArgs, Type.getType(entity).getInternalName(),
+                "getEntity", "m_91452_")) {
+            return SporeEntitySelectorListReturnPatch.forRequiredSingleEntity(
+                    Type.getReturnType(method.desc).getInternalName()).apply(method);
+        }
+        if (matchesCovariant(method, hierarchy, cmdCtxArgs, "net/minecraft/server/level/ServerPlayer",
+                "getPlayer", "m_91474_")) {
+            return SporeEntitySelectorListReturnPatch.forRequiredSinglePlayer(
+                    Type.getReturnType(method.desc).getInternalName()).apply(method);
+        }
         return false;
     }
 

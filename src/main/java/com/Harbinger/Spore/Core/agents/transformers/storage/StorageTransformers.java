@@ -61,6 +61,7 @@ public final class StorageTransformers {
                 SporeEntityStorageServerLevelTransformer.class,
                 SporeEntityStorageClientLevelTransformer.class,
                 SporeEntityStorageEntitySelectorTransformer.class,
+                SporeEntityStorageEntityArgumentTransformer.class,
                 SporeEntityStorageEntityListCommandTransformer.class,
                 SporeEntityStorageExternalGetterTransformer.class,
                 SporeEntityStorageMinecraftServerTransformer.class,

@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Core.entityStorages.retransform;
 
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
 import net.minecraft.util.AbortableIterationConsumer;
@@ -26,7 +27,13 @@ public interface IEntityStorageHooks {
     Object entityForRemovalFromLevel(Object level, int id);
     <T> Iterable<T> filterIterable(Iterable<T> source);
     <T> List<T> filterList(List<T> source);
+    <T> List<T> filterSelectorList(List<T> source);
     <T> Collection<T> filterCollection(Collection<T> source);
+    <T> Collection<T> filterSelectorCollection(Collection<T> source);
+    <T> Collection<T> filterRequiredEntities(Collection<T> source) throws CommandSyntaxException;
+    <T> Collection<T> filterRequiredPlayers(Collection<T> source) throws CommandSyntaxException;
+    Object filterRequiredSingleEntity(Object entity) throws CommandSyntaxException;
+    Object filterRequiredSinglePlayer(Object player) throws CommandSyntaxException;
     <T> Stream<T> filterStream(Stream<T> source);
     <T> Consumer<T> filterConsumer(Consumer<T> consumer);
     <T> Consumer<T> wrapConsumer(Consumer<T> consumer);
