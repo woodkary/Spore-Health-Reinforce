@@ -363,6 +363,9 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
     }
     @Override
     public boolean isRemoved(Entity entity){
+        if (entity == null || entity.level == null) {
+            return false;
+        }
         return containsKey(entity.level.isClientSide?clientNotSpawning:serverNotSpawning,entity.getClass())||
                 containsKey(entity.level.isClientSide?clientTypeNotSpawning:serverTypeNotSpawning,entity.getType())||
                 containsKey(entity.level.isClientSide?clientIdNotSpawning:serverIdNotSpawning,entity.id)||
@@ -495,18 +498,26 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
         updateNotSpawning(entity.serverEntity.entity);
     }
     private void updateNotSpawning(Entity entity){
+        if (entity == null || entity.level == null) {
+            return;
+        }
         ISporeMap<Class<?>,Integer> map=entity.level.isClientSide?clientNotSpawning:serverNotSpawning;
         map.actualPut(getOrginalClass(entity.getClass()),101);
         map.actualPut(entity.getClass(),101);
 
-        ISporeMap<EntityType<?>,Integer> typeMap=entity.level.isClientSide?clientTypeNotSpawning:serverTypeNotSpawning;
-        typeMap.actualPut(entity.getType(),101);
+        EntityType<?> type = entity.getType();
+        if (type != null) {
+            ISporeMap<EntityType<?>,Integer> typeMap=entity.level.isClientSide?clientTypeNotSpawning:serverTypeNotSpawning;
+            typeMap.actualPut(type,101);
+        }
 
         ISporeMap<Integer,Integer> idMap=entity.level.isClientSide?clientIdNotSpawning:serverIdNotSpawning;
         idMap.actualPut(entity.id,101);
 
-        ISporeMap<UUID,Integer> uuidMap=entity.level.isClientSide?clientUuidNotSpawning:serverUuidNotSpawning;
-        uuidMap.actualPut(entity.uuid,101);
+        if (entity.uuid != null) {
+            ISporeMap<UUID,Integer> uuidMap=entity.level.isClientSide?clientUuidNotSpawning:serverUuidNotSpawning;
+            uuidMap.actualPut(entity.uuid,101);
+        }
     }
     private <T extends EntityAccess> void replaceSectionStorage(PersistentEntitySectionManager<T> manager){
         for (Long2ObjectMap.Entry<EntitySection<T>> entry : manager.sectionStorage.sections.long2ObjectEntrySet()) {

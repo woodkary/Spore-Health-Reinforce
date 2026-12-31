@@ -110,7 +110,7 @@ public final class SporeEntityByIdMap<V extends EntityAccess> extends ProtectedE
     @Override
     public V remove(int k) {
         V res=super.remove(k);
-        if(res instanceof LivingEntity liv&&EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(liv)>0.0f&&liv instanceof IDieWithDiscardEntity special&&!special.isSpecialDefasd()&&StackTraceUtil.isCallFromOther()){
+        if(res instanceof LivingEntity liv&&liv instanceof IDieWithDiscardEntity special&&!special.isSpecialDefasd()&&EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(liv)>0.0f&&StackTraceUtil.isCallFromOther()){
             //SporeEntityHeeaafastthManager.INSTANCE.setHeeaafastth(liv,0.0f);
             DamageSource source = liv.lastDamageSource != null ? liv.lastDamageSource : liv.damageSources().cactus();
             special.specialDee(source);
