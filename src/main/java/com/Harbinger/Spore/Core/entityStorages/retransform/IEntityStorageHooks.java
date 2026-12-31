@@ -76,4 +76,6 @@ public interface IEntityStorageHooks {
     Object entityGetterGetHook(Object entity, UUID id);
 
     Iterable<?> entityGetterGetAllHook(Iterable<?> entities);
+
+    List<?> entityGetterGetAllHook(List<?> entities);
 }

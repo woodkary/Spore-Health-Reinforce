@@ -430,4 +430,13 @@ public final class EntityStorageHooksRuntime implements IEntityStorageHooks {
         }
         return entities;
     }
+    @Override
+    public List<?> entityGetterGetAllHook(List<?> entities){
+        try {
+            return (List<?>)filterIterable(entities);
+        } catch (Throwable t) {
+            LogUtil.errorf("failed to hook EntityGetter getAll method, %s", t.getMessage());
+        }
+        return entities;
+    }
 }
