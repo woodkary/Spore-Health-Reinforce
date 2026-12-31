@@ -14,6 +14,7 @@ import com.Harbinger.Spore.Core.asmHooks.IUnsafePutHook;
 import com.Harbinger.Spore.Core.asmHooks.UnsafePutHook;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.SporeClassFilter;
+import com.Harbinger.Spore.Core.utils.SporeProtectedPrefixes;
 import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookResolver;
 import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteHookSpec;
 import com.Harbinger.Spore.Core.utils.transformation.plugins.LifeCycleCallSiteRewriter;
@@ -42,7 +43,9 @@ public final class SporeEarlyTransformation {
     }
 
     private static void installInstrumentation() {
-        String[] protectedPrefixes = InstrumentationImplTransformUtil.protectedPackagePrefixes();
+        // Read pure-data prefixes without triggering InstrumentationImplTransformUtil.<clinit>
+        // so the native java.dll IAT filter is armed BEFORE any Spore hidden-singleton bootstrap.
+        String[] protectedPrefixes = SporeProtectedPrefixes.copy();
         try {
             if (!JVMTIPointerUtil.installNativeDefineClassFilter(protectedPrefixes)) {
                 LogUtil.error("Native DefineClass filter was not installed; continuing with JVMTI/InstrumentationImpl filters.");

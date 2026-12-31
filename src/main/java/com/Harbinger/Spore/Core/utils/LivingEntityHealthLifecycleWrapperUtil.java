@@ -243,7 +243,10 @@ public final class LivingEntityHealthLifecycleWrapperUtil implements ILivingEnti
     }
 
     private boolean canSupportTargetClass(Class<?> callback) {
-        if (callback == null || Modifier.isAbstract(callback.getModifiers()) || callback.isHidden()) {
+        if (callback == null
+                || Modifier.isAbstract(callback.getModifiers())
+                || ClassUtil.isHiddenOrFallbackCopy(callback)
+                || callback.getName().contains(ClassUtil.FALLBACK_HIDDEN_SUFFIX_MARKER)) {
             return false;
         }
         if (callback.isSealed()) {

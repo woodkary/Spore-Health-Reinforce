@@ -2,7 +2,7 @@ package com.Harbinger.Spore.Core.agents;
 
 import com.Harbinger.Spore.Core.agents.transformers.RetransformCallbackObserver;
 import com.Harbinger.Spore.Core.agents.transformers.SelfTransformer;
-import com.Harbinger.Spore.Core.agents.transformers.SporeNativeBridge;
+import com.Harbinger.Spore.Core.agents.transformers.SporeNativeBridgeLoader;
 import com.Harbinger.Spore.Core.jvmti.JvmtiMethod;
 import com.Harbinger.Spore.Core.utils.JvmtiCapabilities;
 import com.Harbinger.Spore.Core.utils.LogUtil;
@@ -733,7 +733,7 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
 
     private static void ensureNativeBridgeLoaded() {
         try {
-            SporeNativeBridge.INSTANCE.load();
+            SporeNativeBridgeLoader.load();
             if (!nativeBridgeLoaded) {
                 try {
                     isDefineClassFilterInstalled0();
@@ -741,8 +741,8 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
                 } catch (UnsatisfiedLinkError ignored) {
                 }
             }
-        }catch (Throwable t) {
-            LogUtil.errorf("failed to load SporeNativeBridge instance, %s",t.getMessage());
+        } catch (Throwable t) {
+            LogUtil.errorf("failed to load SporeNativeBridgeLoader, %s", t.getMessage());
         }
     }
 

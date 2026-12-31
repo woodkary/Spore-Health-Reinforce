@@ -6,6 +6,7 @@ import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
 import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
+import com.Harbinger.Spore.Core.utils.SporeProtectedPrefixes;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
@@ -29,25 +30,12 @@ public final class InstrumentationImplTransformUtil implements IInstrumentationI
     private static final String INSTRUMENTATION_IMPL_INTERNAL = "sun/instrument/InstrumentationImpl";
     private static final String TARGET_METHOD_NAME = "transform";
     private static final String TARGET_METHOD_DESC = "(Ljava/lang/Module;Ljava/lang/ClassLoader;Ljava/lang/String;Ljava/lang/Class;Ljava/security/ProtectionDomain;[BZ)[B";
-    private static final String SPORE_PACKAGE_PREFIX = "com/Harbinger/Spore/";
-    private static final String LIVING_ENTITY_INTERNAL = "net/minecraft/world/entity/LivingEntity";
+    private static final String SPORE_PACKAGE_PREFIX = SporeProtectedPrefixes.SPORE_PACKAGE_PREFIX;
+    private static final String LIVING_ENTITY_INTERNAL = SporeProtectedPrefixes.LIVING_ENTITY_INTERNAL;
     // Slash-separated prefixes are baked into the target method and passed identically to native
     // jvmti_filter.c. Rebuild/restart after editing.
     // An empty array disables filtering; null and empty-string entries are configuration errors.
-    private static final String[] PACKAGE_PREFIXES = {
-            SPORE_PACKAGE_PREFIX,
-            LIVING_ENTITY_INTERNAL,
-            "java/",
-            "javax/",
-            "jdk/",
-            "sun/",
-            "com/sun/",
-            "com/ibm/",
-            "org/objectweb/asm/",
-            "org/spongepowered/",
-            "cpw/mods/modlauncher/",
-            "org/openjdk/"
-    };
+    private static final String[] PACKAGE_PREFIXES = SporeProtectedPrefixes.copy();
     // These constants identify the exact wrapper emitted by older versions; no helper is called.
     private static final String LEGACY_HELPER_OWNER = "SporeAgent";
     private static final String LEGACY_HELPER_DESC = "(Ljava/lang/instrument/Instrumentation;Ljava/lang/String;[B)[B";

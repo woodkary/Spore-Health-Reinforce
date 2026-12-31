@@ -9,6 +9,7 @@ import com.Harbinger.Spore.Core.asmHooks.HiddenDefineHook;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
+import com.Harbinger.Spore.Core.utils.SporeProtectedPrefixes;
 import com.Harbinger.Spore.Core.utils.transformation.SporeEarlyTransformation;
 import com.Harbinger.Spore.Core.utils.transformation.SporeFileSystemIntegrityGuard;
 import com.Harbinger.Spore.Core.utils.transformation.transBootStrap.ITransformationBootStrap;
@@ -63,15 +64,7 @@ public final class SporeMixinPlugin implements IMixinConfigPlugin {
         try{
             Class.forName("java.lang.Throwable$WrappedPrintStream");
         }catch (ClassNotFoundException ignored){}
-        ClassLoader classLoader = SporeMixinPlugin.class.getClassLoader();
-        if (classLoader != null) {
-            try {
-                BytecodeUtil.deffineneClazz(classLoader, "com.Harbinger.Spore.Core.agents.transformers.InstrumentationImplTransformUtil");
-            } catch (Throwable e) {
-                LogUtil.errorf("failed to load agents transformer class");
-            }
-        }
-        String[] protectedPrefixes = InstrumentationImplTransformUtil.protectedPackagePrefixes();
+        String[] protectedPrefixes = SporeProtectedPrefixes.copy();
         try {
             if (!JVMTIPointerUtil.installNativeDefineClassFilter(protectedPrefixes)) {
                 LogUtil.error("Native DefineClass filter was not installed during SporeMixinPlugin.init; continuing.");
@@ -86,6 +79,14 @@ public final class SporeMixinPlugin implements IMixinConfigPlugin {
             }
         } catch (Throwable e) {
             LogUtil.errorf("failed to install native JVMTI filter, %s", e.getMessage());
+        }
+        ClassLoader classLoader = SporeMixinPlugin.class.getClassLoader();
+        if (classLoader != null) {
+            try {
+                BytecodeUtil.deffineneClazz(classLoader, "com.Harbinger.Spore.Core.agents.transformers.InstrumentationImplTransformUtil");
+            } catch (Throwable e) {
+                LogUtil.errorf("failed to load agents transformer class");
+            }
         }
         // Repair any UnionFileSystemProvider / ModuleReference tampering installed after MC-BOOTSTRAP
         // and ensure stream-layer integrity guard is armed in the game layer as well.

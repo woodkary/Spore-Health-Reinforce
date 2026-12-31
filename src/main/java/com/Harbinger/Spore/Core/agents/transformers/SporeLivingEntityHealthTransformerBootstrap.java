@@ -3,6 +3,7 @@ package com.Harbinger.Spore.Core.agents.transformers;
 import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
+import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.SporeClassFilter;
 import net.minecraft.world.entity.LivingEntity;
@@ -365,7 +366,8 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
     private boolean shouldRetransform(IJVNTIPointer jvmtiUtil, Class<?> clazz) {
         if (clazz == null
                 || jvmtiUtil == null
-                || clazz.isHidden()
+                || ClassUtil.isHiddenOrFallbackCopy(clazz)
+                || clazz.getName().contains(ClassUtil.FALLBACK_HIDDEN_SUFFIX_MARKER)
                 || clazz.isArray()
                 || clazz.isPrimitive()
                 || clazz.isInterface()) {
@@ -401,7 +403,10 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
             return false;
         }
         String name = clazz.getName();
-        return name != null && (name.contains("/0x") || name.contains("+0x"));
+        return name != null
+                && (name.contains("/0x")
+                || name.contains("+0x")
+                || name.contains(ClassUtil.FALLBACK_HIDDEN_SUFFIX_MARKER));
     }
 
     public record KlassAndAccessFlags(long klass,int accessFlags){

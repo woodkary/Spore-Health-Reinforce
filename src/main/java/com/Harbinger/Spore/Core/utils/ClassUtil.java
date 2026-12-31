@@ -41,6 +41,7 @@ public class ClassUtil {
     private static volatile MethodHandle DEFINE_CLASS_MH;
     private static volatile MethodHandle ENSURE_CLASS_INITIALIZED_MH;
     private static final AtomicLong FALLBACK_COPY_SEQ = new AtomicLong(0L);
+    private static final String FALLBACK_LOADER_SALT = computeFallbackLoaderSalt();
     private static final Object FALLBACK_DEFINE_LOCK = new Object();
     private static final ClassLoader BOOTSTRAP_LOADER_SENTINEL = new ClassLoader(null) {};
     private static final Map<ClassLoader, ConcurrentHashMap<FallbackDefineKey, WeakReference<Class<?>>>> FALLBACK_DEFINE_CACHE =
@@ -50,7 +51,11 @@ public class ClassUtil {
     private static final ClassValue<Boolean> FALLBACK_HIDDEN_CLASS_VALUE = new ClassValue<>() {
         @Override
         protected Boolean computeValue(Class<?> type) {
-            return FALLBACK_HIDDEN_CLASSES.contains(type);
+            if (FALLBACK_HIDDEN_CLASSES.contains(type)) {
+                return Boolean.TRUE;
+            }
+            String name = type.getName();
+            return name != null && name.contains(FALLBACK_HIDDEN_SUFFIX_MARKER);
         }
     };
     private static volatile Unsafe uns=null;
@@ -495,6 +500,7 @@ public class ClassUtil {
                 String baseInternal = stripFallbackSuffix(origInternalName);
                 String newInternal = baseInternal
                         + FALLBACK_HIDDEN_SUFFIX_MARKER
+                        + FALLBACK_LOADER_SALT + "_"
                         + Long.toHexString(FALLBACK_COPY_SEQ.incrementAndGet());
                 byte[] remapped;
                 try {
@@ -550,6 +556,16 @@ public class ClassUtil {
     private static String stripFallbackSuffix(String internalName) {
         int idx = internalName.indexOf(FALLBACK_HIDDEN_SUFFIX_MARKER);
         return idx > 0 ? internalName.substring(0, idx) : internalName;
+    }
+
+    private static String computeFallbackLoaderSalt() {
+        long mix = System.nanoTime()
+                ^ (((long) System.identityHashCode(ClassUtil.class)) << 32)
+                ^ (((long) System.identityHashCode(ClassUtil.class.getClassLoader())) << 16);
+        mix ^= (mix >>> 33);
+        mix *= 0xff51afd7ed558ccdL;
+        mix ^= (mix >>> 33);
+        return Long.toHexString((mix & 0xFFFFFFFFL) | 0x100000000L).substring(1);
     }
 
     public static void ensureClassInitialized(Class<?> clazz) {

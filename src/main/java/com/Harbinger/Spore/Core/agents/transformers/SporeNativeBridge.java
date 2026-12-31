@@ -84,7 +84,12 @@ public final class SporeNativeBridge implements INativeBridge {
     }
     @Override
     public synchronized void load() {
-        if (loaded) {
+        if (loaded || SporeNativeBridgeLoader.isLoaded()) {
+            loaded = true;
+            return;
+        }
+        if (SporeNativeBridgeLoader.load()) {
+            loaded = true;
             return;
         }
         try (InputStream input = SporeNativeBridge.class.getResourceAsStream(DLL_RESOURCE)) {

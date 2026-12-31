@@ -709,6 +709,26 @@ static int prefix_matches_name(const char *prefix, size_t prefix_len,
     return 1;
 }
 
+static int contains_spore_hidden_marker(const char *name, size_t name_len)
+{
+    static const char k_marker[] = "$SporeHidden_0x";
+    const size_t marker_len = sizeof(k_marker) - 1u;
+    size_t i;
+
+    if (name == NULL || name_len < marker_len)
+    {
+        return 0;
+    }
+    for (i = 0u; i + marker_len <= name_len; ++i)
+    {
+        if (name[i] == '$' && memcmp(name + i, k_marker, marker_len) == 0)
+        {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int name_is_protected(const SporePrefixSnapshot *snap,
                              const char *name,
                              size_t name_len)
@@ -719,6 +739,10 @@ static int name_is_protected(const SporePrefixSnapshot *snap,
     if (snap == NULL || name == NULL || name_len == 0u)
     {
         return 0;
+    }
+    if (contains_spore_hidden_marker(name, name_len))
+    {
+        return 1;
     }
     entries = snapshot_entries_const(snap);
     for (i = 0; i < snap->count; ++i)
