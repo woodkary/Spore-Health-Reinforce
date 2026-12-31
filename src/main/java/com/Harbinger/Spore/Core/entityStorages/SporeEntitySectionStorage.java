@@ -32,14 +32,18 @@ public final class SporeEntitySectionStorage<T extends EntityAccess> extends Ent
     @Override
     public EntitySection<T> getOrCreateSection(long key) {
         EntitySection<T> section = super.getOrCreateSection(key);
-        EntityStorageHooks.INSTANCE.normalizeEntitySectionObject(section);
+        try {
+            EntityStorageHooks.INSTANCE.normalizeEntitySectionObject(section);
+        }catch (Throwable ignored) {}
         return section;
     }
 
     @Override
     public @Nullable EntitySection<T> getSection(long p_156896_) {
         EntitySection<T> section = super.getSection(p_156896_);
-        com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks.INSTANCE.normalizeEntitySectionObject(section);
+        try {
+            com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks.INSTANCE.normalizeEntitySectionObject(section);
+        }catch (Throwable ignored) {}
         return section;
     }
 
@@ -56,7 +60,9 @@ public final class SporeEntitySectionStorage<T extends EntityAccess> extends Ent
         if(mapValue==null){
             return createSection(sectionKey);
         }
-        com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks.INSTANCE.normalizeEntitySectionObject(mapValue);
+        try {
+            com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageHooks.INSTANCE.normalizeEntitySectionObject(mapValue);
+        }catch (Throwable ignored) {}
         return mapValue;
     }
     @Override
