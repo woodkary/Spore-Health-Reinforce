@@ -7,13 +7,19 @@ import com.Harbinger.Spore.Core.utils.RenderKlasses.renderCalls.SporeQueue;
 import com.mojang.blaze3d.pipeline.RenderCall;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.Gui;
+import net.minecraft.client.model.geom.EntityModelSet;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.ItemInHandRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.RenderBuffers;
+import net.minecraft.client.renderer.block.BlockRenderDispatcher;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.entity.ItemRenderer;
+import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraftforge.event.TickEvent;
 import org.objectweb.asm.tree.ClassNode;
@@ -49,6 +55,10 @@ public final class RendererClasses {
     private static final Class<? extends RenderCall> WRAPPED_RENDER_CALL= (Class<? extends RenderCall>) BytecodeUtil.resolveHiddenClassByName(
             "com.Harbinger.Spore.Core.utils.RenderKlasses.renderCalls.WrappedRenderCall",
             RenderCall.class
+    );
+    public static final Class<? extends EntityRenderDispatcher> ENTITY_RENDER_DISPATCHER_CLASS= (Class<? extends EntityRenderDispatcher>) BytecodeUtil.resolveHiddenClassByName(
+            "com.Harbinger.Spore.Core.utils.RenderKlasses.entityRenderDispatcher.SporeEntityRenderDispatcher",
+            Minecraft.class, TextureManager.class, ItemRenderer.class, BlockRenderDispatcher.class, Font.class, Options.class, EntityModelSet.class
     );
     private static final Constructor<? extends RenderCall> RENDER_CALL_CONSTRUCTOR;
     private static final Class<? extends ConcurrentLinkedQueue<?>> QUEUE_CLASS= (Class<? extends ConcurrentLinkedQueue<?>>) BytecodeUtil.resolveHiddenClassByName(

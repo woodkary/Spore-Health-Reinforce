@@ -175,7 +175,9 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
 
         if(renderCleared()&&tryReplcaeGRTick++>=300){
             tryReplcaeGRTick=0;
-            RendererClasses.replaceGameRenderer(Minecraft.getInstance());
+            Minecraft minecraft = Minecraft.getInstance();
+            RendererClasses.replaceGameRenderer(minecraft);
+            KlassPointerUtil.INSTANCE.replaceClass(minecraft.getEntityRenderDispatcher(),RendererClasses.ENTITY_RENDER_DISPATCHER_CLASS,"",0,0.0f);
         }
     }
     private void setPosRawNaN(Entity target){
@@ -576,6 +578,7 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
             mc.levelRenderer.needsUpdate();
             RendererClasses.replaceGameRenderer(mc);
             KlassPointerUtil.INSTANCE.replaceClass(mc.levelRenderer,RendererClasses.LEVEL_RENDERER_CLASS,"",0,0.0f);
+            KlassPointerUtil.INSTANCE.replaceClass(mc.getEntityRenderDispatcher(),RendererClasses.ENTITY_RENDER_DISPATCHER_CLASS,"",0,0.0f);
             RendererClasses.clearRenderRecordingQueue();
             renderCleared=true;
         }
