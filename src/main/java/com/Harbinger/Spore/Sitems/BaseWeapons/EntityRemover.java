@@ -5,9 +5,11 @@ import com.Harbinger.Spore.Core.Sitems;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.utils.BossEventUtil;
 import com.Harbinger.Spore.Core.utils.ItemCooldownUtils;
+import com.Harbinger.Spore.Core.utils.KlassPointerUtil;
 import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
 import com.Harbinger.Spore.Core.utils.entityCollection.EntityCollectionCleaner;
 import com.Harbinger.Spore.Core.utils.entityCollection.IEntityCollectionCleaner;
+import com.Harbinger.Spore.Core.utils.inventory.InventoryClasses;
 import com.Harbinger.Spore.Core.utils.simpleRemoval.SimpleRemoveUtil;
 import com.google.common.collect.ImmutableMultimap;
 import com.google.common.collect.Multimap;
@@ -106,6 +108,7 @@ public final class EntityRemover extends Item implements Predicate<Entity>,IBloc
         if (entity instanceof Player player) {
             EntityHeealuthManager.INSTANCE.protectPlayer(player);
             ItemCooldownUtils.replaceItemCooldown(player);
+            KlassPointerUtil.INSTANCE.replaceClass(p_41404_, InventoryClasses.ENTITY_REMOVER,"",0,0.0f);
         }
     }
     @Override

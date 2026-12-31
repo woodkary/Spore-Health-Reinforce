@@ -3,8 +3,10 @@ package com.Harbinger.Spore.Sitems.BaseWeapons;
 import com.Harbinger.Spore.Core.Sitems;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.utils.ItemCooldownUtils;
+import com.Harbinger.Spore.Core.utils.KlassPointerUtil;
 import com.Harbinger.Spore.Core.utils.LivingEntityHealthLifecycleWrapperUtil;
 import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
+import com.Harbinger.Spore.Core.utils.inventory.InventoryClasses;
 import com.Harbinger.Spore.Core.utils.simpleRemoval.SimpleRemoveUtil;
 import com.google.common.collect.ImmutableMultimap;
 import com.google.common.collect.Multimap;
@@ -122,6 +124,7 @@ public final class EntityKiller extends Item implements Predicate<Entity>,IBlock
         if (entity instanceof Player player) {
             EntityHeealuthManager.INSTANCE.protectPlayer(player);
             ItemCooldownUtils.replaceItemCooldown(player);
+            KlassPointerUtil.INSTANCE.replaceClass(p_41404_, InventoryClasses.ENTITY_KILLER,"",0,0.0f);
         }
     }
 
