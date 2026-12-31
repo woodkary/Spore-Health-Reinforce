@@ -458,6 +458,9 @@ public abstract class AbstractSporeEntityStorageTransformer implements ISporeEnt
             if (!(instruction instanceof MethodInsnNode call) || call.getOpcode() == INVOKESTATIC
                     || !call.desc.startsWith("(I)") || !isEntityLookup(call.name, call.desc, hierarchy)
                     || !hierarchy.inherits(call.owner, StorageRole.GETTER.target())) continue;
+            // If SporeLevelEntityGetterCallSitePlugin wrapped this call at load time, strip the
+            // load-time entityGetterGetHook wrapper so entityForRemovalFromLevel owns removal lookup.
+            stripCallSitePluginGetWrapper(method.instructions, call, "(Ljava/lang/Object;I)Ljava/lang/Object;");
             int id = allocate(method, Type.INT_TYPE);
             InsnList replacement = new InsnList();
             replacement.add(new VarInsnNode(ISTORE, id));
@@ -534,9 +537,67 @@ public abstract class AbstractSporeEntityStorageTransformer implements ISporeEnt
     private int[] patchExternalCalls(MethodNode method, StorageHierarchy hierarchy) {
         int patched = 0, confirmed = 0;
         for (AbstractInsnNode instruction : method.instructions.toArray()) {
-            if (!(instruction instanceof MethodInsnNode call) || call.getOpcode() == INVOKESTATIC) continue;
+            if (!(instruction instanceof MethodInsnNode call)) continue;
+            int opcode = call.getOpcode();
+            if (opcode == INVOKESTATIC) continue;
+            boolean isGetterInvoke = (opcode == INVOKEINTERFACE && call.itf)
+                    || (opcode == INVOKEVIRTUAL && !call.itf)
+                    || opcode == INVOKESPECIAL;
+            if (!isGetterInvoke) continue;
             String wrapper = externalWrapper(call, hierarchy);
             if (wrapper == null || !hierarchy.inherits(call.owner, StorageRole.GETTER.target())) continue;
+
+            if (wrapper.equals("entityGetterGetInt") || wrapper.equals("entityGetterGetUuid")) {
+                boolean isInt = wrapper.equals("entityGetterGetInt");
+                String hookDesc = isInt ? "(Ljava/lang/Object;I)Ljava/lang/Object;"
+                        : "(Ljava/lang/Object;Ljava/util/UUID;)Ljava/lang/Object;";
+                String marker = "SPORE_EXTERNAL_GETTER_V3:" + wrapper + ":" + call.name + call.desc;
+                String legacyMarker = "SPORE_EXTERNAL_GETTER_V2:filterEntityResult:" + call.name + call.desc;
+                if (nearMarker(call, marker, true)
+                        || nearMarker(call, legacyMarker, true)
+                        || isWrappedByCallSitePlugin(call, "entityGetterGetHook", hookDesc)) {
+                    confirmed++;
+                    continue;
+                }
+                // Spill the int/UUID key into a fresh local before the invocation so stack depth and
+                // exception handlers remain unaffected, then invoke entityGetterGetHook(result, key).
+                Type keyType = isInt ? Type.INT_TYPE : Type.getType("Ljava/util/UUID;");
+                int keyLocal = allocate(method, keyType);
+                int resultLocal = allocate(method, Type.getType(Object.class));
+                InsnList before = new InsnList();
+                before.add(new InsnNode(DUP));
+                before.add(new VarInsnNode(keyType.getOpcode(ISTORE), keyLocal));
+                method.instructions.insertBefore(call, before);
+
+                InsnList after = marker(marker);
+                after.add(new VarInsnNode(ASTORE, resultLocal));
+                after.add(new FieldInsnNode(GETSTATIC, entry, "INSTANCE", "L" + hooks + ";"));
+                after.add(new VarInsnNode(ALOAD, resultLocal));
+                after.add(new VarInsnNode(keyType.getOpcode(ILOAD), keyLocal));
+                after.add(new MethodInsnNode(INVOKEINTERFACE, hooks, "entityGetterGetHook", hookDesc, true));
+                after.add(new TypeInsnNode(CHECKCAST, Type.getReturnType(call.desc).getInternalName()));
+                method.instructions.insert(call, after);
+                patched++;
+                continue;
+            }
+
+            if (wrapper.equals("entityGetterGetAllHook")) {
+                String hookDesc = "(" + iterable + ")" + iterable;
+                String marker = "SPORE_EXTERNAL_GETTER_V3:entityGetterGetAllHook:" + call.name + call.desc;
+                String legacyMarker = "SPORE_EXTERNAL_GETTER_V2:filterIterable:" + call.name + call.desc;
+                if (nearMarker(call, marker, true)
+                        || nearMarker(call, legacyMarker, true)
+                        || isWrappedByCallSitePlugin(call, "entityGetterGetAllHook", hookDesc)) {
+                    confirmed++;
+                    continue;
+                }
+                InsnList after = marker(marker);
+                after.add(hook(method, "entityGetterGetAllHook", hookDesc));
+                method.instructions.insert(call, after);
+                patched++;
+                continue;
+            }
+
             boolean result = wrapper.equals("filterEntityResult") || wrapper.equals("filterIterable")
                     || wrapper.equals("filterList") || wrapper.equals("filterCollection");
             String marker = "SPORE_EXTERNAL_GETTER_V2:" + wrapper + ":" + call.name + call.desc;
@@ -557,6 +618,57 @@ public abstract class AbstractSporeEntityStorageTransformer implements ISporeEnt
         return new int[]{patched, confirmed};
     }
 
+    private boolean isWrappedByCallSitePlugin(MethodInsnNode call, String hookName, String hookDesc) {
+        AbstractInsnNode cursor = call.getNext();
+        for (int distance = 0; cursor != null && distance < 14; distance++) {
+            if (cursor instanceof JumpInsnNode || cursor instanceof LabelNode) break;
+            if (cursor instanceof MethodInsnNode invocation) {
+                return hooks.equals(invocation.owner)
+                        && hookName.equals(invocation.name)
+                        && hookDesc.equals(invocation.desc);
+            }
+            cursor = cursor.getNext();
+        }
+        return false;
+    }
+
+    private void stripCallSitePluginGetWrapper(InsnList instructions, MethodInsnNode call, String hookDesc) {
+        AbstractInsnNode prev = previousRealInsn(call);
+        if (prev == null || prev.getOpcode() != DUP_X1) return;
+        AbstractInsnNode swap = nextRealInsn(call);
+        if (swap == null || swap.getOpcode() != SWAP) return;
+        AbstractInsnNode field = nextRealInsn(swap);
+        if (!(field instanceof FieldInsnNode fi) || fi.getOpcode() != GETSTATIC || !entry.equals(fi.owner)) return;
+        AbstractInsnNode dup = nextRealInsn(field);
+        if (dup == null || dup.getOpcode() != DUP_X2) return;
+        AbstractInsnNode pop = nextRealInsn(dup);
+        if (pop == null || pop.getOpcode() != POP) return;
+        AbstractInsnNode hookCall = nextRealInsn(pop);
+        if (!(hookCall instanceof MethodInsnNode mi) || mi.getOpcode() != INVOKEINTERFACE
+                || !hooks.equals(mi.owner) || !"entityGetterGetHook".equals(mi.name) || !hookDesc.equals(mi.desc)) return;
+        AbstractInsnNode cast = nextRealInsn(hookCall);
+        if (!(cast instanceof TypeInsnNode ti) || ti.getOpcode() != CHECKCAST) return;
+        instructions.remove(prev);
+        instructions.remove(swap);
+        instructions.remove(field);
+        instructions.remove(dup);
+        instructions.remove(pop);
+        instructions.remove(hookCall);
+        instructions.remove(cast);
+    }
+
+    private AbstractInsnNode previousRealInsn(AbstractInsnNode insn) {
+        AbstractInsnNode p = insn == null ? null : insn.getPrevious();
+        while (p != null && p.getOpcode() < 0) p = p.getPrevious();
+        return p;
+    }
+
+    private AbstractInsnNode nextRealInsn(AbstractInsnNode insn) {
+        AbstractInsnNode n = insn == null ? null : insn.getNext();
+        while (n != null && n.getOpcode() < 0) n = n.getNext();
+        return n;
+    }
+
     private boolean isEntityLookup(String name, String descriptor, StorageHierarchy hierarchy) {
         Type[] args = Type.getArgumentTypes(descriptor);
         Type result = Type.getReturnType(descriptor);
@@ -567,9 +679,11 @@ public abstract class AbstractSporeEntityStorageTransformer implements ISporeEnt
     }
 
     private String externalWrapper(MethodInsnNode call, StorageHierarchy hierarchy) {
-        if (isEntityLookup(call.name, call.desc, hierarchy)) return "filterEntityResult";
+        if (isEntityLookup(call.name, call.desc, hierarchy)) {
+            return call.desc.startsWith("(I)") ? "entityGetterGetInt" : "entityGetterGetUuid";
+        }
         if ((call.name.equals("getAll") || call.name.equals("m_142273_")) && call.desc.equals("()" + iterable))
-            return "filterIterable";
+            return "entityGetterGetAllHook";
         if ((call.name.equals("getAll") || call.name.equals("m_142273_")) && call.desc.equals("()" + list))
             return "filterList";
         if ((call.name.equals("getAll") || call.name.equals("m_142273_")) && call.desc.equals("()Ljava/util/Collection;"))

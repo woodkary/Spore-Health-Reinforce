@@ -1,13 +1,20 @@
 package com.Harbinger.Spore.Core.agents.transformers.storage;
 
+import com.Harbinger.Spore.Core.utils.ClassUtil;
+import com.Harbinger.Spore.Core.utils.transformation.plugins.SuperNameCache;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.ClassNode;
 
 import java.io.InputStream;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodType;
 import java.util.*;
 
 /** Per-transformation, defining-loader-scoped metadata. Never loads or initializes a target class. */
 final class StorageHierarchy {
+    private static volatile MethodHandle findLoadedClassHandle;
+    private static volatile boolean findLoadedClassUnavailable;
+
     private final ClassLoader loader;
     private final Map<String, List<String>> parents = new HashMap<>();
     private final Set<String> missing = new HashSet<>();
@@ -36,13 +43,53 @@ final class StorageHierarchy {
         String resource = name + ".class";
         try (InputStream input = loader == null ? ClassLoader.getSystemResourceAsStream(resource)
                 : loader.getResourceAsStream(resource)) {
-            if (input == null) return List.of();
-            ClassReader reader = new ClassReader(input);
-            remember(name, reader.getSuperName(), Arrays.asList(reader.getInterfaces()));
-            return parents.get(name);
+            if (input != null) {
+                ClassReader reader = new ClassReader(input);
+                remember(name, reader.getSuperName(), Arrays.asList(reader.getInterfaces()));
+                return parents.get(name);
+            }
         } catch (java.io.IOException failure) {
             throw new IllegalStateException("Cannot read entity-storage hierarchy " + name, failure);
         }
+        // Fallback 1: check already-loaded class on this loader (never triggers class loading or <clinit>).
+        Class<?> alreadyLoaded = findLoadedClassQuietly(loader, name.replace('/', '.'));
+        if (alreadyLoaded != null) {
+            remember(alreadyLoaded, Collections.newSetFromMap(new IdentityHashMap<>()));
+            List<String> resolved = parents.get(name);
+            if (resolved != null) return resolved;
+        }
+        // Fallback 2: ModLauncher load-time SuperNameCache (covers runtime-generated classes without .class resources).
+        try {
+            String superName = SuperNameCache.INSTANCE.get(name);
+            List<String> interfaces = SuperNameCache.INSTANCE.getInterfaces(name);
+            if (superName != null || (interfaces != null && !interfaces.isEmpty())) {
+                remember(name, superName, interfaces == null ? List.of() : interfaces);
+                return parents.get(name);
+            }
+        } catch (Throwable ignored) {
+        }
+        return List.of();
+    }
+
+    private static Class<?> findLoadedClassQuietly(ClassLoader loader, String binaryName) {
+        if (loader == null || binaryName == null || findLoadedClassUnavailable) return null;
+        try {
+            MethodHandle mh = findLoadedClassHandle;
+            if (mh == null) {
+                mh = ClassUtil.getLookup().findVirtual(
+                        ClassLoader.class,
+                        "findLoadedClass",
+                        MethodType.methodType(Class.class, String.class));
+                findLoadedClassHandle = mh;
+            }
+            for (ClassLoader cur = loader; cur != null; cur = cur.getParent()) {
+                Class<?> found = (Class<?>) mh.invokeExact(cur, binaryName);
+                if (found != null) return found;
+            }
+        } catch (Throwable ignored) {
+            if (findLoadedClassHandle == null) findLoadedClassUnavailable = true;
+        }
+        return null;
     }
 
     private void remember(Class<?> type, Set<Class<?>> seen) {

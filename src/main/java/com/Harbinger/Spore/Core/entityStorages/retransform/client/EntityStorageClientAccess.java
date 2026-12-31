@@ -9,8 +9,12 @@ public final class EntityStorageClientAccess implements IEntityStorageClientAcce
     private final EntityStorageFields fields = new EntityStorageFields();
     @Override public Object current() { return Minecraft.getInstance(); }
     @Override public Object integratedServer() {
-        Minecraft minecraft = Minecraft.getInstance();
-        return minecraft == null ? null : fields.read(Minecraft.class, minecraft, "singleplayerServer", "f_91007_");
+        try {
+            Minecraft minecraft = Minecraft.getInstance();
+            return minecraft == null ? null : fields.read(Minecraft.class, minecraft, "singleplayerServer", "f_91007_");
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
     @Override public void execute(Object client, Runnable request) { ((Minecraft) client).execute(request); }
 }

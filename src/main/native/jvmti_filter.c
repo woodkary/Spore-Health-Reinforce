@@ -3611,6 +3611,19 @@ static int build_clean_bypass_trampoline(uintptr_t export_va,
     return 1;
 }
 
+void *spore_alloc_trampoline_page_near(uintptr_t anchor)
+{
+    return alloc_trampoline_page_near(anchor);
+}
+
+int spore_build_clean_bypass_trampoline(uintptr_t func_va,
+                                        const unsigned char disk_bytes[64],
+                                        unsigned char *tramp_slot,
+                                        size_t slot_capacity)
+{
+    return build_clean_bypass_trampoline(func_va, disk_bytes, tramp_slot, slot_capacity);
+}
+
 static int find_java_dll_iat_slots(HMODULE h_java,
                                    uintptr_t *out_slot_define_with_source,
                                    uintptr_t *out_slot_lookup_define)

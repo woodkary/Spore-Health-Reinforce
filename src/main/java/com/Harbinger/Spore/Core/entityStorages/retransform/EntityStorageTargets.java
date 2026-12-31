@@ -12,13 +12,16 @@ public final class EntityStorageTargets {
     private final List<List<String>> groups = List.of(
             List.of("net.minecraft.util.ClassInstanceMultiMap", "net.minecraft.world.level.entity.EntitySection",
                     "net.minecraft.world.level.entity.EntitySectionStorage", "net.minecraft.world.level.entity.EntityLookup",
-                    "net.minecraft.world.level.entity.LevelEntityGetter", "net.minecraft.world.level.entity.EntityTickList"),
+                    "net.minecraft.world.level.entity.LevelEntityGetter",
+                    "net.minecraft.world.level.entity.LevelEntityGetterAdapter",
+                    "net.minecraft.world.level.entity.EntityTickList"),
             List.of("net.minecraft.world.level.entity.PersistentEntitySectionManager",
                     "net.minecraft.world.level.entity.TransientEntitySectionManager", "net.minecraft.server.level.ChunkMap",
                     "net.minecraft.server.level.ChunkMap$TrackedEntity"),
             List.of("net.minecraft.world.level.Level", "net.minecraft.server.level.ServerLevel",
                     "net.minecraft.client.multiplayer.ClientLevel"),
-            List.of("net.minecraft.commands.arguments.selector.EntitySelector"),
+            List.of("net.minecraft.commands.arguments.selector.EntitySelector",
+                    "net.minecraftforge.server.command.EntityCommand$EntityListCommand"),
             List.of("net.minecraft.server.MinecraftServer", "net.minecraft.client.Minecraft"));
 
     public void loadAnchors(ClassLoader loader, boolean client) {
@@ -27,6 +30,18 @@ public final class EntityStorageTargets {
             try { Class.forName(name, false, loader); }
             catch (ClassNotFoundException | LinkageError ignored) { /* A missing side is not an initialized class. */ }
         }
+    }
+
+    public List<Class<?>> resolveAnchorClasses(ClassLoader loader, boolean client) {
+        List<Class<?>> resolved = new java.util.ArrayList<>();
+        for (List<String> group : groups) for (String name : group) {
+            if (!client && name.startsWith("net.minecraft.client.")) continue;
+            try {
+                resolved.add(Class.forName(name, false, loader));
+            } catch (ClassNotFoundException | LinkageError ignored) {
+            }
+        }
+        return resolved;
     }
 
     public int group(Class<?> candidate) {
@@ -46,7 +61,7 @@ public final class EntityStorageTargets {
 
     public void addInstanceClassChain(Object instance, Class<?> targetBase, Set<Class<?>> candidates) {
         if (instance == null || targetBase == null || !targetBase.isInstance(instance)) return;
-        for (Class<?> type = instance.getClass(); type != null; type = type.getSuperclass()) {
+        for (Class<?> type = instance.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
             if (!type.isInterface() && !type.isArray()
                     && !SporeClassFilter.isOwnInternalName(type.getName().replace('.', '/'))) {
                 candidates.add(type);

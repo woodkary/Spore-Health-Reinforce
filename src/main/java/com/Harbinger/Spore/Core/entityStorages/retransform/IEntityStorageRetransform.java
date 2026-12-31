@@ -12,4 +12,5 @@ public interface IEntityStorageRetransform extends SelfTransformer, Runnable {
     boolean isInstalled();
     int workerStarts();
     StorageClassStatus status(Class<?> type);
+    default boolean isUsingVmRedefine() { return false; }
 }

@@ -1,6 +1,7 @@
 #include "com_Harbinger_Spore_Core_agents_transformers_SporeClassFileTransformer0.h"
 #include "com_Harbinger_Spore_Core_agents_JVMTIPointerUtil.h"
 #include "spore_jvmti_filter.h"
+#include "spore_vm_redefine.h"
 #include <jvmti.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1442,4 +1443,229 @@ JNIEXPORT jstring JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_
     result = fn->NewStringUTF(env, name);
     (*jvmti)->Deallocate(jvmti, (unsigned char *)name);
     return result;
+}
+
+/* ------------------------------------------------------------------------- */
+/* VM_RedefineClasses Direct Bridge (Tier B -> Tier A -> Point 1)            */
+/* ------------------------------------------------------------------------- */
+
+static jmethodID resolve_vm_redefine_callback_mid(JNIEnv *env,
+                                                  const struct JNINativeInterface_ *fn,
+                                                  jobject callback_obj)
+{
+    jclass cls;
+    jmethodID mid;
+    if (env == 0 || fn == 0 || callback_obj == 0)
+    {
+        return 0;
+    }
+    cls = fn->GetObjectClass(env, callback_obj);
+    if (cls == 0)
+    {
+        if (fn->ExceptionCheck(env)) fn->ExceptionClear(env);
+        return 0;
+    }
+    mid = fn->GetMethodID(env, cls, "transformForVmRedefine", "(Ljava/lang/Class;[B)[B");
+    if (fn->ExceptionCheck(env))
+    {
+        fn->ExceptionClear(env);
+        mid = 0;
+    }
+    fn->DeleteLocalRef(env, cls);
+    return mid;
+}
+
+JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_initVmRedefineBridge0
+  (JNIEnv *env, jclass owner, jlong current_thread_eetop)
+{
+    (void)owner;
+    if (env != 0)
+    {
+        capture_orig_jni_snapshot(env);
+    }
+    return (jint)spore_vm_redefine_init(env, current_thread_eetop);
+}
+
+JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_vmRedefineTier0
+  (JNIEnv *env, jclass owner)
+{
+    (void)env;
+    (void)owner;
+    return (jint)spore_vm_redefine_tier();
+}
+
+JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_vmRedefineLastUsedTier0
+  (JNIEnv *env, jclass owner)
+{
+    (void)env;
+    (void)owner;
+    return (jint)spore_vm_redefine_last_used_tier();
+}
+
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_isVmRedefineDoitHooked0
+  (JNIEnv *env, jclass owner)
+{
+    (void)env;
+    (void)owner;
+    return spore_vm_redefine_is_doit_hooked() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_retransformViaVmRedefine0
+  (JNIEnv *env, jclass owner, jobjectArray class_array, jobject callback_obj, jint max_tier)
+{
+    const struct JNINativeInterface_ *fn;
+    jmethodID callback_mid;
+    jvmtiEnv *fallback_jvmti = 0;
+    int ready_tier;
+
+    (void)owner;
+    if (env == 0 || class_array == 0 || callback_obj == 0)
+    {
+        return SPORE_VM_REDEF_ERR_INVALID_ARGS;
+    }
+    capture_orig_jni_snapshot(env);
+    fn = spore_jni_fn(env);
+    if (fn == 0)
+    {
+        return SPORE_VM_REDEF_ERR_UNAVAILABLE;
+    }
+    ready_tier = spore_vm_redefine_tier();
+    if (ready_tier <= SPORE_VM_REDEF_TIER_NONE)
+    {
+        return SPORE_VM_REDEF_ERR_UNAVAILABLE;
+    }
+    callback_mid = resolve_vm_redefine_callback_mid(env, fn, callback_obj);
+    if (callback_mid == 0)
+    {
+        return SPORE_VM_REDEF_ERR_INVALID_ARGS;
+    }
+    /* Zero-JVMTI discipline: only open/touch jvmtiEnv if Point 1 fallback is needed or explicitly requested. */
+    if (ready_tier < SPORE_VM_REDEF_TIER_A || max_tier == SPORE_VM_REDEF_TIER_POINT1)
+    {
+        fallback_jvmti = get_jvmti(env);
+        if (fallback_jvmti != 0)
+        {
+            add_jvmti_capabilities(fallback_jvmti);
+        }
+    }
+    return spore_vm_redefine_batch(env, fn, fallback_jvmti, class_array, callback_obj, callback_mid, max_tier);
+}
+
+JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_retransformHiddenClassViaVmRedefine0
+  (JNIEnv *env, jclass owner, jclass target, jlong klass_address, jlongArray metadata, jobject callback_obj, jint max_tier)
+{
+    const struct JNINativeInterface_ *fn;
+    jmethodID callback_mid;
+    jvmtiEnv *fallback_jvmti = 0;
+    jlong layout[14];
+    uintptr_t klass = (uintptr_t)klass_address;
+    int i;
+    int ready_tier;
+    unsigned char *transformed_bytes = 0;
+    jint transformed_len = 0;
+    int changed = 0;
+    int capture_tier = SPORE_VM_REDEF_TIER_NONE;
+    jint capture_rc;
+    SporeHiddenCpEntry stack_entries[64];
+    SporeHiddenCpEntry *entries = stack_entries;
+    int entry_count = 0;
+    int entry_capacity = 64;
+    jint apply_rc;
+    int repaired;
+
+    (void)owner;
+    if (env == 0 || target == 0 || metadata == 0 || callback_obj == 0 || sizeof(uintptr_t) != 8)
+    {
+        return SPORE_VM_REDEF_ERR_INVALID_ARGS;
+    }
+    capture_orig_jni_snapshot(env);
+    fn = spore_jni_fn(env);
+    if (fn == 0)
+    {
+        return SPORE_VM_REDEF_ERR_UNAVAILABLE;
+    }
+    ready_tier = spore_vm_redefine_tier();
+    if (ready_tier <= SPORE_VM_REDEF_TIER_NONE)
+    {
+        return SPORE_VM_REDEF_ERR_UNAVAILABLE;
+    }
+    if (fn->GetArrayLength(env, metadata) != 14 || !spore_valid_pointer(klass))
+    {
+        return SPORE_VM_REDEF_ERR_INVALID_ARGS;
+    }
+    fn->GetLongArrayRegion(env, metadata, 0, 14, layout);
+    if (fn->ExceptionCheck(env))
+    {
+        fn->ExceptionClear(env);
+        return SPORE_VM_REDEF_ERR_INVALID_ARGS;
+    }
+    for (i = 0; i < 14; ++i)
+    {
+        if (layout[i] < 0 || layout[i] > 8192) return SPORE_VM_REDEF_ERR_INVALID_ARGS;
+    }
+    if (layout[0] < 8 || layout[0] > 256 || (layout[0] & 7) != 0
+        || layout[1] < 8 || layout[1] > 1024 || (layout[1] & 3) != 0
+        || layout[8] < 48 || (layout[8] & 7) != 0
+        || layout[9] > 64 || layout[10] > 64 || layout[11] > 64)
+    {
+        return SPORE_VM_REDEF_ERR_INVALID_ARGS;
+    }
+    if ((*(unsigned int *)(klass + (uintptr_t)layout[1]) & (SPORE_JVM_ACC_HIDDEN | SPORE_JVM_ACC_BEING_REDEFINED)) != 0u)
+    {
+        return SPORE_VM_REDEF_ERR_INVALID_ARGS;
+    }
+
+    callback_mid = resolve_vm_redefine_callback_mid(env, fn, callback_obj);
+    if (callback_mid == 0)
+    {
+        return SPORE_VM_REDEF_ERR_INVALID_ARGS;
+    }
+    if (ready_tier < SPORE_VM_REDEF_TIER_A || max_tier == SPORE_VM_REDEF_TIER_POINT1)
+    {
+        fallback_jvmti = get_jvmti(env);
+        if (fallback_jvmti != 0)
+        {
+            add_jvmti_capabilities(fallback_jvmti);
+        }
+    }
+
+    /* Phase 1 + Phase 2: capture reconstituted bytes and transform in Java. */
+    capture_rc = spore_vm_redefine_capture_and_transform_single(
+        env, fn, fallback_jvmti, target, callback_obj, callback_mid, max_tier,
+        &transformed_bytes, &transformed_len, &changed, &capture_tier);
+    if (capture_rc != JVMTI_ERROR_NONE)
+    {
+        if (transformed_bytes != 0) free(transformed_bytes);
+        return capture_rc;
+    }
+    if (!changed || transformed_bytes == 0 || transformed_len <= 0)
+    {
+        if (transformed_bytes != 0) free(transformed_bytes);
+        return JVMTI_ERROR_NONE;
+    }
+
+    /* Atomic hidden-class CP snapshot -> Phase 3 apply -> immediate CP repair (ZERO JNI between!). */
+    if (!spore_collect_hidden_cp_entries(klass, layout, &entries, &entry_count, &entry_capacity, stack_entries))
+    {
+        free(transformed_bytes);
+        if (entries != stack_entries) free(entries);
+        return SPORE_VM_REDEF_ERR_INVALID_ARGS;
+    }
+
+    apply_rc = spore_vm_redefine_apply_single(
+        env, fallback_jvmti, target, transformed_bytes, transformed_len, max_tier);
+    free(transformed_bytes);
+    if (apply_rc != JVMTI_ERROR_NONE)
+    {
+        if (entries != stack_entries) free(entries);
+        return apply_rc;
+    }
+
+    repaired = spore_repair_hidden_cp_entries(klass, layout, entries, entry_count);
+    if (entries != stack_entries) free(entries);
+    if (!repaired)
+    {
+        return SPORE_VM_REDEF_ERR_REPAIR_FAILED;
+    }
+    return JVMTI_ERROR_NONE;
 }

@@ -1,6 +1,7 @@
 package com.Harbinger.Spore.Core.agents.transformers;
 
 import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
+import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.sun.jna.NativeLibrary;
 import com.sun.jna.Pointer;
@@ -13,7 +14,6 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * One coordination point for Spore's post-definition retransformation windows.
@@ -31,7 +31,10 @@ public final class HiddenRetransformCoordinator {
 
     private static final int HIDDEN = 0x04000000;
     private static final int BEING_REDEFINED = 0x00100000;
-    private final ReentrantLock lock = new ReentrantLock();
+    // Use an intrinsic monitor rather than ReentrantLock/LockSupport: an eetop=0 worker thread
+    // can contend on synchronized (which tracks JavaThread* via OS TLS) without risking a missed
+    // LockSupport.unpark(Thread) wakeup.
+    private final Object lock = new Object();
     private volatile Layout layout;
 
     private HiddenRetransformCoordinator() { }
@@ -42,12 +45,42 @@ public final class HiddenRetransformCoordinator {
      * SUBMITTED confirms the JVM request and both restorations, not matcher success.
      */
     public Result retransform(IJVNTIPointer jvmti, Class<?>... requested) {
+        return retransformInternal(jvmti, null, requested);
+    }
+
+    /**
+     * Submits classes directly through {@code VM_RedefineClasses} (Tier B -> Tier A -> Point 1)
+     * without registering or depending on JVMTI {@code ClassFileLoadHook}.
+     * Preserves hidden-class flag-window coordination and constant-pool self-reference repair.
+     */
+    public Result retransformViaVmRedefine(IJVNTIPointer jvmti,
+                                           IJVNTIPointer.VmRedefineCallback callback,
+                                           Class<?>... requested) {
+        if (callback == null) {
+            return result(Status.FAILED, "VM_RedefineClasses callback is required");
+        }
+        return retransformInternal(jvmti, callback, requested);
+    }
+
+    private Result retransformInternal(IJVNTIPointer jvmti,
+                                       IJVNTIPointer.VmRedefineCallback vmCallback,
+                                       Class<?>... requested) {
         Class<?>[] targets;
         ClassLoader originalLoader;
         ClassLoader targetLoader;
         Layout preparedLayout = null;
+        boolean useVmRedefine = vmCallback != null;
+        int vmTier = 0;
         try {
-            if (jvmti == null || !jvmti.hasExactClassReferences()
+            if (useVmRedefine) {
+                if (jvmti == null || !jvmti.hasExactClassReferences()) {
+                    return result(Status.UNAVAILABLE, "Exact JNI class references are required for VM_RedefineClasses");
+                }
+                vmTier = jvmti.ensureVmRedefineBridge();
+                if (vmTier <= 0) {
+                    return result(Status.UNAVAILABLE, "Direct VM_RedefineClasses bridge is unavailable");
+                }
+            } else if (jvmti == null || !jvmti.hasExactClassReferences()
                     || !jvmti.isRetransformClassesSupported() || !jvmti.isTransformerHookInstalled()) {
                 return result(Status.UNAVAILABLE, "Exact JNI retransformation and ClassFileLoadHook are required");
             }
@@ -82,84 +115,102 @@ public final class HiddenRetransformCoordinator {
             new Result(Status.SUBMITTED, null);
             new Flags(null, 0L, 0, false);
             HiddenRestoreFailure.class.getName();
+            JVMTIPointerUtil.VmRedefineUnmodifiableException.class.getName();
         } catch (Throwable failure) {
             return new Result(Status.UNAVAILABLE, failure);
         }
 
-        if (lock.isHeldByCurrentThread()) {
+        if (Thread.holdsLock(lock)) {
             return result(Status.FAILED, "Recursive retransformation from a transform callback is not supported");
         }
-        lock.lock();
-        Flags flags = null;
-        Status status = Status.FAILED;
-        Throwable failure = null;
-        try {
-            int hiddenCount = 0;
-            for (Class<?> target : targets) if (target.isHidden()) hiddenCount++;
-            if (hiddenCount > 0 && targets.length != 1) {
-                status = Status.FAILED;
-                failure = new IllegalArgumentException("Hidden classes require an isolated single-class window");
-            } else if (hiddenCount > 0 && (preparedLayout == null || !preparedLayout.available())) {
-                status = Status.UNAVAILABLE;
-                failure = new UnsupportedOperationException(preparedLayout == null
-                        ? "Hidden metadata was not prepared" : preparedLayout.reason());
-            } else {
-                if (Thread.currentThread().getContextClassLoader() != targetLoader) {
-                    Thread.currentThread().setContextClassLoader(targetLoader);
-                }
-                if (hiddenCount > 0) flags = openWindow(preparedLayout, targets[0]);
-                boolean modifiable = true;
-                for (Class<?> target : targets) modifiable &= jvmti.isModifiableClass(target);
-                if (modifiable) {
-                    if (flags == null) jvmti.retransformClasses(targets);
-                    else jvmti.retransformHiddenClass(targets[0], flags.klass(), preparedLayout.nativeLayout());
-                    status = Status.SUBMITTED;
-                } else {
+        synchronized (lock) {
+            Flags flags = null;
+            Status status = Status.FAILED;
+            Throwable failure = null;
+            try {
+                int hiddenCount = 0;
+                for (Class<?> target : targets) if (target.isHidden()) hiddenCount++;
+                if (hiddenCount > 0 && targets.length != 1) {
+                    status = Status.FAILED;
+                    failure = new IllegalArgumentException("Hidden classes require an isolated single-class window");
+                } else if (hiddenCount > 0 && targets[0].getPackageName().isEmpty()) {
+                    // HotSpot 17 ClassFileParser/Reflection::verify_class_access dereferences a null
+                    // ModuleEntry when redefining weak hidden classes defined in the unnamed package.
                     status = Status.UNMODIFIABLE;
+                    failure = new UnsupportedOperationException("Unnamed-package hidden classes cannot be safely retransformed");
+                } else if (hiddenCount > 0 && (preparedLayout == null || !preparedLayout.available())) {
+                    status = Status.UNAVAILABLE;
+                    failure = new UnsupportedOperationException(preparedLayout == null
+                            ? "Hidden metadata was not prepared" : preparedLayout.reason());
+                } else {
+                    if (Thread.currentThread().getContextClassLoader() != targetLoader) {
+                        Thread.currentThread().setContextClassLoader(targetLoader);
+                    }
+                    if (hiddenCount > 0) flags = openWindow(preparedLayout, targets[0]);
+                    // Under zero-JVMTI tiers (Tier A / Tier B), avoid calling jvmti->IsModifiableClass;
+                    // HotSpot's native RetransformClasses checks is_modifiable_class and returns error 79.
+                    boolean modifiable = true;
+                    if (!useVmRedefine || vmTier < 2) {
+                        for (Class<?> target : targets) modifiable &= jvmti.isModifiableClass(target);
+                    }
+                    if (modifiable) {
+                        if (useVmRedefine) {
+                            if (flags == null) jvmti.retransformViaVmRedefine(targets, vmCallback);
+                            else jvmti.retransformHiddenClassViaVmRedefine(
+                                    targets[0], flags.klass(), preparedLayout.nativeLayout(), vmCallback);
+                        } else {
+                            if (flags == null) jvmti.retransformClasses(targets);
+                            else jvmti.retransformHiddenClass(targets[0], flags.klass(), preparedLayout.nativeLayout());
+                        }
+                        status = Status.SUBMITTED;
+                    } else {
+                        status = Status.UNMODIFIABLE;
+                    }
                 }
-            }
-        } catch (HiddenRestoreFailure restoration) {
-            status = Status.RESTORE_FAILED;
-            failure = restoration;
-        } catch (UnsupportedOperationException unavailable) {
-            status = Status.UNAVAILABLE;
-            failure = unavailable;
-        } catch (Throwable submittedFailure) {
-            status = Status.FAILED;
-            failure = submittedFailure;
-        } finally {
-            if (flags != null) {
+            } catch (HiddenRestoreFailure restoration) {
+                status = Status.RESTORE_FAILED;
+                failure = restoration;
+            } catch (JVMTIPointerUtil.VmRedefineUnmodifiableException unmodifiable) {
+                status = Status.UNMODIFIABLE;
+                failure = unmodifiable;
+            } catch (UnsupportedOperationException unavailable) {
+                status = Status.UNAVAILABLE;
+                failure = unavailable;
+            } catch (Throwable submittedFailure) {
+                status = Status.FAILED;
+                failure = submittedFailure;
+            } finally {
+                if (flags != null) {
+                    try {
+                        restoreWindow(preparedLayout, flags);
+                    } catch (Throwable restoreFailure) {
+                        failure = combine(failure, restoreFailure);
+                        status = Status.RESTORE_FAILED;
+                    }
+                }
                 try {
-                    restoreWindow(preparedLayout, flags);
+                    Thread thread = Thread.currentThread();
+                    if (thread.getContextClassLoader() != originalLoader) thread.setContextClassLoader(originalLoader);
+                    if (thread.getContextClassLoader() != originalLoader) {
+                        throw new IllegalStateException("Context class loader was not restored");
+                    }
                 } catch (Throwable restoreFailure) {
                     failure = combine(failure, restoreFailure);
                     status = Status.RESTORE_FAILED;
-                }
-            }
-            try {
-                Thread thread = Thread.currentThread();
-                if (thread.getContextClassLoader() != originalLoader) thread.setContextClassLoader(originalLoader);
-                if (thread.getContextClassLoader() != originalLoader) {
-                    throw new IllegalStateException("Context class loader was not restored");
-                }
-            } catch (Throwable restoreFailure) {
-                failure = combine(failure, restoreFailure);
-                status = Status.RESTORE_FAILED;
-                // A transient denial should not leak this request's loader into
-                // the next bisection branch. A failed first restoration still
-                // prevents success, even if this final best effort succeeds.
-                try {
-                    if (Thread.currentThread().getContextClassLoader() != originalLoader) {
-                        Thread.currentThread().setContextClassLoader(originalLoader);
+                    // A transient denial should not leak this request's loader into
+                    // the next bisection branch. A failed first restoration still
+                    // prevents success, even if this final best effort succeeds.
+                    try {
+                        if (Thread.currentThread().getContextClassLoader() != originalLoader) {
+                            Thread.currentThread().setContextClassLoader(originalLoader);
+                        }
+                    } catch (Throwable finalRestoreFailure) {
+                        failure = combine(failure, finalRestoreFailure);
                     }
-                } catch (Throwable finalRestoreFailure) {
-                    failure = combine(failure, finalRestoreFailure);
                 }
-            } finally {
-                lock.unlock();
             }
+            return new Result(status, failure);
         }
-        return new Result(status, failure);
     }
 
     private Flags openWindow(Layout prepared, Class<?> target) {

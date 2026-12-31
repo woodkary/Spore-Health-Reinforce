@@ -1,6 +1,7 @@
 package com.Harbinger.Spore.Core.entityStorages.retransform;
 
 import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
+import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.agents.transformers.HiddenRetransformCoordinator;
 import com.Harbinger.Spore.Core.agents.transformers.storage.ISporeEntityStorageTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.storage.StorageTransformResult;
@@ -13,25 +14,27 @@ import com.Harbinger.Spore.Core.utils.threads.HiddenThreads;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
+
+import java.lang.management.ManagementFactory;
 import java.util.*;
 
 /** Hidden aggregate transformer and explicit, restartable service. No static runtime state. */
-public final class EntityStorageRetransformRuntime implements IEntityStorageRetransform {
+public final class EntityStorageRetransformRuntime
+        implements IEntityStorageRetransform, IJVNTIPointer.VmRedefineCallback {
+    private static final String PROP_DISABLE_EETOP_MASK = "spore.entityStorage.disableEetopMask";
     private final IEntityStorageRuntimeEnvironment environment;
     private final EntityStorageTargets targets = new EntityStorageTargets();
     private final EntityStorageSnapshotCollector serverCollector = new EntityStorageSnapshotCollector();
     private final EntityStorageSnapshotCollector clientCollector = new EntityStorageSnapshotCollector();
-    private final StorageCaptureSlot serverCapture = new StorageCaptureSlot();
-    private final StorageCaptureSlot clientCapture = new StorageCaptureSlot();
     private final Map<Class<?>, StorageClassStatus> states = new WeakHashMap<>();
     private final Map<ClassLoader, Map<String, String>> unresolvedFailures = new WeakHashMap<>();
     private final ThreadLocal<StorageTransformAttempt> activeAttempt = new ThreadLocal<>();
-    private final Object wakeup = new Object();
     private volatile List<ISporeEntityStorageTransformer> transformers = List.of();
     private volatile IJVNTIPointer jvmti;
+    private volatile boolean useVmRedefine;
     private volatile boolean registered, installed, running;
     private volatile boolean clientWorldActive;
-    private volatile Thread worker;
+    private volatile long activeWorkerTid;
     private int workerStarts;
     private long lastErrorLog;
 
@@ -55,16 +58,32 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
                     transformers = prepared;
                 }
                 IJVNTIPointer backend = environment.backend();
-                if (backend == null || !backend.hasExactClassReferences() || !backend.isRetransformClassesSupported()) {
+                if (backend == null || !backend.hasExactClassReferences()) {
                     throw new IllegalStateException("Exact JNI class-reference retransformation is unavailable");
                 }
-                jvmti = backend;
-                if (!registered) {
-                    backend.addTransformer(IEntityStorageRetransform.class, this);
-                    registered = true;
-                } else backend.setEventNotificationMode();
-                if (!backend.isTransformerHookInstalled()) throw new IllegalStateException("ClassFileLoadHook installation failed");
-                installed = true;
+                // Calibrate direct VM_RedefineClasses bridge (Tier B -> Tier A -> Point 1) on the
+                // calling thread BEFORE launching the detached eetop=0 worker thread.
+                int vmTier = backend.ensureVmRedefineBridge();
+                if (vmTier > 0) {
+                    if (vmTier == 1) {
+                        backend.addCapabilities();
+                    }
+                    jvmti = backend;
+                    useVmRedefine = true;
+                    installed = true;
+                } else {
+                    if (!backend.isRetransformClassesSupported()) {
+                        throw new IllegalStateException("Exact JNI class-reference retransformation is unavailable");
+                    }
+                    jvmti = backend;
+                    if (!registered) {
+                        backend.addTransformer(IEntityStorageRetransform.class, this);
+                        registered = true;
+                    } else backend.setEventNotificationMode();
+                    if (!backend.isTransformerHookInstalled()) throw new IllegalStateException("ClassFileLoadHook installation failed");
+                    useVmRedefine = false;
+                    installed = true;
+                }
                 targets.loadAnchors(getClass().getClassLoader(), environment.physicalClient());
                 ClassLoader context = Thread.currentThread().getContextClassLoader();
                 if (context != getClass().getClassLoader()) targets.loadAnchors(context, environment.physicalClient());
@@ -74,18 +93,20 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
                 if (!installed) return;
             }
         }
-        if (running || worker != null && worker.isAlive()) return;
+        if (running) return;
         running = true;
         try {
+            // Detached daemon worker: never uses an external thread pool/executor and does not
+            // store any Thread reference on this runtime.
             Thread created = HiddenThreads.newThread(this, "spore-entity-storage-retransform");
             created.setDaemon(true);
             created.setContextClassLoader(getClass().getClassLoader());
-            worker = created;
+            activeWorkerTid = created.getId();
             created.start();
             workerStarts++;
         } catch (Throwable failure) {
             running = false;
-            worker = null;
+            activeWorkerTid = 0L;
             logFailure("Cannot start entity-storage worker", failure);
         }
     }
@@ -99,15 +120,28 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
         for (ISporeEntityStorageTransformer transformer : prepared) transformer.transform(getClass().getClassLoader(), "sporewarmup/Storage", bytes, null);
         new StorageTransformAttempt(new Class<?>[0]);
         new StorageClassStatus(StorageClassStatus.State.NO_APPLICABLE_METHODS, 0, 0, 0, "prewarm");
+        HiddenRetransformCoordinator.Status.values();
     }
 
     @Override public byte[] transformClassByte(ClassLoader loader, String className, byte[] input) {
         if (input == null || input.length == 0 || className != null && SporeClassFilter.isOwnInternalName(className)) return null;
         String name = className == null ? new ClassReader(input).getClassName() : className;
         if (SporeClassFilter.isOwnInternalName(name)) return null;
-        StorageTransformAttempt attempt = activeAttempt.get();
         IJVNTIPointer backend = jvmti;
         Class<?> actual = backend == null ? null : backend.currentRetransformClass(loader, name);
+        return applyTransformers(loader, name, input, actual);
+    }
+
+    @Override public byte[] transformForVmRedefine(Class<?> targetClass, byte[] input) {
+        if (targetClass == null || input == null || input.length == 0) return null;
+        ClassLoader loader = targetClass.getClassLoader();
+        String name = targetClass.getName().replace('.', '/').replace("+0x", "/0x");
+        if (SporeClassFilter.isOwnInternalName(name)) return null;
+        return applyTransformers(loader, name, input, targetClass);
+    }
+
+    private byte[] applyTransformers(ClassLoader loader, String name, byte[] input, Class<?> actual) {
+        StorageTransformAttempt attempt = activeAttempt.get();
         if (actual == null && attempt != null) actual = attempt.resolve(loader, name);
         byte[] current = input;
         int confirmed = 0;
@@ -129,8 +163,28 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
         }
     }
 
+    private Class<?>[] collectLoadedSnapshot() {
+        Class<?>[] snapshot = null;
+        try {
+            snapshot = jvmti.getAllLoadedClasses();
+        } catch (Throwable ignored) {
+            // Under zero-JVMTI tiers (e.g. third-party JVMTI killers), GetLoadedClasses may be unavailable.
+        }
+        if (snapshot != null && snapshot.length > 0) {
+            return snapshot;
+        }
+        Set<Class<?>> fallback = Collections.newSetFromMap(new IdentityHashMap<>());
+        ClassLoader own = getClass().getClassLoader();
+        fallback.addAll(targets.resolveAnchorClasses(own, environment.physicalClient()));
+        ClassLoader context = Thread.currentThread().getContextClassLoader();
+        if (context != own) {
+            fallback.addAll(targets.resolveAnchorClasses(context, environment.physicalClient()));
+        }
+        return fallback.toArray(new Class<?>[0]);
+    }
+
     private void sweepLoadedClasses() {
-        Class<?>[] snapshot = jvmti.getAllLoadedClasses();
+        Class<?>[] snapshot = collectLoadedSnapshot();
         resolveResidentFailures(snapshot);
         List<List<Class<?>>> groups = new ArrayList<>();
         for (int i = 0; i < 5; i++) groups.add(new ArrayList<>());
@@ -236,8 +290,13 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
         StorageTransformAttempt previous = activeAttempt.get();
         HiddenRetransformCoordinator.Result submitted;
         activeAttempt.set(attempt);
-        try { submitted = HiddenRetransformCoordinator.INSTANCE.retransform(jvmti, requested); }
-        finally { if (previous == null) activeAttempt.remove(); else activeAttempt.set(previous); }
+        try {
+            submitted = useVmRedefine
+                    ? HiddenRetransformCoordinator.INSTANCE.retransformViaVmRedefine(jvmti, this, requested)
+                    : HiddenRetransformCoordinator.INSTANCE.retransform(jvmti, requested);
+        } finally {
+            if (previous == null) activeAttempt.remove(); else activeAttempt.set(previous);
+        }
         if (!submitted.successful() && submitted.status() != HiddenRetransformCoordinator.Status.RESTORE_FAILED && batch.size() > 1) {
             int middle = batch.size() / 2;
             submitBisected(new ArrayList<>(batch.subList(0, middle)));
@@ -249,7 +308,7 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
             String failure = attempt.failure(type);
             if (submitted.successful() && failure == null && methods != null) {
                 remember(type, methods > 0 ? StorageClassStatus.State.TRANSFORMED : StorageClassStatus.State.NO_APPLICABLE_METHODS,
-                        methods, "callback + JNI + restoration confirmed");
+                        methods, useVmRedefine ? "VM_RedefineClasses + restoration confirmed" : "callback + JNI + restoration confirmed");
             } else {
                 boolean unavailable = submitted.status() == HiddenRetransformCoordinator.Status.UNAVAILABLE
                         || submitted.status() == HiddenRetransformCoordinator.Status.UNMODIFIABLE;
@@ -269,85 +328,139 @@ public final class EntityStorageRetransformRuntime implements IEntityStorageRetr
             states.put(type, new StorageClassStatus(state, attempts, methods, System.nanoTime() + backoff, detail));
         }
     }
+
     private boolean due(Class<?> type) {
         StorageClassStatus state = status(type);
         return state == null || !state.complete() && System.nanoTime() >= state.retryAfterNanos();
     }
+
     @Override public void observe(Object storage) {
         // Hook observations (including Class objects) do not establish an instance path.
-        // Owner-thread captures independently rediscover every eligible runtime candidate.
+        // Direct read-only scans independently rediscover every eligible runtime candidate.
     }
 
     @Override public void capture(Object root, boolean client, long generation) {
-        StorageCaptureSlot slot = client ? clientCapture : serverCapture;
+        // Retained for interface compatibility; worker now scans world fields directly read-only.
+    }
+
+    private boolean scanAndSubmitDirect() {
+        List<Class<?>> candidates = new ArrayList<>();
+        boolean active = false;
+        Object server = null;
         try {
-            if (!running || !slot.accepts(root, generation)) return;
-            Object current = client ? environment.currentClient() : environment.currentServer();
-            if (current != root) return;
-            EntityStorageSnapshotCollector collector = client ? clientCollector : serverCollector;
-            if (client) clientWorldActive = collector.hasClientWorld(root);
-            slot.publish(root, generation, collector.capture(root, client));
-        } catch (Throwable failure) { logFailure("Game-thread entity-storage snapshot failed", failure); }
-        finally { slot.complete(generation); }
+            server = environment.currentServer();
+        } catch (Throwable failure) {
+            logFailure("Direct server lookup failed", failure);
+        }
+        if (server != null) {
+            active = true;
+            try {
+                candidates.addAll(serverCollector.capture(server, false));
+            } catch (Throwable failure) {
+                logFailure("Direct read-only server storage scan failed", failure);
+            }
+        }
+        if (environment.physicalClient()) {
+            Object client = null;
+            try {
+                client = environment.currentClient();
+            } catch (Throwable failure) {
+                logFailure("Direct client lookup failed", failure);
+            }
+            if (client != null) {
+                try {
+                    boolean hasWorld = clientCollector.hasClientWorld(client);
+                    clientWorldActive = hasWorld;
+                    if (hasWorld) active = true;
+                    candidates.addAll(clientCollector.capture(client, true));
+                } catch (Throwable failure) {
+                    logFailure("Direct read-only client storage scan failed", failure);
+                }
+            } else {
+                clientWorldActive = false;
+            }
+        }
+        if (!candidates.isEmpty()) {
+            resolveResidentFailures(candidates.toArray(new Class<?>[0]));
+            submitByLoader(candidates);
+        }
+        return active;
     }
 
-    private boolean requestCapture(boolean client) {
-        Object root = client ? environment.currentClient() : environment.currentServer();
-        StorageCaptureSlot slot = client ? clientCapture : serverCapture;
-        long generation = slot.request(root);
-        if (root == null) {
-            if (client) clientWorldActive = false;
-            return false;
+    private void maskCurrentThreadEetopIfSafe() {
+        if (Boolean.getBoolean(PROP_DISABLE_EETOP_MASK) || isJdwpAttached()) {
+            return;
         }
-        if (generation >= 0) {
-            try { environment.execute(root, client, new StorageCaptureRequest(this, root, client, generation)); }
-            catch (Throwable failure) { slot.complete(generation); throw failure; }
+        try {
+            JVMTIPointerUtil.clearCurrentThreadEetop();
+        } catch (Throwable ignored) {
+            // Non-HotSpot or restricted Unsafe; worker continues without eetop masking.
         }
-        return true;
     }
 
-    private void drainClasses() {
-        List<Class<?>> candidates = serverCapture.drain();
-        candidates.addAll(clientCapture.drain());
-        resolveResidentFailures(candidates.toArray(new Class<?>[0]));
-        submitByLoader(candidates);
+    private static boolean isJdwpAttached() {
+        try {
+            List<String> args = ManagementFactory.getRuntimeMXBean().getInputArguments();
+            for (String arg : args) {
+                if (arg != null && arg.toLowerCase(Locale.ROOT).contains("jdwp")) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private void sleepUninterruptibly(long totalMillis, long expectedTid) {
+        long remaining = totalMillis;
+        while (remaining > 0L && running && activeWorkerTid == expectedTid) {
+            long slice = Math.min(remaining, 100L);
+            long start = System.nanoTime();
+            try {
+                Thread.sleep(slice);
+            } catch (InterruptedException ignored) {
+                // Explicit running/activeWorkerTid state controls shutdown; ignore interrupts.
+            }
+            long elapsedMillis = (System.nanoTime() - start) / 1_000_000L;
+            remaining -= Math.max(1L, elapsedMillis);
+        }
     }
 
     @Override public void run() {
-        if (Thread.currentThread() != worker) return;
-        long delay = 200;
+        long tid = Thread.currentThread().getId();
+        if (!running || activeWorkerTid != tid) return;
+        maskCurrentThreadEetopIfSafe();
+        long delay = 200L;
         try {
-            while (running) {
+            while (running && activeWorkerTid == tid) {
                 try {
-                    boolean active = requestCapture(false);
-                    if (environment.physicalClient()) active |= requestCapture(true) && clientWorldActive;
-                    // Never wait on the game thread while coordinating retransformation.
-                    drainClasses();
-                    delay = active ? 200 : 1000;
+                    boolean active = scanAndSubmitDirect();
+                    delay = active ? 200L : 1000L;
                 } catch (Throwable failure) {
                     logFailure("Entity-storage worker round failed", failure);
-                    delay = Math.min(5000, Math.max(500, delay * 2));
+                    delay = Math.min(5000L, Math.max(500L, delay * 2L));
                 }
                 ClassReflectionUtil.removeCachedReflectionData(HiddenThreads.sporeThreadClass);
-                synchronized (wakeup) {
-                    if (running) try { wakeup.wait(delay); } catch (InterruptedException ignored) { /* Explicit state stops us. */ }
-                }
+                sleepUninterruptibly(delay, tid);
             }
         } finally {
             synchronized (this) {
-                if (worker == Thread.currentThread()) { worker = null; running = false; }
+                if (activeWorkerTid == tid) {
+                    activeWorkerTid = 0L;
+                    running = false;
+                }
             }
         }
     }
 
-    @Override public void stop() {
+    @Override public synchronized void stop() {
         running = false;
-        serverCapture.clear();
-        clientCapture.clear();
-        synchronized (wakeup) { wakeup.notifyAll(); }
+        activeWorkerTid = 0L;
     }
+
     @Override public boolean isRunning() { return running; }
     @Override public boolean isInstalled() { return installed; }
+    @Override public boolean isUsingVmRedefine() { return useVmRedefine; }
     @Override public synchronized int workerStarts() { return workerStarts; }
     @Override public StorageClassStatus status(Class<?> type) { synchronized (states) { return states.get(type); } }
 

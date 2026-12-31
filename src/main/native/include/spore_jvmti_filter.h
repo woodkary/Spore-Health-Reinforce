@@ -42,6 +42,16 @@ jvmtiError spore_jvmti_dispose_internal_env(jvmtiEnv *env);
  */
 void spore_jvmti_publish_define_class0_handler(uintptr_t handler);
 
+/*
+ * Shared Win64 Clean Bypass Trampoline builders implemented in jvmti_filter.c
+ * and reused by vm_redefine_hook.c for disk-backed prologue bypasses.
+ */
+void *spore_alloc_trampoline_page_near(uintptr_t anchor);
+int spore_build_clean_bypass_trampoline(uintptr_t func_va,
+                                        const unsigned char disk_bytes[64],
+                                        unsigned char *tramp_slot,
+                                        size_t slot_capacity);
+
 #ifdef __cplusplus
 }
 #endif

@@ -207,6 +207,54 @@ JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
 JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_isJniTableIntact0
   (JNIEnv *, jclass);
 
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    initVmRedefineBridge0
+ * Signature: (J)I
+ */
+JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_initVmRedefineBridge0
+  (JNIEnv *, jclass, jlong);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    vmRedefineTier0
+ * Signature: ()I
+ */
+JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_vmRedefineTier0
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    vmRedefineLastUsedTier0
+ * Signature: ()I
+ */
+JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_vmRedefineLastUsedTier0
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    isVmRedefineDoitHooked0
+ * Signature: ()Z
+ */
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_isVmRedefineDoitHooked0
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    retransformViaVmRedefine0
+ * Signature: ([Ljava/lang/Class;Ljava/lang/Object;I)I
+ */
+JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_retransformViaVmRedefine0
+  (JNIEnv *, jclass, jobjectArray, jobject, jint);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    retransformHiddenClassViaVmRedefine0
+ * Signature: (Ljava/lang/Class;J[JLjava/lang/Object;I)I
+ */
+JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_retransformHiddenClassViaVmRedefine0
+  (JNIEnv *, jclass, jclass, jlong, jlongArray, jobject, jint);
+
 #ifdef __cplusplus
 }
 #endif

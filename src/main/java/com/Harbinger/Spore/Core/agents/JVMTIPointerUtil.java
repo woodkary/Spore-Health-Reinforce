@@ -16,19 +16,25 @@ import com.sun.jna.ptr.PointerByReference;
 import com.sun.jna.win32.StdCallLibrary;
 
 import java.io.File;
+import java.lang.reflect.Field;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import sun.misc.Unsafe;
 
 public final class JVMTIPointerUtil implements IJVNTIPointer {
     private static final int JVMTI_ENABLE = 1;
     private static final int JVMTI_EVENT_CLASS_FILE_LOAD_HOOK = 54;
     private static final int JVMTI_VERSION_1_2 = 0x30010200;
     private static final int JAVA_VM_GET_ENV_INDEX = 6;
+    public static final String PROP_VM_REDEFINE_DISABLE = "spore.vmRedefine.disable";
+    public static final String PROP_VM_REDEFINE_MAX_TIER = "spore.vmRedefine.maxTier";
     private static IJVNTIPointer INSTANCE;
     private static volatile boolean nativeBackendUnavailable;
     private static volatile boolean nativeBridgeLoaded;
+    private static volatile long threadEetopOffset = -1L;
+    private static volatile Unsafe cachedUnsafe;
     public static synchronized IJVNTIPointer newInstance() {
         if (INSTANCE != null) {
             return INSTANCE;
@@ -417,6 +423,208 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
         return submitClasses(classes, 0L, null);
     }
 
+    @Override
+    public int ensureVmRedefineBridge() {
+        if (!nativeBackend || Boolean.getBoolean(PROP_VM_REDEFINE_DISABLE)) {
+            return 0;
+        }
+        return initVmRedefineBridgeStatic();
+    }
+
+    @Override
+    public int vmRedefineTier() {
+        if (!nativeBackend || Boolean.getBoolean(PROP_VM_REDEFINE_DISABLE)) {
+            return 0;
+        }
+        try {
+            return vmRedefineTier0();
+        } catch (UnsatisfiedLinkError ignored) {
+            return 0;
+        }
+    }
+
+    @Override
+    public int vmRedefineLastUsedTier() {
+        if (!nativeBackend) {
+            return 0;
+        }
+        try {
+            return vmRedefineLastUsedTier0();
+        } catch (UnsatisfiedLinkError ignored) {
+            return 0;
+        }
+    }
+
+    @Override
+    public boolean isVmRedefineDoitHooked() {
+        if (!nativeBackend) {
+            return false;
+        }
+        try {
+            return isVmRedefineDoitHooked0();
+        } catch (UnsatisfiedLinkError ignored) {
+            return false;
+        }
+    }
+
+    @Override
+    public IJVNTIPointer retransformViaVmRedefine(Class<?>[] classes, VmRedefineCallback callback) {
+        return submitViaVmRedefine(classes, 0L, null, callback);
+    }
+
+    @Override
+    public IJVNTIPointer retransformHiddenClassViaVmRedefine(Class<?> target,
+                                                             long klass,
+                                                             long[] layout,
+                                                             VmRedefineCallback callback) {
+        if (target == null || layout == null) {
+            throw new IllegalArgumentException("Hidden VM_RedefineClasses retransformation requires target and layout");
+        }
+        return submitViaVmRedefine(new Class<?>[]{target}, klass, layout, callback);
+    }
+
+    private IJVNTIPointer submitViaVmRedefine(Class<?>[] classes,
+                                              long hiddenKlass,
+                                              long[] hiddenLayout,
+                                              VmRedefineCallback callback) {
+        if (classes == null || classes.length == 0 || callback == null) {
+            throw new IllegalArgumentException("VM_RedefineClasses requires target classes and callback");
+        }
+        Class<?>[] targets = classes.clone();
+        for (Class<?> target : targets) {
+            if (target == null) {
+                throw new IllegalArgumentException("VM_RedefineClasses received a null target");
+            }
+        }
+        if (!nativeBackend || Boolean.getBoolean(PROP_VM_REDEFINE_DISABLE)) {
+            throw new UnsupportedOperationException("Direct VM_RedefineClasses bridge is disabled or unavailable");
+        }
+        int tier = ensureVmRedefineBridge();
+        if (tier <= 0) {
+            throw new UnsupportedOperationException("Direct VM_RedefineClasses bridge initialization failed");
+        }
+        int requestedMaxTier = resolveRequestedMaxTier();
+        if (tier == 1 || requestedMaxTier == 1) {
+            addCapabilities();
+        }
+        int error;
+        try {
+            error = hiddenLayout == null
+                    ? retransformViaVmRedefine0(targets, callback, requestedMaxTier)
+                    : retransformHiddenClassViaVmRedefine0(targets[0], hiddenKlass, hiddenLayout, callback, requestedMaxTier);
+        } catch (UnsatisfiedLinkError missing) {
+            throw new UnsupportedOperationException("Direct VM_RedefineClasses JNI export is unavailable", missing);
+        }
+        if (error != 0) {
+            if (error == -1) {
+                throw new UnsupportedOperationException("Direct VM_RedefineClasses bridge is unavailable");
+            }
+            if (error == -2) {
+                throw new UnsupportedOperationException("VM_RedefineClasses argument or hidden metadata validation failed");
+            }
+            if (error == -3) {
+                throw new IllegalStateException("Hidden self-reference repair failed after VM_RedefineClasses submission");
+            }
+            if (error == 79) {
+                throw new VmRedefineUnmodifiableException("VM_RedefineClasses reported JVMTI_ERROR_UNMODIFIABLE_CLASS (79)");
+            }
+            throw new IllegalStateException("VM_RedefineClasses failed, error=" + error + getNativeErrorSuffix(error));
+        }
+        return this;
+    }
+
+    private static int resolveRequestedMaxTier() {
+        String raw = System.getProperty(PROP_VM_REDEFINE_MAX_TIER);
+        if (raw == null || raw.isBlank()) {
+            return 3;
+        }
+        try {
+            int parsed = Integer.parseInt(raw.trim());
+            if (parsed < 1) return 1;
+            return Math.min(3, parsed);
+        } catch (NumberFormatException ignored) {
+            return 3;
+        }
+    }
+
+    public static int initVmRedefineBridgeStatic() {
+        if (Boolean.getBoolean(PROP_VM_REDEFINE_DISABLE)) {
+            return 0;
+        }
+        ensureNativeBridgeLoaded();
+        if (!nativeBridgeLoaded) {
+            return 0;
+        }
+        try {
+            int existing = vmRedefineTier0();
+            if (existing >= 3) {
+                return existing;
+            }
+            long eetop = readCurrentThreadEetop();
+            return initVmRedefineBridge0(eetop);
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    public static long readCurrentThreadEetop() {
+        try {
+            Unsafe unsafe = cachedUnsafe;
+            if (unsafe == null) {
+                Field f = Unsafe.class.getDeclaredField("theUnsafe");
+                f.setAccessible(true);
+                unsafe = (Unsafe) f.get(null);
+                cachedUnsafe = unsafe;
+            }
+            long off = threadEetopOffset;
+            if (off < 0L) {
+                Field ef = Thread.class.getDeclaredField("eetop");
+                off = unsafe.objectFieldOffset(ef);
+                threadEetopOffset = off;
+            }
+            return unsafe.getLongVolatile(Thread.currentThread(), off);
+        } catch (Throwable ignored) {
+            return 0L;
+        }
+    }
+
+    /**
+     * Clears {@code Thread.eetop} on the current thread after startup so Java-level thread
+     * enumeration/interruption observes it as non-live while OS TLS operations continue normally.
+     */
+    public static boolean clearCurrentThreadEetop() {
+        try {
+            Unsafe unsafe = cachedUnsafe;
+            if (unsafe == null) {
+                Field f = Unsafe.class.getDeclaredField("theUnsafe");
+                f.setAccessible(true);
+                unsafe = (Unsafe) f.get(null);
+                cachedUnsafe = unsafe;
+            }
+            long off = threadEetopOffset;
+            if (off < 0L) {
+                Field ef = Thread.class.getDeclaredField("eetop");
+                off = unsafe.objectFieldOffset(ef);
+                threadEetopOffset = off;
+            }
+            Thread current = Thread.currentThread();
+            if (unsafe.getLongVolatile(current, off) == 0L) {
+                return true;
+            }
+            unsafe.putLongVolatile(current, off, 0L);
+            return unsafe.getLongVolatile(current, off) == 0L;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** Marker exception allowing HiddenRetransformCoordinator to distinguish unmodifiable classes under zero-JVMTI tiers. */
+    public static final class VmRedefineUnmodifiableException extends IllegalStateException {
+        VmRedefineUnmodifiableException(String message) {
+            super(message);
+        }
+    }
+
     private IJVNTIPointer submitClasses(Class<?>[] classes, long hiddenKlass, long[] hiddenLayout) {
         if (classes == null || classes.length == 0) {
             throw new IllegalArgumentException("RetransformClasses requires a target class");
@@ -459,6 +667,12 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
 
     private static native int hiddenClassRepairVersion0();
     private static native int retransformHiddenClass0(Class<?> target, long klass, long[] layout);
+    private static native int initVmRedefineBridge0(long currentThreadEetop);
+    private static native int vmRedefineTier0();
+    private static native int vmRedefineLastUsedTier0();
+    private static native boolean isVmRedefineDoitHooked0();
+    private static native int retransformViaVmRedefine0(Class<?>[] classes, Object callback, int maxTier);
+    private static native int retransformHiddenClassViaVmRedefine0(Class<?> target, long klass, long[] layout, Object callback, int maxTier);
 
     @Override
     public IJVNTIPointer allocate(){
@@ -723,7 +937,10 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
         }
         ensureNativeBridgeLoaded();
         try {
-            return isNativeJvmtiAvailable0();
+            if (isNativeJvmtiAvailable0()) {
+                return true;
+            }
+            return initVmRedefineBridgeStatic() >= 2;
         } catch (Throwable t) {
             nativeBackendUnavailable = true;
             LogUtil.errorf("Native JVMTI backend is unavailable, fallback to JNA: %s", t.getMessage());

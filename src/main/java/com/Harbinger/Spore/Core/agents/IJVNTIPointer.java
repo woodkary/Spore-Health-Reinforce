@@ -76,6 +76,42 @@ public interface IJVNTIPointer {
     /** Returns true if current JNIEnv function pointers remain inside jvm.dll. */
     default boolean isJniTableIntact() { return true; }
 
+    /** Callback invoked directly by the VM_RedefineClasses bridge (no JVMTI ClassFileLoadHook). */
+    @FunctionalInterface
+    interface VmRedefineCallback {
+        byte[] transformForVmRedefine(Class<?> targetClass, byte[] classfileBuffer);
+    }
+
+    /**
+     * Initializes (if needed) and returns the active VM_RedefineClasses bridge tier:
+     * 0 = unavailable, 1 = Point 1 (JVMTI trigger + vtable[1]),
+     * 2 = Tier A (zero-JVMTI unwrapped member + VMThread::execute),
+     * 3 = Tier B (zero-JVMTI Clean-Bypass-Trampoline + shadow vtable clean_doit).
+     */
+    default int ensureVmRedefineBridge() { return 0; }
+
+    /** Returns the highest initialized VM_RedefineClasses tier (0..3). */
+    default int vmRedefineTier() { return 0; }
+
+    /** Returns the tier actually used by the latest VM_RedefineClasses submission on this thread. */
+    default int vmRedefineLastUsedTier() { return 0; }
+
+    /** Diagnostic: true if VM_RedefineClasses::doit (vtable[0]) differs from on-disk jvm.dll. */
+    default boolean isVmRedefineDoitHooked() { return false; }
+
+    /** Submits a batch of ordinary classes directly through VM_RedefineClasses without JVMTI CFLH. */
+    default IJVNTIPointer retransformViaVmRedefine(Class<?>[] classes, VmRedefineCallback callback) {
+        throw new UnsupportedOperationException("Direct VM_RedefineClasses bridge is unavailable");
+    }
+
+    /** Submits a single hidden class (inside coordinator's open window) directly through VM_RedefineClasses. */
+    default IJVNTIPointer retransformHiddenClassViaVmRedefine(Class<?> target,
+                                                              long klass,
+                                                              long[] layout,
+                                                              VmRedefineCallback callback) {
+        throw new UnsupportedOperationException("Direct VM_RedefineClasses hidden bridge is unavailable");
+    }
+
     /** Called only inside the shared coordinator's verified, single-class window. */
     default IJVNTIPointer retransformHiddenClass(Class<?> target, long klass, long[] layout) {
         throw new UnsupportedOperationException("Native hidden self-reference repair is unavailable");
