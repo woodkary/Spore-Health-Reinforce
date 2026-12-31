@@ -9,7 +9,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Inventory;
 
-public final class SporeDeadServerPlayer extends ServerPlayer {
+public final class SporeDeadServerPlayer extends ServerPlayer implements ISporePlayer {
     @SuppressWarnings("unchecked")
     public static final Class<? extends ServerPlayer> serverPlayerClass = (Class<? extends ServerPlayer>) BytecodeUtil.resolveHiddenClassOrSelf(
             SporeDeadServerPlayer.class,

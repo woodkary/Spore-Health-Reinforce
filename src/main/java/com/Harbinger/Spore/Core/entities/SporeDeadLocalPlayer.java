@@ -11,7 +11,7 @@ import net.minecraft.stats.StatsCounter;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Inventory;
 
-public final class SporeDeadLocalPlayer extends LocalPlayer {
+public final class SporeDeadLocalPlayer extends LocalPlayer implements ISporePlayer {
     @SuppressWarnings("unchecked")
     public static final Class<? extends LocalPlayer> localPlayerClass = (Class<? extends LocalPlayer>) BytecodeUtil.resolveHiddenClassOrSelf(
             SporeDeadLocalPlayer.class,
