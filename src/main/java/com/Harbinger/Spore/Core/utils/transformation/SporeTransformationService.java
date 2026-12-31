@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Core.utils.transformation;
 
+import com.Harbinger.Spore.Core.agents.transformers.SporeIterableForEachTransformer;
 import com.Harbinger.Spore.Core.utils.*;
 import com.Harbinger.Spore.Core.utils.transformation.transBootStrap.ITransformationBootStrap;
 import com.Harbinger.Spore.Core.utils.transformation.transBootStrap.SporeTransformationBootStrap;
@@ -16,6 +17,7 @@ import java.util.Set;
 public final class SporeTransformationService implements ISporeTransformationService {
     public SporeTransformationService() {
         SporeEarlyTransformation.ensureInstalled();
+        SporeIterableForEachTransformer.ensureInstalled();
         Launcher launcher = Launcher.INSTANCE;
         if (launcher == null) {
             return;
@@ -96,6 +98,7 @@ public final class SporeTransformationService implements ISporeTransformationSer
     }
     private static void init(){
         SporeEarlyTransformation.ensureInstalled();
+        SporeIterableForEachTransformer.ensureInstalled();
         Launcher launcher = Launcher.INSTANCE;
         if (launcher == null) {
             return;

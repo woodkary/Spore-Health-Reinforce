@@ -19,6 +19,7 @@ public interface IEntityStorageHooks {
     boolean shouldFilter(Object value);
     boolean shouldRejectEntityAccess(Object value);
     boolean shouldFilterConsumed(Object value);
+    boolean shouldFilterEntityElement(Object value);
     boolean shouldRejectMultiMapElement(Object storage, Object value);
     Object filterEntityResult(Object value);
     Object entityForRemoval(Object lookup, int id);
@@ -29,6 +30,8 @@ public interface IEntityStorageHooks {
     <T> Stream<T> filterStream(Stream<T> source);
     <T> Consumer<T> filterConsumer(Consumer<T> consumer);
     <T> Consumer<T> wrapConsumer(Consumer<T> consumer);
+    <T> Consumer<T> filterEntityConsumer(Consumer<T> consumer);
+    void forEachFiltered(Iterable<?> iterable, Consumer<Object> action);
     <T> AbortableIterationConsumer<T> filterAbortableConsumer(AbortableIterationConsumer<T> consumer);
     <T> AbortableIterationConsumer<T> wrapAbortableConsumer(AbortableIterationConsumer<T> consumer);
     <T> Predicate<T> filterPredicate(Predicate<T> predicate);

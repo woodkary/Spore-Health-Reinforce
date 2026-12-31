@@ -50,6 +50,7 @@ public final class EntityStorageHooksRuntime implements IEntityStorageHooks {
                 SporeEntitySection.class, ProtectedClassInstanceMultiMap.class,
                 EntityStorageFields.class, EntityStorageTickScopes.class, EntityStorageGameTickAction.class,
                 EntityStorageViews.VisiblePredicate.class, EntityStorageViews.FilteringConsumer.class,
+                EntityStorageViews.EntityFilteringConsumer.class,
                 EntityStorageViews.FilteringAbortableConsumer.class, EntityStorageViews.FilteringIterable.class,
                 EntityStorageViews.FilteringIterator.class, EntityStorageViews.FilteringObjectIterator.class,
                 EntityStorageViews.VisibleList.class, EntityStorageViews.VisibleCollection.class,
@@ -75,6 +76,26 @@ public final class EntityStorageHooksRuntime implements IEntityStorageHooks {
     @Override public boolean shouldFilterConsumed(Object value) {
         return value == null || value instanceof Entity entity && entity.isRemoved()
                 || shouldRejectEntityAccess(value);
+    }
+
+    @Override public boolean shouldFilterEntityElement(Object value) {
+        if (value == null) return false;
+        if (!EntityStorageRecursionGuard.enter(EntityStorageRecursionGuard.Phase.ENTITY_ELEMENT_FILTER)) {
+            return false;
+        }
+        try {
+            if (value instanceof Entity entity) {
+                return shouldFilter(entity);
+            }
+            if (value instanceof ChunkMap.TrackedEntity tracked) {
+                return shouldFilter(tracked);
+            }
+            return false;
+        } catch (Throwable ignored) {
+            return false;
+        } finally {
+            EntityStorageRecursionGuard.exit(EntityStorageRecursionGuard.Phase.ENTITY_ELEMENT_FILTER);
+        }
     }
 
     @Override public boolean shouldRejectMultiMapElement(Object storage, Object value) {
@@ -125,6 +146,17 @@ public final class EntityStorageHooksRuntime implements IEntityStorageHooks {
     }
 
     @Override public <T> Consumer<T> wrapConsumer(Consumer<T> consumer) { return filterConsumer(consumer); }
+
+    @Override public <T> Consumer<T> filterEntityConsumer(Consumer<T> consumer) {
+        return consumer == null || consumer instanceof EntityStorageViews.EntityFilteringConsumer<?> ? consumer
+                : new EntityStorageViews.EntityFilteringConsumer<>(this, consumer);
+    }
+
+    @Override public void forEachFiltered(Iterable<?> iterable, Consumer<Object> action) {
+        Objects.requireNonNull(iterable);
+        Objects.requireNonNull(action);
+        iterable.forEach(filterEntityConsumer(action));
+    }
 
     @Override public <T> AbortableIterationConsumer<T> filterAbortableConsumer(AbortableIterationConsumer<T> consumer) {
         return consumer == null || consumer instanceof EntityStorageViews.FilteringAbortableConsumer<?> ? consumer

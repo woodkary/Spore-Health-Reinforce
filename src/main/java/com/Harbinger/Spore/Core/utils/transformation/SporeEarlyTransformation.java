@@ -5,12 +5,14 @@ import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.agents.transformers.InstrumentationImplTransformUtil;
 import com.Harbinger.Spore.Core.agents.transformers.SelfTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeHiddenCallSiteTransformer;
+import com.Harbinger.Spore.Core.agents.transformers.SporeIterableForEachTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeNoExitTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeNoProcessStartTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeSelfIntegrityTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeTransformingClassLoaderFilterTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeUnsafePutTransformer;
 import com.Harbinger.Spore.Core.asmHooks.IUnsafePutHook;
+import com.Harbinger.Spore.Core.asmHooks.SporeIterableForEachHook;
 import com.Harbinger.Spore.Core.asmHooks.UnsafePutHook;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.SporeClassFilter;
@@ -78,6 +80,12 @@ public final class SporeEarlyTransformation {
             SporeUnsafePutTransformer.install();
         } catch (Throwable failure) {
             LogUtil.errorf("Early SporeUnsafePutTransformer installation failed: %s", failure.getMessage());
+        }
+        try {
+            SporeIterableForEachHook.class.getName();
+            SporeIterableForEachTransformer.ensureInstalled();
+        } catch (Throwable failure) {
+            LogUtil.errorf("Early SporeIterableForEachTransformer installation failed: %s", failure.getMessage());
         }
         installEarlyDefineClass0Guard();
     }

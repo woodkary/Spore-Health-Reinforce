@@ -15,6 +15,7 @@ public enum StorageRole {
     SERVER_LEVEL("net/minecraft/server/level/ServerLevel"),
     CLIENT_LEVEL("net/minecraft/client/multiplayer/ClientLevel"),
     SELECTOR("net/minecraft/commands/arguments/selector/EntitySelector"),
+    ENTITY_LIST_COMMAND("net/minecraftforge/server/command/EntityCommand$EntityListCommand"),
     EXTERNAL_GETTER(""),
     SERVER("net/minecraft/server/MinecraftServer"),
     CLIENT("net/minecraft/client/Minecraft");

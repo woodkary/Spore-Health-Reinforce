@@ -3,10 +3,12 @@ package com.Harbinger.Spore;
 import com.Harbinger.Spore.Core.*;
 import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
+import com.Harbinger.Spore.Core.agents.transformers.SporeIterableForEachTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeLivingEntityHealthTransformerBootstrap;
 import com.Harbinger.Spore.Core.agents.transformers.SporeNoOpInstanceTransformer;
 import com.Harbinger.Spore.Core.asmHooks.CustomDeathTimeManager;
 import com.Harbinger.Spore.Core.asmHooks.MobGetTargetHook;
+import com.Harbinger.Spore.Core.asmHooks.SporeIterableForEachGameBridge;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.RenderKlasses.RendererClasses;
@@ -49,6 +51,7 @@ public class Spore {
     static {
         initHookClass();
         SporeEarlyTransformation.ensureInstalled();
+        SporeIterableForEachTransformer.ensureInstalled();
     }
     public  static Spore instance;
     public static final String MODID = "spore";
@@ -74,6 +77,7 @@ public class Spore {
     public Spore()
     {
         SporeEarlyTransformation.ensureInstalled();
+        SporeIterableForEachTransformer.ensureInstalled();
         instance = this;
         final IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, SConfig.DATAGEN_SPEC ,DATA_ID);
@@ -134,6 +138,8 @@ public class Spore {
     }
     public void commonSetup(FMLCommonSetupEvent event) {
         SporePacketHandler.registerPackets();
+        SporeIterableForEachTransformer.ensureInstalled();
+        SporeIterableForEachGameBridge.installEntityFilter();
         SporeLivingEntityHealthTransformerBootstrap.INSTANCE.installAndRetransform();
         com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageRetransformUtil.INSTANCE.installAndStart();
         if(ModList.get().isLoaded("omnimobs")) {

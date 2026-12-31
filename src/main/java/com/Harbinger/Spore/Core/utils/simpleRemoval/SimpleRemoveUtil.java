@@ -747,6 +747,12 @@ public final class SimpleRemoveUtil implements ISimpleRemoval, BiConsumer<Dynami
         }
         ClassReflectionUtil.removeCachedReflectionData(UTIL_CLASS);
         ClassReflectionUtil.removeCachedReflectionData(SimpleRemoveUtil.class);
+        if (!ClassUtil.isHiddenOrFallbackCopy(SimpleRemoveUtil.class)) {
+            try {
+                com.Harbinger.Spore.Core.asmHooks.SporeIterableForEachGameBridge.installEntityFilter();
+            } catch (Throwable ignored) {
+            }
+        }
     }
     static final class EntityListConsumer<T extends EntityAccess> implements Consumer<Entity> {
         private static final Class<? extends Consumer<Entity>> consumerClass= (Class<? extends Consumer<Entity>>) BytecodeUtil.resolveHiddenClassOrSelf(

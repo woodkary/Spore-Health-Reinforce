@@ -40,6 +40,20 @@ public final class EntityStorageViews {
         }
     }
 
+    public static final class EntityFilteringConsumer<T> implements Consumer<T> {
+        private final IEntityStorageHooks hooks;
+        private final Consumer<T> delegate;
+
+        public EntityFilteringConsumer(IEntityStorageHooks hooks, Consumer<T> delegate) {
+            this.hooks = hooks;
+            this.delegate = Objects.requireNonNull(delegate);
+        }
+
+        @Override public void accept(T value) {
+            if (!hooks.shouldFilterEntityElement(value)) delegate.accept(value);
+        }
+    }
+
     public static final class FilteringAbortableConsumer<T> implements AbortableIterationConsumer<T> {
         private final IEntityStorageHooks hooks;
         private final AbortableIterationConsumer<T> delegate;

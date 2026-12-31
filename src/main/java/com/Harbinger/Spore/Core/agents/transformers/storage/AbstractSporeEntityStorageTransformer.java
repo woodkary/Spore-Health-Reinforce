@@ -109,7 +109,7 @@ public abstract class AbstractSporeEntityStorageTransformer implements ISporeEnt
 
     private boolean patch(ClassNode owner, MethodNode method, StorageHierarchy hierarchy, StorageQueryPlan queryPlan) throws AnalyzerException {
         boolean queryHost = queryPlan != null && queryPlan.isHost(method);
-        if ((method.access & ACC_STATIC) != 0 && !queryHost) return false;
+        if ((method.access & ACC_STATIC) != 0 && !queryHost && role != StorageRole.ENTITY_LIST_COMMAND) return false;
         return switch (role) {
             case MULTI_MAP -> patchMultiMap(method);
             case SECTION -> patchSection(method);
@@ -125,6 +125,7 @@ public abstract class AbstractSporeEntityStorageTransformer implements ISporeEnt
             case SERVER_LEVEL -> patchServerLevel(owner, method, hierarchy, queryHost, queryPlan);
             case CLIENT_LEVEL -> patchClientLevel(method, hierarchy);
             case SELECTOR -> patchSelector(method);
+            case ENTITY_LIST_COMMAND -> patchEntityListCommand(method, hierarchy);
             case SERVER -> matches(method, "(Ljava/util/function/BooleanSupplier;)V", "tickServer", "m_5705_")
                     && tickScope(method, false);
             case CLIENT -> matches(method, "()V", "tick", "m_91398_") && tickScope(method, true);
@@ -505,6 +506,50 @@ public abstract class AbstractSporeEntityStorageTransformer implements ISporeEnt
                 method.instructions.insertBefore(call, hook(method, "filterConsumer", "(" + consumer + ")" + consumer));
             }
         }
+    }
+
+    private boolean patchEntityListCommand(MethodNode method, StorageHierarchy hierarchy) {
+        if ("<init>".equals(method.name) || "<clinit>".equals(method.name)) return false;
+        boolean changed = false;
+        String forEachHookDesc = "(" + iterable + consumer + ")V";
+        for (AbstractInsnNode instruction : method.instructions.toArray()) {
+            if (!(instruction instanceof MethodInsnNode call)) continue;
+            int opcode = call.getOpcode();
+            boolean isIterableForEach = (opcode == INVOKEINTERFACE || opcode == INVOKEVIRTUAL)
+                    && "forEach".equals(call.name)
+                    && call.desc.equals("(" + consumer + ")V")
+                    && ("java/lang/Iterable".equals(call.owner) || hierarchy.inherits(call.owner, "java/lang/Iterable"));
+            boolean isEarlyHookForEach = opcode == INVOKESTATIC
+                    && "com/Harbinger/Spore/Core/asmHooks/SporeIterableForEachHook".equals(call.owner)
+                    && "forEach".equals(call.name)
+                    && forEachHookDesc.equals(call.desc);
+            if (!isIterableForEach && !isEarlyHookForEach) continue;
+            method.instructions.insertBefore(call, hook(method, "forEachFiltered", forEachHookDesc));
+            method.instructions.remove(call);
+            changed = true;
+        }
+        // Anti-CPV-inline guard: if an external load-time redirect (e.g. CPV IterableMixin unwrap=true)
+        // already inlined Iterable.forEach before retransform, guard every single-Entity void callback/lambda
+        // entry (such as lambda$execute$8(Map, Entity)) directly at HEAD.
+        if (Type.getReturnType(method.desc).getSort() == Type.VOID) {
+            Type[] argTypes = Type.getArgumentTypes(method.desc);
+            int entityArgIndex = -1;
+            int entityArgCount = 0;
+            for (int index = 0; index < argTypes.length; index++) {
+                if (argTypes[index].getSort() == Type.OBJECT
+                        && hierarchy.inherits(argTypes[index].getInternalName(), "net/minecraft/world/entity/Entity")) {
+                    entityArgIndex = index;
+                    entityArgCount++;
+                }
+            }
+            if (entityArgCount == 1) {
+                InsnList prefix = new InsnList();
+                guardArgument(prefix, method, entityArgIndex, "shouldFilterEntityElement");
+                method.instructions.insert(prefix);
+                changed = true;
+            }
+        }
+        return changed;
     }
 
     private void guardTrackedCalls(MethodNode method, StorageHierarchy hierarchy) {

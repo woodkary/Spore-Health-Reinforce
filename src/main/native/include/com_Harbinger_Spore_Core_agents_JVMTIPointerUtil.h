@@ -169,6 +169,30 @@ JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
 
 /*
  * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    installDefineClassTransformerHook0
+ * Signature: (Lcom/Harbinger/Spore/Core/agents/JVMTIPointerUtil;Ljava/lang/String;)Z
+ */
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_installDefineClassTransformerHook0
+  (JNIEnv *, jclass, jobject, jstring);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    isDefineClassTransformerHookInstalled0
+ * Signature: ()Z
+ */
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_isDefineClassTransformerHookInstalled0
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    getOrInitSharedIterableFilterHolder0
+ * Signature: (Ljava/lang/Object;)Ljava/lang/Object;
+ */
+JNIEXPORT jobject JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_getOrInitSharedIterableFilterHolder0
+  (JNIEnv *, jclass, jobject);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
  * Method:    inspectLookupDefineClassHook0
  * Signature: ()I
  */

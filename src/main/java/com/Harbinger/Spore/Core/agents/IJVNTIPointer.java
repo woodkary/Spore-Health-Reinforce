@@ -44,6 +44,22 @@ public interface IJVNTIPointer {
 
     default boolean isDefineClassFilterInstalled() { return false; }
 
+    /**
+     * Registers a {@link SelfTransformer} on the native java.dll IAT hooks for
+     * {@code JVM_DefineClassWithSource} and {@code JVM_LookupDefineClass} (JVMTI-independent).
+     */
+    default boolean addDefineClassTransformer(Class<?> registrationKey, SelfTransformer transformer) {
+        return addDefineClassTransformer(registrationKey, transformer, null);
+    }
+
+    default boolean addDefineClassTransformer(Class<?> registrationKey,
+                                              SelfTransformer transformer,
+                                              String requiredAsciiHint) {
+        return false;
+    }
+
+    default boolean isDefineClassTransformerHookInstalled() { return false; }
+
     /** Re-asserts ClassFileLoadHook notification (DISABLE -> ENABLE) to self-heal silenced JVMTI flags. */
     default boolean reassertClassFileLoadHook() {
         setEventNotificationMode();

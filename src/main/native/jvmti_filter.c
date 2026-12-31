@@ -117,6 +117,16 @@ typedef jclass (JNICALL *spore_jvm_lookup_define_class_fn)(
     jobject classData
 );
 
+#define SPORE_DEFINE_HINT_MAX 32u
+
+typedef struct SporeDefineTransformerSlot {
+    struct SporeDefineTransformerSlot *prev_retired;
+    jobject owner;          /* JNI GlobalRef to JVMTIPointerUtil instance */
+    jmethodID mid;          /* transformDefineClassFromNative(ClassLoader, Class, String, [B)[B */
+    size_t hint_len;        /* 0 = no pre-filter; >0 = required ASCII byte substring */
+    char hint[SPORE_DEFINE_HINT_MAX];
+} SporeDefineTransformerSlot;
+
 typedef struct SporeJvmtiFilterState {
     uint64_t magic;
     uint32_t version;
@@ -160,12 +170,21 @@ typedef struct SporeJvmtiFilterState {
     spore_jvm_define_class_with_source_fn clean_define_with_source;  /* atomic */
     spore_jvm_lookup_define_class_fn clean_lookup_define;            /* atomic */
     void *define_trampoline_page;
+
+    /* Native DefineClass transformer upcall & shared cross-ClassLoader filter holder. */
+    SporeDefineTransformerSlot *define_transformer_slot;             /* atomic, immutable once published */
+    jobject shared_iterable_filter_holder;                           /* atomic JNI GlobalRef */
 } SporeJvmtiFilterState;
 
 static SporeJvmtiFilterState *g_local_state = NULL;        /* atomic cache in this DLL copy */
 static SporeJvmtiFilterSharedHeader *g_local_shm_hdr = NULL; /* atomic cache in this DLL copy */
 static HANDLE g_local_shm_handle = NULL;                   /* keeps file mapping alive in process */
 static volatile int g_probe_sentinel_sink = 0;
+#if defined(_MSC_VER)
+static __declspec(thread) int g_tls_in_define_transform = 0;
+#else
+static _Thread_local int g_tls_in_define_transform = 0;
+#endif
 
 /* Forward declarations of hook functions */
 static jint JNICALL wrapped_GetEnv(JavaVM *vm, void **penv, jint version);
@@ -3818,6 +3837,177 @@ static int define_class_is_protected(const SporePrefixSnapshot *snap,
     return 0;
 }
 
+static int buf_contains_ascii(const unsigned char *buf,
+                              size_t len,
+                              const char *needle,
+                              size_t needle_len)
+{
+    const unsigned char *cursor;
+    const unsigned char *end;
+    unsigned char first;
+
+    if (needle == NULL || needle_len == 0u)
+    {
+        return 1;
+    }
+    if (buf == NULL || len < needle_len)
+    {
+        return 0;
+    }
+    first = (unsigned char)needle[0];
+    cursor = buf;
+    end = buf + (len - needle_len) + 1u;
+    while (cursor < end)
+    {
+        const unsigned char *hit = (const unsigned char *)memchr(cursor, (int)first, (size_t)(end - cursor));
+        if (hit == NULL)
+        {
+            return 0;
+        }
+        if (needle_len == 1u || memcmp(hit + 1, needle + 1, needle_len - 1u) == 0)
+        {
+            return 1;
+        }
+        cursor = hit + 1;
+    }
+    return 0;
+}
+
+static int name_is_synthetic_lambda(const char *name, size_t len)
+{
+    static const char k_lambda[] = "$$Lambda";
+    return buf_contains_ascii((const unsigned char *)name, len, k_lambda, sizeof(k_lambda) - 1u);
+}
+
+static int apply_native_define_transform(JNIEnv *env,
+                                         const SporeJvmtiFilterState *st,
+                                         jobject loader,
+                                         jclass lookup,
+                                         const char *name,
+                                         const jbyte *buf,
+                                         jsize len,
+                                         unsigned char **out_buf,
+                                         jsize *out_len)
+{
+    const SporeDefineTransformerSlot *slot;
+    jstring jname = NULL;
+    jbyteArray in_arr = NULL;
+    jbyteArray out_arr = NULL;
+    unsigned char *copy_buf = NULL;
+    jsize new_len = 0;
+
+    *out_buf = NULL;
+    *out_len = 0;
+
+    if (st == NULL || env == NULL || buf == NULL || len < 16 || g_tls_in_define_transform != 0)
+    {
+        return 0;
+    }
+    slot = __atomic_load_n(&st->define_transformer_slot, __ATOMIC_ACQUIRE);
+    if (slot == NULL || slot->owner == NULL || slot->mid == NULL)
+    {
+        return 0;
+    }
+    /* Fast C-level filter: skip synthetic Lambda proxies and classes missing required ASCII hint. */
+    if (name != NULL && name[0] != '\0' && name_is_synthetic_lambda(name, strlen(name)))
+    {
+        return 0;
+    }
+    if (slot->hint_len > 0u
+        && !buf_contains_ascii((const unsigned char *)buf, (size_t)len, slot->hint, slot->hint_len))
+    {
+        return 0;
+    }
+    if ((*env)->ExceptionCheck(env))
+    {
+        return 0;
+    }
+
+    g_tls_in_define_transform = 1;
+
+    if (name != NULL && name[0] != '\0')
+    {
+        jname = (*env)->NewStringUTF(env, name);
+        if ((*env)->ExceptionCheck(env))
+        {
+            (*env)->ExceptionClear(env);
+            jname = NULL;
+        }
+    }
+
+    in_arr = (*env)->NewByteArray(env, len);
+    if (in_arr == NULL || (*env)->ExceptionCheck(env))
+    {
+        if ((*env)->ExceptionCheck(env))
+        {
+            (*env)->ExceptionClear(env);
+        }
+        goto cleanup;
+    }
+    (*env)->SetByteArrayRegion(env, in_arr, 0, len, buf);
+    if ((*env)->ExceptionCheck(env))
+    {
+        (*env)->ExceptionClear(env);
+        goto cleanup;
+    }
+
+    out_arr = (jbyteArray)(*env)->CallObjectMethod(env, slot->owner, slot->mid,
+                                                   loader, lookup, jname, in_arr);
+    if ((*env)->ExceptionCheck(env))
+    {
+        (*env)->ExceptionClear(env);
+        out_arr = NULL;
+        goto cleanup;
+    }
+    if (out_arr != NULL)
+    {
+        new_len = (*env)->GetArrayLength(env, out_arr);
+        if ((*env)->ExceptionCheck(env))
+        {
+            (*env)->ExceptionClear(env);
+            new_len = 0;
+        }
+        else if (new_len > 0)
+        {
+            copy_buf = (unsigned char *)HeapAlloc(GetProcessHeap(), 0u, (size_t)new_len);
+            if (copy_buf != NULL)
+            {
+                (*env)->GetByteArrayRegion(env, out_arr, 0, new_len, (jbyte *)copy_buf);
+                if ((*env)->ExceptionCheck(env))
+                {
+                    (*env)->ExceptionClear(env);
+                    HeapFree(GetProcessHeap(), 0u, copy_buf);
+                    copy_buf = NULL;
+                    new_len = 0;
+                }
+            }
+        }
+    }
+
+cleanup:
+    if (out_arr != NULL)
+    {
+        (*env)->DeleteLocalRef(env, out_arr);
+    }
+    if (in_arr != NULL)
+    {
+        (*env)->DeleteLocalRef(env, in_arr);
+    }
+    if (jname != NULL)
+    {
+        (*env)->DeleteLocalRef(env, jname);
+    }
+    g_tls_in_define_transform = 0;
+
+    if (copy_buf != NULL && new_len > 0)
+    {
+        *out_buf = copy_buf;
+        *out_len = new_len;
+        return 1;
+    }
+    return 0;
+}
+
 static jclass JNICALL spore_iat_JVM_DefineClassWithSource(JNIEnv *env,
                                                           const char *name,
                                                           jobject loader,
@@ -3844,7 +4034,23 @@ static jclass JNICALL spore_iat_JVM_DefineClassWithSource(JNIEnv *env,
                 __atomic_load_n(&st->orig_define_with_source, __ATOMIC_ACQUIRE);
             if (orig_fn != NULL)
             {
-                return orig_fn(env, name, loader, buf, len, pd, source);
+                unsigned char *mod_buf = NULL;
+                jsize mod_len = 0;
+                const jbyte *effective_buf = buf;
+                jsize effective_len = len;
+                jclass defined;
+
+                if (apply_native_define_transform(env, st, loader, NULL, name, buf, len, &mod_buf, &mod_len))
+                {
+                    effective_buf = (const jbyte *)mod_buf;
+                    effective_len = mod_len;
+                }
+                defined = orig_fn(env, name, loader, effective_buf, effective_len, pd, source);
+                if (mod_buf != NULL)
+                {
+                    HeapFree(GetProcessHeap(), 0u, mod_buf);
+                }
+                return defined;
             }
         }
     }
@@ -3879,7 +4085,23 @@ static jclass JNICALL spore_iat_JVM_LookupDefineClass(JNIEnv *env,
                 __atomic_load_n(&st->orig_lookup_define, __ATOMIC_ACQUIRE);
             if (orig_fn != NULL)
             {
-                return orig_fn(env, lookup, name, buf, len, pd, init, flags, classData);
+                unsigned char *mod_buf = NULL;
+                jsize mod_len = 0;
+                const jbyte *effective_buf = buf;
+                jsize effective_len = len;
+                jclass defined;
+
+                if (apply_native_define_transform(env, st, NULL, lookup, name, buf, len, &mod_buf, &mod_len))
+                {
+                    effective_buf = (const jbyte *)mod_buf;
+                    effective_len = mod_len;
+                }
+                defined = orig_fn(env, lookup, name, effective_buf, effective_len, pd, init, flags, classData);
+                if (mod_buf != NULL)
+                {
+                    HeapFree(GetProcessHeap(), 0u, mod_buf);
+                }
+                return defined;
             }
         }
     }
@@ -4196,6 +4418,178 @@ JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
         return JNI_FALSE;
     }
     return __atomic_load_n(&st->define_filter_installed, __ATOMIC_ACQUIRE) != 0 ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_installDefineClassTransformerHook0
+  (JNIEnv *env, jclass cls, jobject owner, jstring required_ascii_hint)
+{
+    SporeJvmtiFilterState *st;
+    jclass owner_cls = NULL;
+    jmethodID mid = NULL;
+    jobject owner_ref = NULL;
+    SporeDefineTransformerSlot *slot = NULL;
+    SporeDefineTransformerSlot *old_slot = NULL;
+    HANDLE mux = NULL;
+
+    (void)cls;
+
+    if (env == NULL || owner == NULL)
+    {
+        return JNI_FALSE;
+    }
+    st = get_or_init_shared_state();
+    if (st == NULL)
+    {
+        return JNI_FALSE;
+    }
+    owner_cls = (*env)->GetObjectClass(env, owner);
+    if (owner_cls == NULL || (*env)->ExceptionCheck(env))
+    {
+        if ((*env)->ExceptionCheck(env))
+        {
+            (*env)->ExceptionClear(env);
+        }
+        return JNI_FALSE;
+    }
+    mid = (*env)->GetMethodID(env, owner_cls, "transformDefineClassFromNative",
+                              "(Ljava/lang/ClassLoader;Ljava/lang/Class;Ljava/lang/String;[B)[B");
+    (*env)->DeleteLocalRef(env, owner_cls);
+    if (mid == NULL || (*env)->ExceptionCheck(env))
+    {
+        if ((*env)->ExceptionCheck(env))
+        {
+            (*env)->ExceptionClear(env);
+        }
+        return JNI_FALSE;
+    }
+
+    owner_ref = (*env)->NewGlobalRef(env, owner);
+    if (owner_ref == NULL)
+    {
+        return JNI_FALSE;
+    }
+
+    slot = (SporeDefineTransformerSlot *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*slot));
+    if (slot == NULL)
+    {
+        (*env)->DeleteGlobalRef(env, owner_ref);
+        return JNI_FALSE;
+    }
+    slot->owner = owner_ref;
+    slot->mid = mid;
+
+    if (required_ascii_hint != NULL)
+    {
+        const char *utf = (*env)->GetStringUTFChars(env, required_ascii_hint, NULL);
+        if (utf != NULL)
+        {
+            size_t hlen = strlen(utf);
+            if (hlen > 0u && hlen < SPORE_DEFINE_HINT_MAX)
+            {
+                memcpy(slot->hint, utf, hlen);
+                slot->hint[hlen] = '\0';
+                slot->hint_len = hlen;
+            }
+            (*env)->ReleaseStringUTFChars(env, required_ascii_hint, utf);
+        }
+        else if ((*env)->ExceptionCheck(env))
+        {
+            (*env)->ExceptionClear(env);
+        }
+    }
+
+    mux = open_process_mutex();
+    if (!lock_process_mutex(mux))
+    {
+        if (mux != NULL)
+        {
+            CloseHandle(mux);
+        }
+        (*env)->DeleteGlobalRef(env, owner_ref);
+        HeapFree(GetProcessHeap(), 0u, slot);
+        return JNI_FALSE;
+    }
+
+    /* Keep retired slots reachable so concurrent lock-free readers never dereference freed refs. */
+    old_slot = __atomic_load_n(&st->define_transformer_slot, __ATOMIC_ACQUIRE);
+    slot->prev_retired = old_slot;
+    __atomic_store_n(&st->define_transformer_slot, slot, __ATOMIC_RELEASE);
+
+    ReleaseMutex(mux);
+    CloseHandle(mux);
+    return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_isDefineClassTransformerHookInstalled0
+  (JNIEnv *env, jclass cls)
+{
+    SporeJvmtiFilterState *st;
+    const SporeDefineTransformerSlot *slot;
+
+    (void)env;
+    (void)cls;
+
+    st = get_or_init_shared_state();
+    if (st == NULL)
+    {
+        return JNI_FALSE;
+    }
+    slot = __atomic_load_n(&st->define_transformer_slot, __ATOMIC_ACQUIRE);
+    return (slot != NULL && slot->owner != NULL && slot->mid != NULL) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jobject JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_getOrInitSharedIterableFilterHolder0
+  (JNIEnv *env, jclass cls, jobject candidate)
+{
+    SporeJvmtiFilterState *st;
+    jobject existing;
+    HANDLE mux;
+
+    (void)cls;
+
+    if (env == NULL)
+    {
+        return NULL;
+    }
+    st = get_or_init_shared_state();
+    if (st == NULL)
+    {
+        return candidate;
+    }
+    existing = __atomic_load_n(&st->shared_iterable_filter_holder, __ATOMIC_ACQUIRE);
+    if (existing != NULL)
+    {
+        return (*env)->NewLocalRef(env, existing);
+    }
+    if (candidate == NULL)
+    {
+        return NULL;
+    }
+
+    mux = open_process_mutex();
+    if (!lock_process_mutex(mux))
+    {
+        if (mux != NULL)
+        {
+            CloseHandle(mux);
+        }
+        return candidate;
+    }
+
+    existing = __atomic_load_n(&st->shared_iterable_filter_holder, __ATOMIC_ACQUIRE);
+    if (existing == NULL)
+    {
+        jobject gref = (*env)->NewGlobalRef(env, candidate);
+        if (gref != NULL)
+        {
+            __atomic_store_n(&st->shared_iterable_filter_holder, gref, __ATOMIC_RELEASE);
+            existing = gref;
+        }
+    }
+
+    ReleaseMutex(mux);
+    CloseHandle(mux);
+    return existing != NULL ? (*env)->NewLocalRef(env, existing) : candidate;
 }
 
 void spore_jvmti_publish_define_class0_handler(uintptr_t handler)
@@ -4786,6 +5180,32 @@ JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
     (void)env;
     (void)owner;
     return JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_installDefineClassTransformerHook0
+  (JNIEnv *env, jclass cls, jobject owner, jstring required_ascii_hint)
+{
+    (void)env;
+    (void)cls;
+    (void)owner;
+    (void)required_ascii_hint;
+    return JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_isDefineClassTransformerHookInstalled0
+  (JNIEnv *env, jclass cls)
+{
+    (void)env;
+    (void)cls;
+    return JNI_FALSE;
+}
+
+JNIEXPORT jobject JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_getOrInitSharedIterableFilterHolder0
+  (JNIEnv *env, jclass cls, jobject candidate)
+{
+    (void)env;
+    (void)cls;
+    return candidate;
 }
 
 void spore_jvmti_publish_define_class0_handler(uintptr_t handler)

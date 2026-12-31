@@ -47,6 +47,10 @@ public final class EntityStorageRetransformRuntime
         if (!installed) {
             try {
                 environment.prepare();
+                try {
+                    com.Harbinger.Spore.Core.asmHooks.SporeIterableForEachGameBridge.installEntityFilter();
+                } catch (Throwable ignored) {
+                }
                 if (transformers.isEmpty()) {
                     List<ISporeEntityStorageTransformer> created = environment.createTransformers();
                     if (created.isEmpty()) throw new IllegalStateException("No storage transformers");
@@ -380,11 +384,34 @@ public final class EntityStorageRetransformRuntime
                 clientWorldActive = false;
             }
         }
+        if (active) {
+            collectPendingEntityListCommand(candidates);
+        }
         if (!candidates.isEmpty()) {
             resolveResidentFailures(candidates.toArray(new Class<?>[0]));
             submitByLoader(candidates);
         }
         return active;
+    }
+
+    private void collectPendingEntityListCommand(List<Class<?>> candidates) {
+        String name = "net.minecraftforge.server.command.EntityCommand$EntityListCommand";
+        ClassLoader own = getClass().getClassLoader();
+        addIfPendingAnchor(candidates, own, name);
+        ClassLoader context = Thread.currentThread().getContextClassLoader();
+        if (context != own) {
+            addIfPendingAnchor(candidates, context, name);
+        }
+    }
+
+    private void addIfPendingAnchor(List<Class<?>> candidates, ClassLoader loader, String name) {
+        try {
+            Class<?> cls = Class.forName(name, false, loader);
+            if (targets.eligible(cls) && due(cls)) {
+                candidates.add(cls);
+            }
+        } catch (ClassNotFoundException | LinkageError ignored) {
+        }
     }
 
     private void maskCurrentThreadEetopIfSafe() {

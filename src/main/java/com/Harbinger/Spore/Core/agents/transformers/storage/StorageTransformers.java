@@ -17,7 +17,10 @@ public final class StorageTransformers {
             if (resource.equals(StorageRole.GETTER.target())) resource = "net/minecraft/world/level/entity/LevelEntityGetterAdapter";
             try (InputStream input = loader == null ? ClassLoader.getSystemResourceAsStream(resource + ".class")
                     : loader.getResourceAsStream(resource + ".class")) {
-                if (input == null) throw new IllegalStateException("Missing entity-storage prewarm classfile " + resource);
+                if (input == null) {
+                    if (resource.equals(StorageRole.ENTITY_LIST_COMMAND.target())) continue;
+                    throw new IllegalStateException("Missing entity-storage prewarm classfile " + resource);
+                }
                 transformer.transform(loader, resource, input.readAllBytes(), null);
             } catch (java.io.IOException failure) {
                 throw new IllegalStateException("Cannot prepare entity-storage transformer " + transformer.responsibility(), failure);
@@ -58,6 +61,7 @@ public final class StorageTransformers {
                 SporeEntityStorageServerLevelTransformer.class,
                 SporeEntityStorageClientLevelTransformer.class,
                 SporeEntityStorageEntitySelectorTransformer.class,
+                SporeEntityStorageEntityListCommandTransformer.class,
                 SporeEntityStorageExternalGetterTransformer.class,
                 SporeEntityStorageMinecraftServerTransformer.class,
                 SporeEntityStorageMinecraftTransformer.class

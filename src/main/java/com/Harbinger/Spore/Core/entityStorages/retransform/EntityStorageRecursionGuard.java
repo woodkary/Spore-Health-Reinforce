@@ -9,7 +9,8 @@ public final class EntityStorageRecursionGuard {
         GET_ALL,
         ITERATOR,
         ITERATOR_ADVANCE,
-        REBIND
+        REBIND,
+        ENTITY_ELEMENT_FILTER
     }
 
     private static final int PHASE_COUNT = Phase.values().length;

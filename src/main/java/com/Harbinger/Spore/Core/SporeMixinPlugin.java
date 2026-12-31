@@ -3,6 +3,7 @@ package com.Harbinger.Spore.Core;
 import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.agents.transformers.InstrumentationImplTransformUtil;
+import com.Harbinger.Spore.Core.agents.transformers.SporeIterableForEachTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeSelfIntegrityTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeUnsafePutTransformer;
 import com.Harbinger.Spore.Core.asmHooks.HiddenDefineHook;
@@ -117,14 +118,21 @@ public final class SporeMixinPlugin implements IMixinConfigPlugin {
             try {
                 BytecodeUtil.deffineneClazz(classLoader, "com.Harbinger.Spore.Core.asmHooks.IUnsafePutHook");
                 BytecodeUtil.deffineneClazz(classLoader, "com.Harbinger.Spore.Core.asmHooks.UnsafePutHook");
+                BytecodeUtil.deffineneClazz(classLoader, "com.Harbinger.Spore.Core.asmHooks.SporeIterableForEachHook");
             } catch (Throwable e) {
-                LogUtil.errorf("failed to load Unsafe put hook classes, %s", e.getMessage());
+                LogUtil.errorf("failed to load Unsafe put / Iterable forEach hook classes, %s", e.getMessage());
             }
         }
         try {
             SporeUnsafePutTransformer.install();
         } catch (Throwable e) {
             LogUtil.errorf("failed to install Unsafe put transformer, %s", e.getMessage());
+            LogUtil.printStackTrace(e);
+        }
+        try {
+            SporeIterableForEachTransformer.ensureInstalled();
+        } catch (Throwable e) {
+            LogUtil.errorf("failed to install Iterable forEach transformer, %s", e.getMessage());
             LogUtil.printStackTrace(e);
         }
 

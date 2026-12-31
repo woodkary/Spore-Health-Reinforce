@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Core.utils.transformation;
 
+import com.Harbinger.Spore.Core.agents.transformers.SporeIterableForEachTransformer;
 import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.transformation.transBootStrap.ITransformationBootStrap;
@@ -19,6 +20,7 @@ public final class SporeWindowProvider implements ISporeWP {
         if (initialized) return;
         try {
             SporeEarlyTransformation.ensureInstalled();
+            SporeIterableForEachTransformer.ensureInstalled();
             initialized = true;
         } catch (Throwable failure) {
             // Optional provider: the transformation service must retry before publishing plugins.

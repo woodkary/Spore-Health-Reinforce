@@ -21,6 +21,8 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 import sun.misc.Unsafe;
 
 public final class JVMTIPointerUtil implements IJVNTIPointer {
@@ -35,6 +37,7 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
     private static volatile boolean nativeBridgeLoaded;
     private static volatile long threadEetopOffset = -1L;
     private static volatile Unsafe cachedUnsafe;
+    private static volatile AtomicReference<Predicate<Object>> fallbackSharedIterableFilterHolder;
     public static synchronized IJVNTIPointer newInstance() {
         if (INSTANCE != null) {
             return INSTANCE;
@@ -60,6 +63,10 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
     private final boolean nativeBackend;
     private final CopyOnWriteArrayList<SelfTransformer> transformers = new CopyOnWriteArrayList<>();
     private final Map<Class<?>, SelfTransformer> builtInTransformers = new IdentityHashMap<>();
+    private final CopyOnWriteArrayList<SelfTransformer> defineClassTransformers = new CopyOnWriteArrayList<>();
+    private final Map<Class<?>, SelfTransformer> builtInDefineClassTransformers = new IdentityHashMap<>();
+    private String activeDefineClassHint = "";
+    private boolean defineClassHintWidened;
     private final ThreadLocal<RetransformRequest> activeRequest = new ThreadLocal<>();
     private volatile boolean capabilitiesAdded;
     private volatile boolean eventCallbacksSet;
@@ -344,6 +351,120 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
             return false;
         }
         return isNativeDefineClassFilterInstalled();
+    }
+
+    /**
+     * Returns the process-wide shared {@code AtomicReference<Predicate<Object>>} holder used by
+     * {@code SporeIterableForEachHook} across SERVICE/PLUGIN and GAME ClassLoaders.
+     */
+    @SuppressWarnings("unchecked")
+    public static AtomicReference<Predicate<Object>> getOrCreateSharedIterableFilterHolder() {
+        AtomicReference<Predicate<Object>> candidate = fallbackSharedIterableFilterHolder;
+        if (candidate == null) {
+            synchronized (JVMTIPointerUtil.class) {
+                candidate = fallbackSharedIterableFilterHolder;
+                if (candidate == null) {
+                    candidate = new AtomicReference<>();
+                    fallbackSharedIterableFilterHolder = candidate;
+                }
+            }
+        }
+        try {
+            ensureNativeBridgeLoaded();
+            if (nativeBridgeLoaded) {
+                Object shared = getOrInitSharedIterableFilterHolder0(candidate);
+                if (shared instanceof AtomicReference<?> ref) {
+                    AtomicReference<Predicate<Object>> typed = (AtomicReference<Predicate<Object>>) ref;
+                    fallbackSharedIterableFilterHolder = typed;
+                    return typed;
+                }
+            }
+        } catch (UnsatisfiedLinkError ignored) {
+        } catch (Throwable failure) {
+            LogUtil.errorf("Failed to obtain native shared iterable filter holder: %s", failure.getMessage());
+        }
+        return candidate;
+    }
+
+    @Override
+    public synchronized boolean addDefineClassTransformer(Class<?> registrationKey,
+                                                          SelfTransformer transformer,
+                                                          String requiredAsciiHint) {
+        if (!nativeBackend || transformer == null) {
+            return false;
+        }
+        if (registrationKey != null) {
+            SelfTransformer existing = builtInDefineClassTransformers.putIfAbsent(registrationKey, transformer);
+            if (existing != null) {
+                transformer = existing;
+            }
+        }
+        defineClassTransformers.addIfAbsent(transformer);
+        if (requiredAsciiHint == null || requiredAsciiHint.isEmpty()) {
+            defineClassHintWidened = true;
+            activeDefineClassHint = null;
+        } else if (!defineClassHintWidened) {
+            if (activeDefineClassHint != null && activeDefineClassHint.isEmpty()) {
+                activeDefineClassHint = requiredAsciiHint;
+            } else if (!requiredAsciiHint.equals(activeDefineClassHint)) {
+                defineClassHintWidened = true;
+                activeDefineClassHint = null;
+            }
+        }
+        if (!isNativeDefineClassFilterInstalled()) {
+            if (!installNativeDefineClassFilter(com.Harbinger.Spore.Core.utils.SporeProtectedPrefixes.copy())) {
+                return false;
+            }
+        }
+        try {
+            return installDefineClassTransformerHook0(this, defineClassHintWidened ? null : activeDefineClassHint);
+        } catch (UnsatisfiedLinkError missing) {
+            LogUtil.errorf("Native DefineClass transformer hook unavailable in bridge: %s", missing.getMessage());
+            return false;
+        } catch (Throwable failure) {
+            LogUtil.errorf("Failed to install native DefineClass transformer hook: %s", failure.getMessage());
+            return false;
+        }
+    }
+
+    @Override
+    public boolean isDefineClassTransformerHookInstalled() {
+        if (!nativeBackend) {
+            return false;
+        }
+        try {
+            return isDefineClassTransformerHookInstalled0();
+        } catch (UnsatisfiedLinkError missing) {
+            return false;
+        }
+    }
+
+    @SuppressWarnings("unused") // Invoked from native spore_iat_JVM_DefineClassWithSource / JVM_LookupDefineClass
+    byte[] transformDefineClassFromNative(ClassLoader loader,
+                                          Class<?> lookup,
+                                          String className,
+                                          byte[] classfileBuffer) {
+        if (classfileBuffer == null || classfileBuffer.length < 16 || defineClassTransformers.isEmpty()) {
+            return null;
+        }
+        ClassLoader effectiveLoader = loader != null ? loader : (lookup != null ? lookup.getClassLoader() : null);
+        byte[] current = classfileBuffer;
+        boolean modified = false;
+        for (SelfTransformer transformer : defineClassTransformers) {
+            if (transformer == null) {
+                continue;
+            }
+            try {
+                byte[] next = transformer.transformClassByte(effectiveLoader, className, current);
+                if (next != null && next.length > 0) {
+                    current = next;
+                    modified = true;
+                }
+            } catch (Throwable ignored) {
+                // Never abort JVM class definition due to a transformer failure.
+            }
+        }
+        return modified ? current : null;
     }
 
     @Override
@@ -1137,6 +1258,12 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
     private static native boolean installDefineClassFilter0(String[] protectedPrefixes);
 
     private static native boolean isDefineClassFilterInstalled0();
+
+    private static native boolean installDefineClassTransformerHook0(JVMTIPointerUtil owner, String requiredAsciiHint);
+
+    private static native boolean isDefineClassTransformerHookInstalled0();
+
+    private static native Object getOrInitSharedIterableFilterHolder0(Object candidate);
 
     private static native int inspectLookupDefineClassHook0();
 
