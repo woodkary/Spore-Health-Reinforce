@@ -4,7 +4,6 @@ import com.Harbinger.Spore.Core.agents.IJVNTIPointer;
 import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import com.Harbinger.Spore.Core.agents.transformers.SelfTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeHiddenCallSiteTransformer;
-import com.Harbinger.Spore.Core.agents.transformers.SporeHiddenDefineHookTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeLivingEntityDeathTimeTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeLivingEntityEffectApplicationTransformer;
 import com.Harbinger.Spore.Core.agents.transformers.SporeLivingEntityHealthTransformer;
@@ -24,12 +23,9 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.loading.FMLEnvironment;
 
 import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandleInfo;
-import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.security.ProtectionDomain;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -37,24 +33,10 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 public final class HiddenDefineHook implements SelfTransformer {
-    private static final MethodType DEFINE_CLASS0_TYPE = MethodType.methodType(
-            Class.class,
-            ClassLoader.class,
-            Class.class,
-            String.class,
-            byte[].class, int.class, int.class,
-            ProtectionDomain.class,
-            boolean.class,
-            int.class,
-            Object.class
-    );
-    private static volatile MethodHandle hookDefineClass0;
-    private static volatile MethodHandle rawDefineClass0;
     private static volatile MethodHandle findLoadedClass;
     private static volatile MethodHandle findBootstrapClassOrNull;
     private static final ThreadLocal<Boolean> TRANSFORMING_CLASS_BYTES = new ThreadLocal<>();
     private static final ThreadLocal<Boolean> LOADING_ORIGINAL_CLASS = new ThreadLocal<>();
-    private static final ThreadLocal<Boolean> IN_JAVA_DEFINE0_WRAPPER = new ThreadLocal<>();
     public static final SelfTransformer INSTANCE;
     private static final Class<? extends SelfTransformer> UTIL_CLASS;
 
@@ -118,9 +100,8 @@ public final class HiddenDefineHook implements SelfTransformer {
         }
         return modified ? res : null;
     }
-    private static boolean jvmtiInstalled;
-    private static boolean nativeDefineClass0Installed;
-    private static SelfTransformer definitionListener;
+    private static boolean nativeLookupDefineInstalled;
+    private static boolean nativeDefineClass0FallbackInstalled;
     private static final Map<Class<?>, String[]> possibleHiddenToOriginalName =
             Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Class<?>, Class<?>> actualHiddenToOriginal =
@@ -129,24 +110,25 @@ public final class HiddenDefineHook implements SelfTransformer {
             Collections.synchronizedMap(new WeakHashMap<>());
 
     public static synchronized void inspectHiddenDefine() {
-        IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
-        if (jvmti == null) {
-            return;
+        if (!nativeLookupDefineInstalled) {
+            nativeLookupDefineInstalled =
+                    JVMTIPointerUtil.installNativeLookupDefineHook(new NativeLookupDefineBridge());
         }
-        if (!nativeDefineClass0Installed) {
-            nativeDefineClass0Installed = jvmti.installDefineClass0Hook(new NativeDefineClass0Bridge());
-        }
-        if (!jvmtiInstalled) {
-            if (definitionListener == null) {
-                definitionListener = SporeHiddenDefineHookTransformer.newSelfTransformer();
+        if (!nativeLookupDefineInstalled && !nativeDefineClass0FallbackInstalled) {
+            IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
+            if (jvmti != null) {
+                nativeDefineClass0FallbackInstalled =
+                        jvmti.installDefineClass0Hook(new NativeDefineClass0FallbackBridge());
             }
-            jvmti.addTransformer(SporeHiddenDefineHookTransformer.class, definitionListener);
-            jvmtiInstalled = jvmti.isTransformerHookInstalled();
         }
     }
 
+    public static boolean isNativeLookupDefineHookInstalled() {
+        return nativeLookupDefineInstalled;
+    }
+
     public static boolean isNativeDefineClass0Installed() {
-        return nativeDefineClass0Installed;
+        return nativeLookupDefineInstalled || nativeDefineClass0FallbackInstalled;
     }
 
     public static byte[] getObservedHiddenClassBytes(Class<?> clazz) {
@@ -164,26 +146,69 @@ public final class HiddenDefineHook implements SelfTransformer {
         observedHiddenClassBytes.put(clazz, bytes.clone());
     }
 
-    /**
-     * Bytecode-level fallback hook for {@code sun.misc.Unsafe.defineClass} / {@code jdk.internal.misc.Unsafe.defineClass}.
-     */
-    public static byte[] unsafeDefineClassHook(ClassLoader loader, String name, byte[] b, int off, int len) {
-        byte[] sliced = sliceClassBytes(b, off, len);
+    private static byte[] handleBeforeHiddenDefine(ClassLoader loader,
+                                                   Class<?> lookup,
+                                                   String name,
+                                                   byte[] sliced) {
+        if (lookup != null && SporeClassFilter.isOwnInternalName(lookup.getName().replace('.', '/'))) {
+            return null;
+        }
         if (sliced == null || sliced.length == 0) {
-            return b;
+            return null;
         }
-        String internalName = resolveClassName(null, sliced);
-        if (internalName == null && name != null) {
-            internalName = name.replace('.', '/');
+        String className = resolveClassName(lookup, sliced);
+        if (className == null && name != null && !name.isEmpty()) {
+            className = name.replace('.', '/');
         }
-        if (internalName != null && SporeClassFilter.isOwnInternalName(internalName)) {
-            return sliced;
+        if (className != null && SporeClassFilter.isOwnInternalName(className)) {
+            return null;
         }
-        byte[] transformed = transformClassBytes(loader, internalName, sliced);
-        return (transformed != null && transformed.length > 0) ? transformed : sliced;
+        if (className != null && !SporeClassFilter.isInspectableHiddenDefineName(className)) {
+            return null;
+        }
+        ClassLoader effectiveLoader = loader != null ? loader : (lookup == null ? null : lookup.getClassLoader());
+        return transformClassBytes(effectiveLoader, className, sliced);
     }
 
-    static final class NativeDefineClass0Bridge implements IJVNTIPointer.DefineClass0Callback {
+    private static void handleAfterHiddenDefine(Class<?> definedClass,
+                                                String name,
+                                                byte[] sliced) {
+        if (definedClass == null) {
+            return;
+        }
+        String definedInternal = definedClass.getName().replace('.', '/');
+        if (SporeClassFilter.isOwnInternalName(definedInternal)) {
+            return;
+        }
+        String resolved = sliced != null ? resolveClassName(null, sliced) : null;
+        String resolvedBinary = resolved != null ? resolved.replace('/', '.') : name;
+        recordHidden(definedClass, resolvedBinary, name);
+        if (sliced != null && sliced.length > 0 && (definedClass.isHidden() || !SporeClassFilter.isOwnInternalName(definedInternal))) {
+            recordObservedHiddenClassBytes(definedClass, sliced);
+        }
+    }
+
+    static final class NativeLookupDefineBridge implements IJVNTIPointer.LookupDefineCallback {
+        @Override
+        public byte[] onBeforeLookupDefine(Class<?> lookup,
+                                           String name,
+                                           byte[] bytes,
+                                           boolean initialize,
+                                           int flags) {
+            return handleBeforeHiddenDefine(null, lookup, name, bytes);
+        }
+
+        @Override
+        public void onAfterLookupDefine(Class<?> definedClass,
+                                        Class<?> lookup,
+                                        String name,
+                                        byte[] effectiveBytes,
+                                        int flags) {
+            handleAfterHiddenDefine(definedClass, name, effectiveBytes);
+        }
+    }
+
+    static final class NativeDefineClass0FallbackBridge implements IJVNTIPointer.DefineClass0Callback {
         @Override
         public byte[] onBeforeDefine(ClassLoader loader,
                                      Class<?> lookup,
@@ -193,25 +218,7 @@ public final class HiddenDefineHook implements SelfTransformer {
                                      int len,
                                      boolean initialize,
                                      int flags) {
-            if (Boolean.TRUE.equals(IN_JAVA_DEFINE0_WRAPPER.get())) {
-                return null;
-            }
-            if (lookup != null && SporeClassFilter.isOwnInternalName(lookup.getName().replace('.', '/'))) {
-                return null;
-            }
-            byte[] sliced = sliceClassBytes(bytes, off, len);
-            if (sliced == null || sliced.length == 0) {
-                return null;
-            }
-            String className = resolveClassName(lookup, sliced);
-            if (className != null && SporeClassFilter.isOwnInternalName(className)) {
-                return null;
-            }
-            if (className != null && !SporeClassFilter.isInspectableHiddenDefineName(className)) {
-                return null;
-            }
-            ClassLoader effectiveLoader = loader != null ? loader : (lookup == null ? null : lookup.getClassLoader());
-            return transformClassBytes(effectiveLoader, className, sliced);
+            return handleBeforeHiddenDefine(loader, lookup, name, sliceClassBytes(bytes, off, len));
         }
 
         @Override
@@ -220,95 +227,7 @@ public final class HiddenDefineHook implements SelfTransformer {
                                   byte[] effectiveBytes,
                                   int off,
                                   int len) {
-            if (definedClass == null) {
-                return;
-            }
-            String definedInternal = definedClass.getName().replace('.', '/');
-            if (SporeClassFilter.isOwnInternalName(definedInternal)) {
-                return;
-            }
-            byte[] sliced = sliceClassBytes(effectiveBytes, off, len);
-            String resolved = sliced != null ? resolveClassName(null, sliced) : null;
-            String resolvedBinary = resolved != null ? resolved.replace('/', '.') : name;
-            recordHidden(definedClass, resolvedBinary, name);
-            if (sliced != null && sliced.length > 0 && (definedClass.isHidden() || !SporeClassFilter.isOwnInternalName(definedInternal))) {
-                recordObservedHiddenClassBytes(definedClass, sliced);
-            }
-        }
-    }
-    //直接调用lookup.defineHiddenClass(...)的改调用钩子，需要调用者lookup，和参数byte[]
-    public static byte[] lookupDefineHiddenClassHook(MethodHandles.Lookup hostLookup,byte[] original){
-        if (original == null || original.length == 0) {
-            return original;
-        }
-        Class<?> lookupClass = hostLookup == null ? null : hostLookup.lookupClass();
-        String className = resolveClassName(lookupClass, original);
-        ClassLoader classLoader = lookupClass == null ? null : lookupClass.getClassLoader();
-        byte[] transformed = transformClassBytes(classLoader, className, original);
-        return transformed == null || transformed.length == 0 ? original : transformed;
-    }
-    public static MethodHandles.Lookup recordHiddenLookup(MethodHandles.Lookup hiddenLookup){
-        if (hiddenLookup != null) {
-            recordHidden(hiddenLookup.lookupClass());
-        }
-        return hiddenLookup;
-    }
-    //lookup.findStatic的结果重定向到这里，接收lookup.findStatic的结果
-    public static MethodHandle lookupFindDefineClass0StaticHook(MethodHandle original){
-        if(!isDefineClass0(original)) {
-            return original;
-        }
-        try {
-            return ensureHookDefineClass0();
-        }catch (Throwable ignored){}
-        return original;
-    }
-    private static boolean isDefineClass0(MethodHandle handle){
-        if (handle == null || !DEFINE_CLASS0_TYPE.equals(handle.type())) {
-            return false;
-        }
-        try {
-            MethodHandleInfo info = ClassUtil.getLookup().revealDirect(handle);
-            return info != null
-                    && info.getDeclaringClass() == ClassLoader.class
-                    && "defineClass0".equals(info.getName())
-                    && info.getReferenceKind() == MethodHandleInfo.REF_invokeStatic;
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-    //改目标的methodHandle为这个
-    public static Class<?> myDefineClass0(ClassLoader loader,
-                                 Class<?> lookup,
-                                 String name,
-                                 byte[] b, int off, int len,
-                                 ProtectionDomain pd,
-                                 boolean initialize,
-                                 int flags,
-                                 Object classData) throws Throwable {
-        byte[] original = sliceClassBytes(b, off, len);
-        byte[] transformed = null;
-        String className=null;
-        if (original != null && original.length > 0) {
-            className = resolveClassName(lookup, original);
-            transformed = transformClassBytes(loader, className, original);
-        }
-        String cn=className!=null?className.replace("/","."):name;
-        MethodHandle defineClass0 = ensureRawDefineClass0();
-        IN_JAVA_DEFINE0_WRAPPER.set(Boolean.TRUE);
-        try {
-            if (transformed != null && transformed.length > 0) {
-                Class<?> defined = (Class<?>) defineClass0.invoke(loader, lookup, name, transformed, 0, transformed.length, pd, initialize, flags, classData);
-                recordObservedHiddenClassBytes(defined, transformed);
-                return recordHidden(defined, cn, name);
-            }
-            Class<?> defined = (Class<?>) defineClass0.invoke(loader, lookup, name, b, off, len, pd, initialize, flags, classData);
-            if (original != null && original.length > 0) {
-                recordObservedHiddenClassBytes(defined, original);
-            }
-            return recordHidden(defined, cn, name);
-        } finally {
-            IN_JAVA_DEFINE0_WRAPPER.remove();
+            handleAfterHiddenDefine(definedClass, name, sliceClassBytes(effectiveBytes, off, len));
         }
     }
     public static Class<?> recordHidden(Class<?> hidden,String... possibleNames){
@@ -511,44 +430,6 @@ public final class HiddenDefineHook implements SelfTransformer {
             return INSTANCE.transformClassByte(loader, className, original);
         } finally {
             TRANSFORMING_CLASS_BYTES.remove();
-        }
-    }
-
-    private static MethodHandle ensureHookDefineClass0() throws NoSuchMethodException, IllegalAccessException {
-        MethodHandle handle = hookDefineClass0;
-        if (handle != null) {
-            return handle;
-        }
-        synchronized (HiddenDefineHook.class) {
-            handle = hookDefineClass0;
-            if (handle == null) {
-                handle = ClassUtil.getLookup().findStatic(
-                        HiddenDefineHook.class,
-                        "myDefineClass0",
-                        DEFINE_CLASS0_TYPE
-                );
-                hookDefineClass0 = handle;
-            }
-            return handle;
-        }
-    }
-
-    private static MethodHandle ensureRawDefineClass0() throws NoSuchMethodException, IllegalAccessException {
-        MethodHandle handle = rawDefineClass0;
-        if (handle != null) {
-            return handle;
-        }
-        synchronized (HiddenDefineHook.class) {
-            handle = rawDefineClass0;
-            if (handle == null) {
-                handle = ClassUtil.getLookup().findStatic(
-                        ClassLoader.class,
-                        "defineClass0",
-                        DEFINE_CLASS0_TYPE
-                );
-                rawDefineClass0 = handle;
-            }
-            return handle;
         }
     }
 

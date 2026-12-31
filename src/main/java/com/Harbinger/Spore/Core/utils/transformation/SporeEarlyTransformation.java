@@ -87,17 +87,42 @@ public final class SporeEarlyTransformation {
         } catch (Throwable failure) {
             LogUtil.errorf("Early SporeIterableForEachTransformer installation failed: %s", failure.getMessage());
         }
-        installEarlyDefineClass0Guard();
+        installEarlyLookupDefineGuard();
     }
 
-    private static void installEarlyDefineClass0Guard() {
+    private static void installEarlyLookupDefineGuard() {
         try {
-            IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
-            if (jvmti == null || !jvmti.hasExactClassReferences() || jvmti.isDefineClass0HookInstalled()) {
+            if (JVMTIPointerUtil.isNativeLookupDefineHookInstalled()) {
                 return;
             }
             SelfTransformer unsafeTransformer = SporeUnsafePutTransformer.newHiddenDefineSelfTransformer();
             SelfTransformer callSiteTransformer = SporeHiddenCallSiteTransformer.newHiddenDefineSelfTransformer();
+            boolean installed = JVMTIPointerUtil.installNativeLookupDefineHook(new IJVNTIPointer.LookupDefineCallback() {
+                @Override
+                public byte[] onBeforeLookupDefine(Class<?> lookup,
+                                                   String name,
+                                                   byte[] bytes,
+                                                   boolean initialize,
+                                                   int flags) {
+                    return transformEarlyHiddenDefine(null, lookup, name, bytes, unsafeTransformer, callSiteTransformer);
+                }
+
+                @Override
+                public void onAfterLookupDefine(Class<?> definedClass,
+                                                Class<?> lookup,
+                                                String name,
+                                                byte[] effectiveBytes,
+                                                int flags) {
+                }
+            });
+            if (installed) {
+                return;
+            }
+            // Fallback (2A): only use RegisterNatives(ClassLoader.defineClass0) if IAT installation failed.
+            IJVNTIPointer jvmti = JVMTIPointerUtil.newInstance();
+            if (jvmti == null || !jvmti.hasExactClassReferences() || jvmti.isDefineClass0HookInstalled()) {
+                return;
+            }
             jvmti.installDefineClass0Hook(new IJVNTIPointer.DefineClass0Callback() {
                 @Override
                 public byte[] onBeforeDefine(ClassLoader loader,
@@ -111,36 +136,8 @@ public final class SporeEarlyTransformation {
                     if (bytes == null || len <= 0 || off < 0 || off + len > bytes.length) {
                         return null;
                     }
-                    if (lookup != null && SporeClassFilter.isOwnInternalName(lookup.getName().replace('.', '/'))) {
-                        return null;
-                    }
                     byte[] working = (off == 0 && len == bytes.length) ? bytes : Arrays.copyOfRange(bytes, off, off + len);
-                    String internalName = null;
-                    try {
-                        internalName = new ClassReader(working).getClassName();
-                    } catch (Throwable ignored) {
-                    }
-                    if (internalName == null && name != null) {
-                        internalName = name.replace('.', '/');
-                    }
-                    if (internalName == null || !SporeClassFilter.isInspectableHiddenDefineName(internalName)) {
-                        return null;
-                    }
-                    ClassLoader effectiveLoader = loader != null ? loader : (lookup == null ? null : lookup.getClassLoader());
-                    boolean modified = false;
-                    byte[] u = unsafeTransformer.transformClassByte(effectiveLoader, internalName, working);
-                    if (u != null && u.length > 0) {
-                        working = u;
-                        modified = true;
-                    }
-                    if (canLinkGameLayerHooks(effectiveLoader)) {
-                        byte[] c = callSiteTransformer.transformClassByte(effectiveLoader, internalName, working);
-                        if (c != null && c.length > 0) {
-                            working = c;
-                            modified = true;
-                        }
-                    }
-                    return modified ? working : null;
+                    return transformEarlyHiddenDefine(loader, lookup, name, working, unsafeTransformer, callSiteTransformer);
                 }
 
                 @Override
@@ -148,8 +145,48 @@ public final class SporeEarlyTransformation {
                 }
             });
         } catch (Throwable failure) {
-            LogUtil.errorf("Early ClassLoader.defineClass0 hook installation failed: %s", failure.getMessage());
+            LogUtil.errorf("Early JVM_LookupDefineClass hook installation failed: %s", failure.getMessage());
         }
+    }
+
+    private static byte[] transformEarlyHiddenDefine(ClassLoader loader,
+                                                     Class<?> lookup,
+                                                     String name,
+                                                     byte[] working,
+                                                     SelfTransformer unsafeTransformer,
+                                                     SelfTransformer callSiteTransformer) {
+        if (working == null || working.length == 0) {
+            return null;
+        }
+        if (lookup != null && SporeClassFilter.isOwnInternalName(lookup.getName().replace('.', '/'))) {
+            return null;
+        }
+        String internalName = null;
+        try {
+            internalName = new ClassReader(working).getClassName();
+        } catch (Throwable ignored) {
+        }
+        if (internalName == null && name != null) {
+            internalName = name.replace('.', '/');
+        }
+        if (internalName == null || !SporeClassFilter.isInspectableHiddenDefineName(internalName)) {
+            return null;
+        }
+        ClassLoader effectiveLoader = loader != null ? loader : (lookup == null ? null : lookup.getClassLoader());
+        boolean modified = false;
+        byte[] u = unsafeTransformer.transformClassByte(effectiveLoader, internalName, working);
+        if (u != null && u.length > 0) {
+            working = u;
+            modified = true;
+        }
+        if (canLinkGameLayerHooks(effectiveLoader)) {
+            byte[] c = callSiteTransformer.transformClassByte(effectiveLoader, internalName, working);
+            if (c != null && c.length > 0) {
+                working = c;
+                modified = true;
+            }
+        }
+        return modified ? working : null;
     }
 
     private static boolean canLinkGameLayerHooks(ClassLoader loader) {

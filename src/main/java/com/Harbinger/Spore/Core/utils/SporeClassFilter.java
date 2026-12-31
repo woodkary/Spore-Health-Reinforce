@@ -75,8 +75,8 @@ public final class SporeClassFilter {
 
     /**
      * Pure-JDK (zero Minecraft linkage) check matching non-Spore, non-vanilla, non-whitelisted mod classes.
-     * Shared by early transformers ({@code SporeUnsafePutTransformer}, {@code SporeHiddenDefineHookTransformer},
-     * and early {@code defineClass0} interception) so MC-BOOTSTRAP never links {@code StackTraceUtil}.
+     * Shared by early transformers ({@code SporeUnsafePutTransformer} and early
+     * {@code JVM_LookupDefineClass} interception) so MC-BOOTSTRAP never links {@code StackTraceUtil}.
      */
     public static boolean isBadModNamePure(String name) {
         if (name == null || name.isEmpty()) {

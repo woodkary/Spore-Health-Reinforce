@@ -127,6 +127,13 @@ typedef struct SporeDefineTransformerSlot {
     char hint[SPORE_DEFINE_HINT_MAX];
 } SporeDefineTransformerSlot;
 
+typedef struct SporeLookupDefineHookSlot {
+    struct SporeLookupDefineHookSlot *prev_retired;
+    jobject owner;          /* JNI GlobalRef to Java LookupDefineBridge instance */
+    jmethodID before_mid;   /* onBeforeLookupDefine(Class, String, [B, Z, I)[B */
+    jmethodID after_mid;    /* onAfterLookupDefine(Class, Class, String, [B, I)V */
+} SporeLookupDefineHookSlot;
+
 typedef struct SporeJvmtiFilterState {
     uint64_t magic;
     uint32_t version;
@@ -174,6 +181,8 @@ typedef struct SporeJvmtiFilterState {
     /* Native DefineClass transformer upcall & shared cross-ClassLoader filter holder. */
     SporeDefineTransformerSlot *define_transformer_slot;             /* atomic, immutable once published */
     jobject shared_iterable_filter_holder;                           /* atomic JNI GlobalRef */
+    /* Dedicated JVM_LookupDefineClass before/after hook slot (hidden & Lookup.defineClass, JVMTI-independent). */
+    SporeLookupDefineHookSlot *lookup_define_hook_slot;              /* atomic, immutable once published */
 } SporeJvmtiFilterState;
 
 static SporeJvmtiFilterState *g_local_state = NULL;        /* atomic cache in this DLL copy */
@@ -182,8 +191,10 @@ static HANDLE g_local_shm_handle = NULL;                   /* keeps file mapping
 static volatile int g_probe_sentinel_sink = 0;
 #if defined(_MSC_VER)
 static __declspec(thread) int g_tls_in_define_transform = 0;
+static __declspec(thread) int g_tls_in_lookup_define_hook = 0;
 #else
 static _Thread_local int g_tls_in_define_transform = 0;
+static _Thread_local int g_tls_in_lookup_define_hook = 0;
 #endif
 
 /* Forward declarations of hook functions */
@@ -3879,6 +3890,69 @@ static int name_is_synthetic_lambda(const char *name, size_t len)
     return buf_contains_ascii((const unsigned char *)name, len, k_lambda, sizeof(k_lambda) - 1u);
 }
 
+static int lookup_name_starts_with_either(const char *name,
+                                          size_t len,
+                                          const char *slash_prefix,
+                                          const char *dot_prefix,
+                                          size_t plen)
+{
+    if (name == NULL || len < plen)
+    {
+        return 0;
+    }
+    return memcmp(name, slash_prefix, plen) == 0 || memcmp(name, dot_prefix, plen) == 0;
+}
+
+static int should_fast_skip_lookup_define_name_len(const char *name, size_t len)
+{
+    if (name == NULL || len == 0u)
+    {
+        return 0;
+    }
+    if (name_is_synthetic_lambda(name, len))
+    {
+        return 1;
+    }
+    if (lookup_name_starts_with_either(name, len, "java/", "java.", 5u)
+        || lookup_name_starts_with_either(name, len, "jdk/", "jdk.", 4u)
+        || lookup_name_starts_with_either(name, len, "sun/", "sun.", 4u)
+        || lookup_name_starts_with_either(name, len, "javax/", "javax.", 6u)
+        || lookup_name_starts_with_either(name, len, "com/sun/", "com.sun.", 8u)
+        || lookup_name_starts_with_either(name, len, "org/objectweb/asm/", "org.objectweb.asm.", 18u)
+        || lookup_name_starts_with_either(name, len, "org/spongepowered/", "org.spongepowered.", 18u)
+        || lookup_name_starts_with_either(name, len, "cpw/mods/modlauncher/", "cpw.mods.modlauncher.", 21u)
+        || lookup_name_starts_with_either(name, len, "com/Harbinger/Spore/", "com.Harbinger.Spore.", 20u)
+        || lookup_name_starts_with_either(name, len, "com/maha_fish/sporesrp/", "com.maha_fish.sporesrp.", 23u))
+    {
+        return 1;
+    }
+    return 0;
+}
+
+/*
+ * Fast C-level filter for JVM_LookupDefineClass dedicated hidden-define hooks.
+ * Prefers the authoritative classfile this_class name over the advisory name argument so
+ * a caller cannot evade inspection by passing a spoofed JDK name, while keeping non-lambda
+ * hidden classes injected into net.minecraft or net.minecraftforge packages inspectable.
+ */
+static int should_fast_skip_lookup_define(const char *name, const jbyte *buf, jsize len)
+{
+    const char *parsed_name = NULL;
+    size_t parsed_len = 0u;
+
+    if (buf != NULL && len >= 14
+        && parse_classfile_this_class((const unsigned char *)buf, (size_t)len,
+                                      &parsed_name, &parsed_len))
+    {
+        return should_fast_skip_lookup_define_name_len(parsed_name, parsed_len);
+    }
+    if (name != NULL && name[0] != '\0')
+    {
+        return should_fast_skip_lookup_define_name_len(name, strlen(name));
+    }
+    return 0;
+}
+
 static int apply_native_define_transform(JNIEnv *env,
                                          const SporeJvmtiFilterState *st,
                                          jobject loader,
@@ -4085,21 +4159,177 @@ static jclass JNICALL spore_iat_JVM_LookupDefineClass(JNIEnv *env,
                 __atomic_load_n(&st->orig_lookup_define, __ATOMIC_ACQUIRE);
             if (orig_fn != NULL)
             {
-                unsigned char *mod_buf = NULL;
-                jsize mod_len = 0;
+                unsigned char *mod_buf1 = NULL;
+                jsize mod_len1 = 0;
+                unsigned char *mod_buf2 = NULL;
+                jsize mod_len2 = 0;
                 const jbyte *effective_buf = buf;
                 jsize effective_len = len;
+                const SporeLookupDefineHookSlot *hook_slot = NULL;
+                int run_lookup_hook = 0;
+                jstring jname = NULL;
+                jbyteArray effective_arr = NULL;
                 jclass defined;
 
-                if (apply_native_define_transform(env, st, NULL, lookup, name, buf, len, &mod_buf, &mod_len))
+                /* Pass 1: generic DefineClass transformers (e.g. SporeIterableForEachTransformer). */
+                if (apply_native_define_transform(env, st, NULL, lookup, name,
+                                                  effective_buf, effective_len,
+                                                  &mod_buf1, &mod_len1))
                 {
-                    effective_buf = (const jbyte *)mod_buf;
-                    effective_len = mod_len;
+                    effective_buf = (const jbyte *)mod_buf1;
+                    effective_len = mod_len1;
                 }
-                defined = orig_fn(env, lookup, name, effective_buf, effective_len, pd, init, flags, classData);
-                if (mod_buf != NULL)
+
+                /* Pass 2 (before): dedicated JVM_LookupDefineClass hook (HiddenDefineHook / early guard). */
+                if (env != NULL && effective_buf != NULL && effective_len >= 16
+                    && g_tls_in_lookup_define_hook == 0)
                 {
-                    HeapFree(GetProcessHeap(), 0u, mod_buf);
+                    hook_slot = __atomic_load_n(&st->lookup_define_hook_slot, __ATOMIC_ACQUIRE);
+                    if (hook_slot != NULL && hook_slot->owner != NULL
+                        && (hook_slot->before_mid != NULL || hook_slot->after_mid != NULL)
+                        && !should_fast_skip_lookup_define(name, effective_buf, effective_len)
+                        && !(*env)->ExceptionCheck(env))
+                    {
+                        run_lookup_hook = 1;
+                        g_tls_in_lookup_define_hook = 1;
+
+                        if (name != NULL && name[0] != '\0')
+                        {
+                            jname = (*env)->NewStringUTF(env, name);
+                            if ((*env)->ExceptionCheck(env))
+                            {
+                                (*env)->ExceptionClear(env);
+                                jname = NULL;
+                            }
+                        }
+
+                        effective_arr = (*env)->NewByteArray(env, effective_len);
+                        if (effective_arr != NULL && !(*env)->ExceptionCheck(env))
+                        {
+                            (*env)->SetByteArrayRegion(env, effective_arr, 0, effective_len, effective_buf);
+                            if ((*env)->ExceptionCheck(env))
+                            {
+                                (*env)->ExceptionClear(env);
+                                (*env)->DeleteLocalRef(env, effective_arr);
+                                effective_arr = NULL;
+                            }
+                        }
+                        else
+                        {
+                            if ((*env)->ExceptionCheck(env))
+                            {
+                                (*env)->ExceptionClear(env);
+                            }
+                            effective_arr = NULL;
+                        }
+
+                        if (effective_arr != NULL && hook_slot->before_mid != NULL)
+                        {
+                            jbyteArray out_arr = (jbyteArray)(*env)->CallObjectMethod(
+                                env,
+                                hook_slot->owner,
+                                hook_slot->before_mid,
+                                lookup,
+                                jname,
+                                effective_arr,
+                                init,
+                                flags
+                            );
+                            if ((*env)->ExceptionCheck(env))
+                            {
+                                (*env)->ExceptionClear(env);
+                                out_arr = NULL;
+                            }
+                            if (out_arr != NULL)
+                            {
+                                jsize new_len = (*env)->GetArrayLength(env, out_arr);
+                                if ((*env)->ExceptionCheck(env))
+                                {
+                                    (*env)->ExceptionClear(env);
+                                    (*env)->DeleteLocalRef(env, out_arr);
+                                }
+                                else if (new_len > 0)
+                                {
+                                    unsigned char *copy_buf =
+                                        (unsigned char *)HeapAlloc(GetProcessHeap(), 0u, (size_t)new_len);
+                                    if (copy_buf != NULL)
+                                    {
+                                        (*env)->GetByteArrayRegion(env, out_arr, 0, new_len, (jbyte *)copy_buf);
+                                        if ((*env)->ExceptionCheck(env))
+                                        {
+                                            (*env)->ExceptionClear(env);
+                                            HeapFree(GetProcessHeap(), 0u, copy_buf);
+                                            (*env)->DeleteLocalRef(env, out_arr);
+                                        }
+                                        else
+                                        {
+                                            mod_buf2 = copy_buf;
+                                            mod_len2 = new_len;
+                                            effective_buf = (const jbyte *)mod_buf2;
+                                            effective_len = mod_len2;
+                                            (*env)->DeleteLocalRef(env, effective_arr);
+                                            effective_arr = out_arr;
+                                        }
+                                    }
+                                    else
+                                    {
+                                        (*env)->DeleteLocalRef(env, out_arr);
+                                    }
+                                }
+                                else
+                                {
+                                    (*env)->DeleteLocalRef(env, out_arr);
+                                }
+                            }
+                        }
+
+                        /* Release TLS guard BEFORE orig_fn so nested hidden classes defined inside
+                         * <clinit> (when init == JNI_TRUE) are also intercepted. */
+                        g_tls_in_lookup_define_hook = 0;
+                    }
+                }
+
+                defined = orig_fn(env, lookup, name, effective_buf, effective_len,
+                                  pd, init, flags, classData);
+
+                /* Pass 2 (after): notify Java hook with the defined Class<?> and final bytes. */
+                if (run_lookup_hook && defined != NULL && hook_slot != NULL
+                    && hook_slot->after_mid != NULL && effective_arr != NULL
+                    && !(*env)->ExceptionCheck(env))
+                {
+                    g_tls_in_lookup_define_hook = 1;
+                    (*env)->CallVoidMethod(
+                        env,
+                        hook_slot->owner,
+                        hook_slot->after_mid,
+                        defined,
+                        lookup,
+                        jname,
+                        effective_arr,
+                        flags
+                    );
+                    if ((*env)->ExceptionCheck(env))
+                    {
+                        (*env)->ExceptionClear(env);
+                    }
+                    g_tls_in_lookup_define_hook = 0;
+                }
+
+                if (effective_arr != NULL)
+                {
+                    (*env)->DeleteLocalRef(env, effective_arr);
+                }
+                if (jname != NULL)
+                {
+                    (*env)->DeleteLocalRef(env, jname);
+                }
+                if (mod_buf2 != NULL)
+                {
+                    HeapFree(GetProcessHeap(), 0u, mod_buf2);
+                }
+                if (mod_buf1 != NULL)
+                {
+                    HeapFree(GetProcessHeap(), 0u, mod_buf1);
                 }
                 return defined;
             }
@@ -4536,6 +4766,119 @@ JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
     }
     slot = __atomic_load_n(&st->define_transformer_slot, __ATOMIC_ACQUIRE);
     return (slot != NULL && slot->owner != NULL && slot->mid != NULL) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_installLookupDefineHook0
+  (JNIEnv *env, jclass cls, jobject owner)
+{
+    SporeJvmtiFilterState *st;
+    jclass owner_cls = NULL;
+    jmethodID before_mid = NULL;
+    jmethodID after_mid = NULL;
+    jobject owner_ref = NULL;
+    SporeLookupDefineHookSlot *slot = NULL;
+    SporeLookupDefineHookSlot *old_slot = NULL;
+    HANDLE mux = NULL;
+
+    (void)cls;
+
+    if (env == NULL || owner == NULL)
+    {
+        return JNI_FALSE;
+    }
+    st = get_or_init_shared_state();
+    if (st == NULL)
+    {
+        return JNI_FALSE;
+    }
+    owner_cls = (*env)->GetObjectClass(env, owner);
+    if (owner_cls == NULL || (*env)->ExceptionCheck(env))
+    {
+        if ((*env)->ExceptionCheck(env))
+        {
+            (*env)->ExceptionClear(env);
+        }
+        return JNI_FALSE;
+    }
+    before_mid = (*env)->GetMethodID(env, owner_cls, "onBeforeLookupDefine",
+                                     "(Ljava/lang/Class;Ljava/lang/String;[BZI)[B");
+    if ((*env)->ExceptionCheck(env))
+    {
+        (*env)->ExceptionClear(env);
+        before_mid = NULL;
+    }
+    after_mid = (*env)->GetMethodID(env, owner_cls, "onAfterLookupDefine",
+                                    "(Ljava/lang/Class;Ljava/lang/Class;Ljava/lang/String;[BI)V");
+    if ((*env)->ExceptionCheck(env))
+    {
+        (*env)->ExceptionClear(env);
+        after_mid = NULL;
+    }
+    (*env)->DeleteLocalRef(env, owner_cls);
+    if (before_mid == NULL || after_mid == NULL)
+    {
+        return JNI_FALSE;
+    }
+
+    owner_ref = (*env)->NewGlobalRef(env, owner);
+    if (owner_ref == NULL)
+    {
+        return JNI_FALSE;
+    }
+
+    slot = (SporeLookupDefineHookSlot *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*slot));
+    if (slot == NULL)
+    {
+        (*env)->DeleteGlobalRef(env, owner_ref);
+        return JNI_FALSE;
+    }
+    slot->owner = owner_ref;
+    slot->before_mid = before_mid;
+    slot->after_mid = after_mid;
+
+    mux = open_process_mutex();
+    if (!lock_process_mutex(mux))
+    {
+        if (mux != NULL)
+        {
+            CloseHandle(mux);
+        }
+        (*env)->DeleteGlobalRef(env, owner_ref);
+        HeapFree(GetProcessHeap(), 0u, slot);
+        return JNI_FALSE;
+    }
+
+    /* Keep retired slots reachable so concurrent lock-free readers never dereference freed refs. */
+    old_slot = __atomic_load_n(&st->lookup_define_hook_slot, __ATOMIC_ACQUIRE);
+    slot->prev_retired = old_slot;
+    __atomic_store_n(&st->lookup_define_hook_slot, slot, __ATOMIC_RELEASE);
+
+    ReleaseMutex(mux);
+    CloseHandle(mux);
+    return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_isLookupDefineHookInstalled0
+  (JNIEnv *env, jclass cls)
+{
+    SporeJvmtiFilterState *st;
+    const SporeLookupDefineHookSlot *slot;
+
+    (void)env;
+    (void)cls;
+
+    st = get_or_init_shared_state();
+    if (st == NULL)
+    {
+        return JNI_FALSE;
+    }
+    if (__atomic_load_n(&st->define_filter_installed, __ATOMIC_ACQUIRE) == 0)
+    {
+        return JNI_FALSE;
+    }
+    slot = __atomic_load_n(&st->lookup_define_hook_slot, __ATOMIC_ACQUIRE);
+    return (slot != NULL && slot->owner != NULL
+            && (slot->before_mid != NULL || slot->after_mid != NULL)) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jobject JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_getOrInitSharedIterableFilterHolder0
@@ -5193,6 +5536,23 @@ JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
 }
 
 JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_isDefineClassTransformerHookInstalled0
+  (JNIEnv *env, jclass cls)
+{
+    (void)env;
+    (void)cls;
+    return JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_installLookupDefineHook0
+  (JNIEnv *env, jclass cls, jobject owner)
+{
+    (void)env;
+    (void)cls;
+    (void)owner;
+    return JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_isLookupDefineHookInstalled0
   (JNIEnv *env, jclass cls)
 {
     (void)env;

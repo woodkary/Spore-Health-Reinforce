@@ -185,6 +185,22 @@ JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
 
 /*
  * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    installLookupDefineHook0
+ * Signature: (Ljava/lang/Object;)Z
+ */
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_installLookupDefineHook0
+  (JNIEnv *, jclass, jobject);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    isLookupDefineHookInstalled0
+ * Signature: ()Z
+ */
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_isLookupDefineHookInstalled0
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
  * Method:    getOrInitSharedIterableFilterHolder0
  * Signature: (Ljava/lang/Object;)Ljava/lang/Object;
  */

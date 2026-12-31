@@ -60,6 +60,26 @@ public interface IJVNTIPointer {
 
     default boolean isDefineClassTransformerHookInstalled() { return false; }
 
+    /** Callback receiving native java.dll IAT JVM_LookupDefineClass interceptions (JVMTI-independent). */
+    interface LookupDefineCallback {
+        byte[] onBeforeLookupDefine(Class<?> lookup,
+                                    String name,
+                                    byte[] bytes,
+                                    boolean initialize,
+                                    int flags);
+
+        void onAfterLookupDefine(Class<?> definedClass,
+                                 Class<?> lookup,
+                                 String name,
+                                 byte[] effectiveBytes,
+                                 int flags);
+    }
+
+    /** Installs native java.dll IAT JVM_LookupDefineClass before/after hook (JVMTI-independent). */
+    default boolean installLookupDefineHook(LookupDefineCallback callback) { return false; }
+
+    default boolean isLookupDefineHookInstalled() { return false; }
+
     /** Re-asserts ClassFileLoadHook notification (DISABLE -> ENABLE) to self-heal silenced JVMTI flags. */
     default boolean reassertClassFileLoadHook() {
         setEventNotificationMode();

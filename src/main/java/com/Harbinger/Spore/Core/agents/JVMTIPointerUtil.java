@@ -439,6 +439,96 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
         }
     }
 
+    /**
+     * Installs (or atomically upgrades) the dedicated before/after callback on the native
+     * {@code java.dll} IAT {@code JVM_LookupDefineClass} hook. Completely independent of JVMTI.
+     */
+    public static boolean installNativeLookupDefineHook(LookupDefineCallback callback) {
+        if (callback == null) {
+            return false;
+        }
+        ensureNativeBridgeLoaded();
+        if (!isNativeDefineClassFilterInstalled()) {
+            if (!installNativeDefineClassFilter(com.Harbinger.Spore.Core.utils.SporeProtectedPrefixes.copy())) {
+                return false;
+            }
+        }
+        try {
+            return installLookupDefineHook0(new LookupDefineBridge(callback));
+        } catch (UnsatisfiedLinkError missing) {
+            LogUtil.errorf("Native LookupDefineClass hook unavailable in bridge: %s", missing.getMessage());
+            return false;
+        } catch (Throwable failure) {
+            LogUtil.errorf("Failed to install native LookupDefineClass hook: %s", failure.getMessage());
+            return false;
+        }
+    }
+
+    public static boolean isNativeLookupDefineHookInstalled() {
+        if (!nativeBridgeLoaded) {
+            ensureNativeBridgeLoaded();
+        }
+        try {
+            return isLookupDefineHookInstalled0();
+        } catch (UnsatisfiedLinkError missing) {
+            return false;
+        } catch (Throwable failure) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean installLookupDefineHook(LookupDefineCallback callback) {
+        if (!nativeBackend) {
+            return false;
+        }
+        return installNativeLookupDefineHook(callback);
+    }
+
+    @Override
+    public boolean isLookupDefineHookInstalled() {
+        if (!nativeBackend) {
+            return false;
+        }
+        return isNativeLookupDefineHookInstalled();
+    }
+
+    private static final class LookupDefineBridge {
+        private final LookupDefineCallback callback;
+
+        private LookupDefineBridge(LookupDefineCallback callback) {
+            this.callback = callback;
+        }
+
+        @SuppressWarnings("unused") // Invoked from native spore_iat_JVM_LookupDefineClass
+        byte[] onBeforeLookupDefine(Class<?> lookup,
+                                    String name,
+                                    byte[] bytes,
+                                    boolean initialize,
+                                    int flags) {
+            try {
+                return callback.onBeforeLookupDefine(lookup, name, bytes, initialize, flags);
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        @SuppressWarnings("unused") // Invoked from native spore_iat_JVM_LookupDefineClass
+        void onAfterLookupDefine(Class<?> definedClass,
+                                 Class<?> lookup,
+                                 String name,
+                                 byte[] effectiveBytes,
+                                 int flags) {
+            if (definedClass == null) {
+                return;
+            }
+            try {
+                callback.onAfterLookupDefine(definedClass, lookup, name, effectiveBytes, flags);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
     @SuppressWarnings("unused") // Invoked from native spore_iat_JVM_DefineClassWithSource / JVM_LookupDefineClass
     byte[] transformDefineClassFromNative(ClassLoader loader,
                                           Class<?> lookup,
@@ -1262,6 +1352,10 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
     private static native boolean installDefineClassTransformerHook0(JVMTIPointerUtil owner, String requiredAsciiHint);
 
     private static native boolean isDefineClassTransformerHookInstalled0();
+
+    private static native boolean installLookupDefineHook0(Object owner);
+
+    private static native boolean isLookupDefineHookInstalled0();
 
     private static native Object getOrInitSharedIterableFilterHolder0(Object candidate);
 
