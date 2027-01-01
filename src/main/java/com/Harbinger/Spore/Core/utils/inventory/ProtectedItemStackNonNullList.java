@@ -12,11 +12,11 @@ import org.apache.commons.lang3.Validate;
 import org.jetbrains.annotations.NotNull;
 
 import java.lang.invoke.MethodHandle;
-import java.util.Arrays;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.List;
+import java.util.ListIterator;
 import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
@@ -51,7 +51,7 @@ public final class ProtectedItemStackNonNullList extends NonNullList<ItemStack> 
     private final ItemStack[] slots;
 
     public ProtectedItemStackNonNullList(ItemStack[] slots) {
-        super(Collections.unmodifiableList(Arrays.asList(slots)), ItemStack.EMPTY);
+        super(SilentReadOnlyItemStackList.ofSlots(slots), ItemStack.EMPTY);
         this.slots = slots;
     }
 
@@ -201,7 +201,9 @@ public final class ProtectedItemStackNonNullList extends NonNullList<ItemStack> 
 
     @Override
     public void replaceAll(@NotNull UnaryOperator<ItemStack> operator) {
-        Objects.requireNonNull(operator);
+        if (operator == null) {
+            return;
+        }
         for (int i = 0; i < this.slots.length; ++i) {
             ItemStack current = this.slots[i];
             if (!isProtectedStack(current)) {
@@ -214,5 +216,23 @@ public final class ProtectedItemStackNonNullList extends NonNullList<ItemStack> 
     @Override
     public void sort(Comparator<? super ItemStack> c) {
         // Disallow sorting fixed-slot inventory lists to prevent slot corruption or tampering.
+    }
+
+    @Override
+    public @NotNull Iterator<ItemStack> iterator() {
+        return new ProtectedItemStackListIterator(this, this.slots, 0);
+    }
+
+    @Override
+    public @NotNull ListIterator<ItemStack> listIterator() {
+        return new ProtectedItemStackListIterator(this, this.slots, 0);
+    }
+
+    @Override
+    public @NotNull ListIterator<ItemStack> listIterator(int index) {
+        if (index < 0 || index > this.slots.length) {
+            throw new IndexOutOfBoundsException("Index: " + index + ", Size: " + this.slots.length);
+        }
+        return new ProtectedItemStackListIterator(this, this.slots, index);
     }
 }

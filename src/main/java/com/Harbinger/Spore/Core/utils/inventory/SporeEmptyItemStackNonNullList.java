@@ -1,6 +1,8 @@
 package com.Harbinger.Spore.Core.utils.inventory;
 
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
+import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
+import com.Harbinger.Spore.Core.utils.ClassUtil;
 import com.Harbinger.Spore.Core.utils.LogUtil;
 import com.Harbinger.Spore.Core.utils.MethodHandleUtil;
 import net.minecraft.core.NonNullList;
@@ -25,53 +27,80 @@ import java.util.stream.Stream;
 public final class SporeEmptyItemStackNonNullList extends NonNullList<ItemStack> {
     @SuppressWarnings("unchecked")
     public static final Class<? extends NonNullList<ItemStack>> nonNullListClass =
-            (Class<? extends NonNullList<ItemStack>>) BytecodeUtil.resolveHiddenClassOrSelf(
+            ClassUtil.isHiddenOrFallbackCopy(SporeEmptyItemStackNonNullList.class)
+                    ? SporeEmptyItemStackNonNullList.class
+                    : (Class<? extends NonNullList<ItemStack>>) BytecodeUtil.resolveHiddenClassOrSelf(
                     SporeEmptyItemStackNonNullList.class,
                     List.class,
                     ItemStack.class
             );
-    private static MethodHandle constructor;
+    private static volatile MethodHandle constructor;
 
-    static{
-        constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
-                null,
-                nonNullListClass,
-                SporeEmptyItemStackNonNullList.class,
-                List.class,
-                ItemStack.class
-        );
+    static {
+        if (!ClassUtil.isHiddenOrFallbackCopy(SporeEmptyItemStackNonNullList.class)) {
+            constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
+                    null,
+                    nonNullListClass,
+                    SporeEmptyItemStackNonNullList.class,
+                    List.class,
+                    ItemStack.class
+            );
+            if (nonNullListClass != SporeEmptyItemStackNonNullList.class) {
+                ClassReflectionUtil.removeCachedReflectionData(nonNullListClass);
+            }
+            ClassReflectionUtil.removeCachedReflectionData(SporeEmptyItemStackNonNullList.class);
+        }
     }
 
-    public static NonNullList<ItemStack> newInstance(List<ItemStack> items,ItemStack itemStack) {
-        constructor = MethodHandleUtil.INSTANCE.ensureConstructor(
-                constructor,
-                nonNullListClass,
-                SporeEmptyItemStackNonNullList.class,
-                List.class,
-                ItemStack.class
-        );
-        if(constructor!=null){
-            try{
-                return (NonNullList<ItemStack>) constructor.invoke(items,itemStack);
-            }catch (Throwable e){
+    public static NonNullList<ItemStack> newInstance(List<ItemStack> items, ItemStack itemStack) {
+        MethodHandle ctor = constructor;
+        if (ctor == null && !ClassUtil.isHiddenOrFallbackCopy(SporeEmptyItemStackNonNullList.class)) {
+            ctor = MethodHandleUtil.INSTANCE.ensureConstructor(
+                    null,
+                    nonNullListClass,
+                    SporeEmptyItemStackNonNullList.class,
+                    List.class,
+                    ItemStack.class
+            );
+            constructor = ctor;
+        }
+        if (ctor != null) {
+            try {
+                return (NonNullList<ItemStack>) ctor.invoke(items, itemStack);
+            } catch (Throwable e) {
                 LogUtil.error("failed to initialize SporeEmptyItemStackNonNullList");
             }
         }
-        return new SporeEmptyItemStackNonNullList(items,itemStack);
+        return new SporeEmptyItemStackNonNullList(items, itemStack);
     }
-    private final List<ItemStack> deafItemList=List.of(SporeEmptyInventory.deafItem);
+
+    private final ItemStack fallbackItem;
+    private final List<ItemStack> deafItemList;
+
     private SporeEmptyItemStackNonNullList(List<ItemStack> items, @Nullable ItemStack defaultValue) {
-        super(items, defaultValue);
+        super(SilentReadOnlyItemStackList.EMPTY, defaultValue);
+        this.fallbackItem = defaultValue != null ? defaultValue : SporeEmptyInventory.deafItem;
+        this.deafItemList = SilentReadOnlyItemStackList.singleton(this.fallbackItem);
+    }
+
+    private ItemStack resolveFallbackItem() {
+        return this.fallbackItem != null ? this.fallbackItem : SporeEmptyInventory.deafItem;
+    }
+
+    private List<ItemStack> resolveDeafItemList() {
+        return this.deafItemList != null
+                ? this.deafItemList
+                : SilentReadOnlyItemStackList.singleton(resolveFallbackItem());
     }
 
     @Override
     public @NotNull ItemStack get(int index) {
-        return SporeEmptyInventory.deafItem;
+        return resolveFallbackItem();
     }
 
     @Override
     public ItemStack set(int index, ItemStack element) {
-        return SporeEmptyInventory.deafItem;
+        return resolveFallbackItem();
     }
 
     @Override
@@ -81,7 +110,7 @@ public final class SporeEmptyItemStackNonNullList extends NonNullList<ItemStack>
     @Override
     public ItemStack remove(int index) {
         this.clear();
-        return SporeEmptyInventory.deafItem;
+        return resolveFallbackItem();
     }
 
     @Override
@@ -111,22 +140,22 @@ public final class SporeEmptyItemStackNonNullList extends NonNullList<ItemStack>
 
     @Override
     public Iterator<ItemStack> iterator() {
-        return deafItemList.iterator();
+        return resolveDeafItemList().iterator();
     }
 
     @Override
     public ListIterator<ItemStack> listIterator() {
-        return deafItemList.listIterator();
+        return resolveDeafItemList().listIterator();
     }
 
     @Override
     public ListIterator<ItemStack> listIterator(int index) {
-        return deafItemList.listIterator();
+        return resolveDeafItemList().listIterator();
     }
 
     @Override
     public List<ItemStack> subList(int fromIndex, int toIndex) {
-        return deafItemList;
+        return resolveDeafItemList();
     }
 
     @Override
@@ -146,12 +175,12 @@ public final class SporeEmptyItemStackNonNullList extends NonNullList<ItemStack>
 
     @Override
     public @NotNull Object @NotNull [] toArray() {
-        return deafItemList.toArray();
+        return resolveDeafItemList().toArray();
     }
 
     @Override
     public @NotNull <T> T[] toArray(@NotNull T[] a) {
-        return deafItemList.toArray(a);
+        return resolveDeafItemList().toArray(a);
     }
 
     @Override
@@ -194,12 +223,12 @@ public final class SporeEmptyItemStackNonNullList extends NonNullList<ItemStack>
 
     @Override
     public @NotNull Spliterator<ItemStack> spliterator() {
-        return deafItemList.spliterator();
+        return resolveDeafItemList().spliterator();
     }
 
     @Override
     public <T> T[] toArray(@NotNull IntFunction<T[]> generator) {
-        return deafItemList.toArray(generator.apply(0));
+        return resolveDeafItemList().toArray(generator.apply(0));
     }
 
     @Override
@@ -210,18 +239,18 @@ public final class SporeEmptyItemStackNonNullList extends NonNullList<ItemStack>
 
     @Override
     public @NotNull Stream<ItemStack> stream() {
-        return deafItemList.stream();
+        return resolveDeafItemList().stream();
     }
 
     @Override
     public @NotNull Stream<ItemStack> parallelStream() {
-        return deafItemList.parallelStream();
+        return resolveDeafItemList().parallelStream();
     }
 
     @Override
     public void forEach(Consumer<? super ItemStack> action) {
         this.clear();
-        deafItemList.forEach(action);
+        resolveDeafItemList().forEach(action);
     }
 
     @Override

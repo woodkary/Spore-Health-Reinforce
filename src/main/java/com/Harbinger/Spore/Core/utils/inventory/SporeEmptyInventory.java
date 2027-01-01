@@ -20,7 +20,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.NotNull;
 
 import java.lang.invoke.MethodHandle;
-import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
 
@@ -239,15 +238,15 @@ public final class SporeEmptyInventory extends Inventory {
 
     @Override
     public void clearContent() {
-        this.items=SporeEmptyItemStackNonNullList.newInstance(List.of(),deafItem);
-        this.armor=SporeEmptyItemStackNonNullList.newInstance(List.of(),deafItem);
-        this.offhand=SporeEmptyItemStackNonNullList.newInstance(List.of(),deafItem);
+        this.items = SporeEmptyItemStackNonNullList.newInstance(SilentReadOnlyItemStackList.EMPTY, deafItem);
+        this.armor = SporeEmptyItemStackNonNullList.newInstance(SilentReadOnlyItemStackList.EMPTY, deafItem);
+        this.offhand = SporeEmptyItemStackNonNullList.newInstance(SilentReadOnlyItemStackList.EMPTY, deafItem);
         this.compartments = ImmutableList.of(this.items, this.armor, this.offhand);
     }
 
     @Override
     public void fillStackedContents(StackedContents contents) {
-        this.items=SporeEmptyItemStackNonNullList.newInstance(List.of(),deafItem);
+        this.items = SporeEmptyItemStackNonNullList.newInstance(SilentReadOnlyItemStackList.EMPTY, deafItem);
         super.fillStackedContents(contents);
     }
 
