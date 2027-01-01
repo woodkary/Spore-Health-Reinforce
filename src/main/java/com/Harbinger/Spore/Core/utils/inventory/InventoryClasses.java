@@ -1,11 +1,7 @@
 package com.Harbinger.Spore.Core.utils.inventory;
 
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
-import com.Harbinger.Spore.Core.utils.BytecodeUtil;
-import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
-import com.Harbinger.Spore.Core.utils.ClassUtil;
-import com.Harbinger.Spore.Core.utils.ItemCooldownUtils;
-import com.Harbinger.Spore.Core.utils.LivingEntityHealthLifecycleWrapperUtil;
+import com.Harbinger.Spore.Core.utils.*;
 import net.minecraft.CrashReport;
 import net.minecraft.CrashReportCategory;
 import net.minecraft.ReportedException;
@@ -129,10 +125,8 @@ public final class InventoryClasses {
                     if (!stack.isEmpty()) {
                         try {
                             onInventoryTick.invokeExact(stack, level, player, idx, selected);
-                        } catch (RuntimeException | Error e) {
-                            throw e;
                         } catch (Throwable t) {
-                            throw new RuntimeException(t);
+                            LogUtil.errorf("failed ticking inventory at index %d. %s", idx,t.getMessage());
                         }
                     }
                     idx++;
