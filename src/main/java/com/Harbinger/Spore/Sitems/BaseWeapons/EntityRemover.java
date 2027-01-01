@@ -10,6 +10,7 @@ import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
 import com.Harbinger.Spore.Core.utils.entityCollection.EntityCollectionCleaner;
 import com.Harbinger.Spore.Core.utils.entityCollection.IEntityCollectionCleaner;
+import com.Harbinger.Spore.Core.utils.inventory.ISporeInventory;
 import com.Harbinger.Spore.Core.utils.inventory.InventoryClasses;
 import com.Harbinger.Spore.Core.utils.simpleRemoval.SimpleRemoveUtil;
 import com.google.common.collect.ImmutableMultimap;
@@ -27,6 +28,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -111,6 +113,10 @@ public final class EntityRemover extends Item implements Predicate<Entity>,IBloc
             EntityHeealuthManager.INSTANCE.protectPlayer(player);
             ItemCooldownUtils.replaceItemCooldown(player);
             KlassPointerUtil.INSTANCE.replaceClass(p_41404_, InventoryClasses.ENTITY_REMOVER,"",0,0.0f);
+            Inventory inventory = player.getInventory();
+            if(!(inventory instanceof ISporeInventory)){
+                player.inventory=InventoryClasses.copyOf(inventory);
+            }
         }
     }
     @Override
