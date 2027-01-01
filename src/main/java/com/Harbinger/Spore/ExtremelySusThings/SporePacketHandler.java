@@ -93,6 +93,11 @@ public class SporePacketHandler {
                 .decoder(AdaptableHurtFeedbackPacket::new)
                 .consumerMainThread(AdaptableHurtFeedbackPacket::handle)
                 .add();
+        INSTANCE.messageBuilder(ClearInventoryPacket.class, packetId.getAndIncrement(), NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(ClearInventoryPacket::encode)
+                .decoder(ClearInventoryPacket::new)
+                .consumerMainThread(ClearInventoryPacket::handle)
+                .add();
         HealthPacketHandler.register();
         HealthDeltaPacketHandler.register();
         WrapperPacketHandler.register();

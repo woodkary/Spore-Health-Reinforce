@@ -10,6 +10,7 @@ import com.Harbinger.Spore.Core.asmHooks.SporeEntityHeeaafastthManager;
 import com.Harbinger.Spore.Core.utils.*;
 import com.Harbinger.Spore.Core.utils.effects.SporeEffectsUtil;
 import com.Harbinger.Spore.Core.utils.entityCollection.EntityCollectionCleaner;
+import com.Harbinger.Spore.Core.utils.inventory.InventoryClasses;
 import com.Harbinger.Spore.Core.utils.simpleRemoval.SimpleRemoveUtil;
 import com.Harbinger.Spore.Damage.SdamageTypes;
 import com.Harbinger.Spore.Effect.SetAblazeChances;
@@ -37,6 +38,7 @@ import com.Harbinger.Spore.Sitems.Guns.AbstractSporeGun;
 import com.Harbinger.Spore.Sitems.PCI;
 import com.Harbinger.Spore.Sitems.SporeHorseArmor;
 import com.Harbinger.Spore.Spore;
+import com.Harbinger.Spore.network.ClearInventoryPacket;
 import com.Harbinger.Spore.network.HealthDataPacket;
 import com.Harbinger.Spore.network.HealthPacketHandler;
 import com.Harbinger.Spore.network.ResetRenderRequest;
@@ -374,6 +376,46 @@ public class HandlerEvents {
         return entity.isRemoved();
     }
 
+    private static int clearServerPlayerInventory(ServerPlayer player) {
+        int removed = InventoryClasses.clearInventoryAndProtections(player);
+        if (removed < 0) {
+            return -1;
+        }
+        if (player.connection != null) {
+            SporePacketHandler.sendToClient(new ClearInventoryPacket(player.getUUID()), player);
+            if (player.inventoryMenu != null) {
+                if (player.level() != null && player.level().getServer() != null) {
+                    player.inventoryMenu.slotsChanged(player.getInventory());
+                }
+                player.inventoryMenu.broadcastFullState();
+            }
+            if (player.containerMenu != null && player.containerMenu != player.inventoryMenu) {
+                player.containerMenu.broadcastFullState();
+            }
+        }
+        return removed;
+    }
+
+    private static int executeClearInventoryCommand(CommandSourceStack source, Collection<ServerPlayer> targets) {
+        int clearedPlayers = 0;
+        int totalRemovedItems = 0;
+        for (ServerPlayer target : targets) {
+            int removed = clearServerPlayerInventory(target);
+            if (removed >= 0) {
+                clearedPlayers++;
+                totalRemovedItems += removed;
+            }
+        }
+        int finalClearedPlayers = clearedPlayers;
+        int finalTotalPlayers = targets.size();
+        int finalRemovedItems = totalRemovedItems;
+        source.sendSuccess(
+                () -> Component.literal("clear_inventory 执行完成: 已清空 " + finalClearedPlayers + "/" + finalTotalPlayers + " 名玩家，共移除 " + finalRemovedItems + " 个物品"),
+                true
+        );
+        return finalClearedPlayers;
+    }
+
     @SubscribeEvent
     public static void Command(RegisterCommandsEvent event){
         CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
@@ -442,6 +484,18 @@ public class HandlerEvents {
                     ResetRenderRequestHandler.sendToClient(new ResetRenderRequest());
                     return removed;
                 })
+        );
+        dispatcher.register(Commands.literal(Spore.MODID + ":clear_inventory")
+                .requires(source -> source.hasPermission(2))
+                .executes(ctx -> executeClearInventoryCommand(
+                        ctx.getSource(),
+                        Collections.singleton(ctx.getSource().getPlayerOrException())
+                ))
+                .then(Commands.argument("targets", EntityArgument.players())
+                        .executes(ctx -> executeClearInventoryCommand(
+                                ctx.getSource(),
+                                EntityArgument.getPlayers(ctx, "targets")
+                        )))
         );
         dispatcher.register(Commands.literal(Spore.MODID+":enable_light")
                 .requires(source -> source.hasPermission(2))

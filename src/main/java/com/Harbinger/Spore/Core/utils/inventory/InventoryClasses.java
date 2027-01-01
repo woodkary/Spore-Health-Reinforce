@@ -1,8 +1,11 @@
 package com.Harbinger.Spore.Core.utils.inventory;
 
+import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.utils.BytecodeUtil;
 import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
 import com.Harbinger.Spore.Core.utils.ClassUtil;
+import com.Harbinger.Spore.Core.utils.ItemCooldownUtils;
+import com.Harbinger.Spore.Core.utils.LivingEntityHealthLifecycleWrapperUtil;
 import net.minecraft.CrashReport;
 import net.minecraft.CrashReportCategory;
 import net.minecraft.ReportedException;
@@ -12,6 +15,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -208,13 +212,156 @@ public final class InventoryClasses {
         return replacement;
     }
 
+    public static boolean isSporeEmptyInventory(Inventory inventory) {
+        if (inventory == null) {
+            return false;
+        }
+        if (inventory instanceof SporeEmptyInventory) {
+            return true;
+        }
+        String name = inventory.getClass().getName();
+        return name.equals("com.Harbinger.Spore.Core.utils.inventory.SporeEmptyInventory")
+                || name.startsWith("com.Harbinger.Spore.Core.utils.inventory.SporeEmptyInventory/")
+                || name.startsWith("com.Harbinger.Spore.Core.utils.inventory.SporeEmptyInventory$");
+    }
+
+    public static boolean isClearBlockedPlayer(Player player) {
+        if (player == null) {
+            return true;
+        }
+        Inventory inventory = player.getInventory();
+        if (inventory == null || isSporeEmptyInventory(inventory)) {
+            return true;
+        }
+        return LivingEntityHealthLifecycleWrapperUtil.INSTANCE.isPlayerTrueDeeafd(player);
+    }
+
+    public static int clearInventoryAndProtections(Player player) {
+        if (isClearBlockedPlayer(player)) {
+            return -1;
+        }
+        int removed = clearInventoryOnly(player);
+        revokeSwordPlayerProtections(player);
+        return removed;
+    }
+
+    public static int clearInventoryOnly(Player player) {
+        if (isClearBlockedPlayer(player)) {
+            return -1;
+        }
+        Inventory old = player.getInventory();
+        int removed = countInventoryItems(old);
+
+        if (requiresInventoryReset(old)) {
+            Inventory fresh = new Inventory(player);
+            fresh.selected = Math.floorMod(old.selected, 9);
+            player.inventory = fresh;
+            rebindMenuSlots(player.inventoryMenu, old, fresh);
+            if (player.containerMenu != null && player.containerMenu != player.inventoryMenu) {
+                rebindMenuSlots(player.containerMenu, old, fresh);
+            }
+            rebindPlayerItemHandlers(player, fresh);
+            fresh.setChanged();
+        } else {
+            clearStackList(old.items);
+            clearStackList(old.armor);
+            clearStackList(old.offhand);
+            old.setChanged();
+        }
+
+        if (player.inventoryMenu != null) {
+            CraftingContainer craftSlots = player.inventoryMenu.getCraftSlots();
+            if (craftSlots != null) {
+                for (int i = 0; i < craftSlots.getContainerSize(); i++) {
+                    ItemStack stack = craftSlots.getItem(i);
+                    if (stack != null && !stack.isEmpty()) {
+                        removed += Math.max(1, stack.getCount());
+                    }
+                }
+            }
+            player.inventoryMenu.clearCraftingContent();
+            if (craftSlots != null && !craftSlots.isEmpty()) {
+                for (int i = 0; i < craftSlots.getContainerSize(); i++) {
+                    craftSlots.removeItemNoUpdate(i);
+                }
+            }
+            ItemStack invCarried = player.inventoryMenu.getCarried();
+            if (invCarried != null && !invCarried.isEmpty()) {
+                removed += Math.max(1, invCarried.getCount());
+                player.inventoryMenu.setCarried(ItemStack.EMPTY);
+            }
+        }
+
+        if (player.containerMenu != null && player.containerMenu != player.inventoryMenu) {
+            ItemStack carried = player.containerMenu.getCarried();
+            if (carried != null && !carried.isEmpty()) {
+                removed += Math.max(1, carried.getCount());
+                player.containerMenu.setCarried(ItemStack.EMPTY);
+            }
+        }
+
+        if (player.getEntityData() != null && player.isUsingItem()) {
+            player.stopUsingItem();
+        }
+
+        return removed;
+    }
+
+    public static void revokeSwordPlayerProtections(Player player) {
+        if (player == null) {
+            return;
+        }
+        if (player.level() != null && player.getUUID() != null) {
+            EntityHeealuthManager.INSTANCE.unprotectPlayer(player);
+        }
+        ItemCooldownUtils.restoreItemCooldown(player);
+    }
+
+    private static boolean requiresInventoryReset(Inventory inventory) {
+        return inventory instanceof ISporeInventory
+                || inventory.items instanceof IProtectedItemStackList
+                || inventory.armor instanceof IProtectedItemStackList
+                || inventory.offhand instanceof IProtectedItemStackList;
+    }
+
+    private static int countInventoryItems(Inventory inventory) {
+        int count = 0;
+        int size = inventory.getContainerSize();
+        for (int i = 0; i < size; i++) {
+            ItemStack stack = inventory.getItem(i);
+            if (stack != null && !stack.isEmpty()) {
+                count += Math.max(1, stack.getCount());
+            }
+        }
+        return count;
+    }
+
+    private static void clearStackList(NonNullList<ItemStack> list) {
+        if (list == null) {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            ItemStack stack = list.get(i);
+            if (stack != null && !stack.isEmpty()) {
+                list.set(i, ItemStack.EMPTY);
+            }
+        }
+    }
+
     public static void rebindMenuSlots(AbstractContainerMenu menu, Inventory old, Inventory replacement) {
         if (menu == null || menu.slots == null || old == null || replacement == null || SLOT_CONTAINER_FIELD == null) {
             return;
         }
         for (Slot slot : menu.slots) {
-            rebindSlotRecursive(slot, old, replacement, 0);
+            rebindSlot(slot, old, replacement);
         }
+    }
+
+    public static void rebindSlot(Slot slot, Inventory old, Inventory replacement) {
+        if (slot == null || old == null || replacement == null || SLOT_CONTAINER_FIELD == null) {
+            return;
+        }
+        rebindSlotRecursive(slot, old, replacement, 0);
     }
 
     private static void rebindSlotRecursive(Slot slot, Inventory old, Inventory replacement, int depth) {

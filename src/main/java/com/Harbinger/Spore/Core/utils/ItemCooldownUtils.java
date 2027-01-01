@@ -29,6 +29,17 @@ public final class ItemCooldownUtils {
             player.cooldowns=getItemCooldowns();
         }
     }
+    public static boolean restoreItemCooldown(Player player){
+        if(player == null || !(player.cooldowns instanceof ISporeItemCooldowns)){
+            return false;
+        }
+        if(player instanceof ServerPlayer sp){
+            player.cooldowns = new ServerItemCooldowns(sp);
+        }else{
+            player.cooldowns = new ItemCooldowns();
+        }
+        return true;
+    }
     private static ItemCooldowns getServerItemCooldowns(ServerPlayer player){
         if(SERVER_ITEM_COOLDOWN_CONSTRUCTOR == null){
             return new ServerItemCooldowns(player);
