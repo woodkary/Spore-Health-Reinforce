@@ -181,9 +181,6 @@ public class MatriarchEventsReader {
     @SubscribeEvent
     public static void onEntityEnter(EntityJoinLevelEvent event) {
         Entity entity = event.getEntity();
-        if (entity instanceof Infected infected){
-            infected.setLinked(true);
-        }
         if (entity instanceof Matriarch matriarch){
             MatriarchDataStorage.addMatriarch(matriarch);
         }

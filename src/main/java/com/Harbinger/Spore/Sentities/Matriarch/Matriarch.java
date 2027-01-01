@@ -23,6 +23,9 @@ import com.Harbinger.Spore.Sentities.AI.TargetSameModGoal;
 import com.Harbinger.Spore.Sentities.BaseEntities.*;
 import com.Harbinger.Spore.network.AdaptableHurtColor;
 import com.Harbinger.Spore.Sentities.Fungoid.Worker;
+import com.Harbinger.Spore.Sentities.Matriarch.BuildingHelpers.MatriarchFloor;
+import com.Harbinger.Spore.Sentities.Matriarch.BuildingHelpers.MatriarchInnerDome;
+import com.Harbinger.Spore.Sentities.Matriarch.BuildingHelpers.MatriarchOuterDome;
 import com.Harbinger.Spore.Sentities.Matriarch.MatriarchNeocortex.*;
 import com.Harbinger.Spore.Sentities.Matriarch.Others.Cradle;
 import com.Harbinger.Spore.Sentities.Matriarch.Others.TargetNearestPlayerGoal;
@@ -132,11 +135,9 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
     protected float segment2;
     protected float segment3;
     protected float segment4;
-    private final List<BlockPos> floorPositions = new ArrayList<>();
-    private final List<BlockPos> casingPositionsHB = new ArrayList<>();
-    private final List<BlockPos> casingPositionsPlating = new ArrayList<>();
-    private final List<BlockPos> casingPositionsMycelium = new ArrayList<>();
-    private final List<Block> floorBlocks = List.of(Sblocks.ROOTED_MYCELIUM.get(),Sblocks.ROOTED_BIOMASS.get());
+    private final MatriarchOuterDome outerDome = new MatriarchOuterDome();
+    private final MatriarchInnerDome innerDome = new MatriarchInnerDome();
+    private final MatriarchFloor floor = new MatriarchFloor();
     private final Map<String, Integer> daameaggefTracker = new HashMap<>();
     private final Map<String, Integer> itemTracker = new HashMap<>();
     private final Map<UUID, Integer> targetTracker = new HashMap<>();
@@ -281,6 +282,19 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
                     player.playNotifySound(event,this.getSoundSource(),1,pitch);
                 }
             }
+        }
+    }
+    public void playGlobalSound(SoundEvent event) {
+        if (!(level() instanceof ServerLevel serverLevel)){
+            return;
+        }
+        List<ServerPlayer> players = serverLevel.players();
+        if (players.isEmpty()){
+            return;
+        }
+        for (Player player : players) {
+            float pitch = (this.random.nextFloat() - this.random.nextFloat()) * 0.2F + 1.0F;
+            player.playNotifySound(event,this.getSoundSource(),1,pitch);
         }
     }
 
@@ -478,9 +492,6 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
     public @Nullable SpawnGroupData finalizeSpawn(ServerLevelAccessor serverLevelAccessor, DifficultyInstance instance, MobSpawnType type, @Nullable SpawnGroupData p_21437_, @Nullable CompoundTag p_21438_) {
         loadChunks();
         setSpawnTick(1);
-        if (MatriarchConfig.SERVER.matriarch_casing.get()){
-            initializeMatriarchArena();
-        }
         sendMessage();
         this.syncAtFinalizeSpawn();
         return super.finalizeSpawn(serverLevelAccessor, instance, type, p_21437_, p_21438_);
@@ -494,162 +505,12 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
             return;
         }
         for(ServerPlayer player : players){
-            player.playNotifySound(Ssounds.REPENT.get(),SoundSource.AMBIENT,1f,1f);
             player.displayClientMessage(Component.translatable("matriarch_summon_message"), false);
+            if (player.distanceTo(this) < 260){
+                continue;
+            }
+            player.playNotifySound(Ssounds.REPENT.get(),SoundSource.AMBIENT,1f,1f);
             SporePacketHandler.sendToClient(new SongInitializingPacket(10,false,2),player);
-        }
-    }
-
-    public void initializeMatriarchArena(){
-        BlockPos pos = entityData.get(DOME_SPOT);
-        if (pos.distSqr(getOnPos()) > 225){
-            BlockPos position = getOnPos().above();
-            entityData.set(DOME_SPOT,position);
-            pos = position;
-        }
-        casingPositionsHB.clear();
-        casingPositionsPlating.clear();
-        casingPositionsMycelium.clear();
-        cleanAndRecalculateFloorPositions(pos);
-        calculateCasingPos(pos,128,5,false);
-        calculateCasingPos(pos,64,3,true);
-    }
-
-    public void buildFloor(){
-        if (floorPositions.isEmpty()){
-            return;
-        }
-        floorPositions.removeIf(blockPos -> {
-            if (Math.random() < 0.01){
-                level().setBlock(blockPos,floorBlocks.get(randomSource.nextInt(floorBlocks.size())).defaultBlockState(),3);
-                return true;
-            }
-            return false;
-        });
-    }
-    public void buildHardBiomass(){
-        if (casingPositionsHB.isEmpty()){
-            return;
-        }
-        casingPositionsHB.removeIf(blockPos -> {
-            if (Math.random() < 0.1){
-                level().setBlock(blockPos,Sblocks.CALCIFIED_BIOMASS_BLOCK.get().defaultBlockState(),3);
-                return true;
-            }
-            return false;
-        });
-    }
-
-    public void buildCasing(){
-        if (casingPositionsPlating.isEmpty()){
-            return;
-        }
-        BlockPos sit = entityData.get(DOME_SPOT);
-        casingPositionsPlating.removeIf(blockPos -> {
-            if (Math.random() < 0.1){
-                level().setBlock(blockPos,Sblocks.FUNGAL_SHELL.get().defaultBlockState(),3);
-                if (Math.random() < 0.005){
-                    int val = blockPos.getY() - sit.getY();
-                    val = Math.abs(val);
-                    if (val > 75 && val < 85){
-                        generateDownwardSpiral(blockPos,this,randomSource.nextInt(8,32),randomSource.nextInt(4,9),randomSource.nextInt(4,7),randomSource.nextInt(6,13),2,Sblocks.MYCELIUM_BLOCK.get());
-                    }
-                    createFungalStalks(blockPos,level());
-                }
-                return true;
-            }
-            return false;
-        });
-    }
-    public void buildMyceliumCasing(){
-        if (casingPositionsMycelium.isEmpty()){
-            return;
-        }
-        casingPositionsMycelium.removeIf(blockPos -> {
-            if (Math.random() < 0.1){
-                level().setBlock(blockPos,Sblocks.MYCELIUM_BLOCK.get().defaultBlockState(),3);
-                if (Math.random() < 0.005){
-                    createFungalStalks(blockPos,level());
-                }
-                return true;
-            }
-            return false;
-        });
-    }
-    public void cleanAndRecalculateFloorPositions(BlockPos pos){
-        if (level().isClientSide){
-            return;
-        }
-        floorPositions.clear();
-        int radius = 128;
-        for(int i = 0; i <= 2*radius; ++i) {
-            for(int k = 0; k <= 2*radius; ++k) {
-                double distance = Mth.sqrt((i-radius)*(i-radius) + (k-radius)*(k-radius));
-                if (distance > radius) continue;
-                for (int y = 0;y < 3;y++){
-                    BlockPos blockpos = pos.offset(i-radius,-y,k-radius);
-                    BlockState blockstate = level().getBlockState(blockpos);
-                    double hardness = blockstate.getDestroySpeed(level(),blockpos);
-                    if (floorBlocks.contains(blockstate.getBlock()) || blockstate.is(Blocks.BARRIER)){
-                        continue;
-                    }
-                    if (blockstate.isAir() || hardness > -1 && hardness < 10){
-                        floorPositions.add(blockpos);
-                    }
-                }
-            }
-        }
-    }
-
-    public void calculateCasingPos(BlockPos pos, int radius, int thickness,boolean inner) {
-        Level level = this.level();
-        double shellOuter = radius + (thickness / 2d);
-        double shellInner = radius - (thickness / 2d);
-
-        double bandSize = (shellOuter - shellInner) / 3d;
-        double coreOuter = shellOuter - bandSize;
-        double coreInner = shellInner + bandSize;
-
-        for (int i = 0; i <= 2 * radius; ++i) {
-            for (int j = 0; j <= 2 * radius; ++j) {
-                for (int k = 0; k <= 2 * radius; ++k) {
-                    double distance = Mth.sqrt((i - radius) * (i - radius)
-                            + (j - radius) * (j - radius)
-                            + (k - radius) * (k - radius));
-
-                    if (Math.abs(i) != 2 || Math.abs(j) != 2 || Math.abs(k) != 2) {
-                        boolean outer = false;
-                        boolean inside = false;
-                        if (distance > coreOuter && distance <= shellOuter) {
-                            outer = true;
-                        } else if (distance > coreInner && distance <= coreOuter) {
-                            inside = true; }
-                        else if (distance > shellInner && distance <= coreInner) {
-                            outer = true;
-                        }
-                        if (!outer && !inside){
-                            continue;
-                        }
-
-                        BlockPos blockpos = pos.offset(i - radius, j - radius, k - radius);
-                        BlockState blockstate = level.getBlockState(blockpos);
-                        if (!blockstate.isSolidRender(level, blockpos)
-                                && !blockstate.is(Blocks.BARRIER)
-                                && compare(level, blockpos)) {
-                            if (outer){
-                                if (inner){
-                                    casingPositionsMycelium.add(blockpos);
-                                }else {
-                                    casingPositionsPlating.add(blockpos);
-                                }
-                            }
-                            if (inside){
-                                casingPositionsHB.add(blockpos);
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -1248,27 +1109,44 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
             if (tickCount % 20 == 0 && getDomeDelay() > 0 && rawAlive){
                 setDomeDelay(getDomeDelay()-1);
             }
-            if (tickCount % 100 == 0 && MatriarchConfig.SERVER.matriarch_casing.get() && getDomeDelay() <= 0 && rawAlive){
-                BlockPos pos = entityData.get(DOME_SPOT);
-                if (pos.distSqr(getOnPos()) > 225){
-                    BlockPos position = getOnPos().above();
-                    entityData.set(DOME_SPOT,position);
-                }else {
-                    cleanArea(level(),pos.above());
-                    buildHardBiomass();
-                    buildMyceliumCasing();
-                    buildCasing();
-                    buildFloor();
-                    if (tickCount % 1200 == 0){
-                        casingPositionsHB.clear();
-                        casingPositionsPlating.clear();
-                        casingPositionsMycelium.clear();
-                        cleanAndRecalculateFloorPositions(pos);
-                        calculateCasingPos(pos,128,5,false);
-                        calculateCasingPos(pos,64,3,true);
+            if (MatriarchConfig.SERVER.matriarch_casing.get() && getDomeDelay() <= 0 && rawAlive){
+                if (tickCount % 100 == 0){
+                    BlockPos pos = entityData.get(DOME_SPOT);
+                    if (pos.distSqr(getOnPos()) > 225){
+                        BlockPos position = getOnPos().above();
+                        entityData.set(DOME_SPOT,position);
+                    }else {
+                        cleanArea(level(),pos.above());
+                        boolean reInitiate = tickCount % 1200 == 0;
+                        if (outerDome.isInitiated() || reInitiate) {
+                            outerDome.recalculateOuterDomeEmpty(pos,level());
+                        }else {
+                            outerDome.build(pos,level());
+                        }
+                        if (innerDome.isInitiated() || reInitiate){
+                            innerDome.recalculateOuterDomeEmpty(pos,level());
+                        }else {
+                            innerDome.build(pos,level());
+                        }
+                        if (tickCount % 200 == 0){
+                            BlockPos blockPos = pos.below();
+                            if (floor.isInitiated() || reInitiate){
+                                floor.cleanAndRecalculateFloorPositions(blockPos,level());
+                            }else {
+                                floor.build(blockPos,level());
+                            }
+                        }
                     }
                 }
-
+                if (tickCount % 125 == 0){
+                    innerDome.placeStalks(level());
+                }
+                if (tickCount % 150 == 0){
+                    outerDome.placeStalks(level());
+                }
+                if (tickCount % 75 == 0){
+                    outerDome.placeSpiral(level());
+                }
             }
             for (MatriarchOffensiveTentacles offensiveTentacles : matriarchOffensiveTentacles){
                 offensiveTentacles.applyIK();
@@ -1367,11 +1245,13 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
             if (helmets.contains(living.getItemBySlot(EquipmentSlot.HEAD).getItem())){
                 continue;
             }
-            DamageSource mentalSource = SdamageTypes.mental_damage(this);
-            if (!SporeJudge.isSporeEntity(living) && EntityHeealuthManager.INSTANCE.rawIsAlliive(living)) {
-                SporeAttackUtil.INSTANCE.attack(living, this, mentalSource, 4);
+            if (EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(living) > 10){
+                DamageSource mentalSource = SdamageTypes.mental_damage(this);
+                if (!SporeJudge.isSporeEntity(living) && EntityHeealuthManager.INSTANCE.rawIsAlliive(living)) {
+                    SporeAttackUtil.INSTANCE.attack(living, this, mentalSource, 4);
+                }
+                living.hurt(mentalSource,4);
             }
-            living.hurt(mentalSource,4);
             if (living instanceof Player player){
                 MobEffectInstance instance = living.getEffect(Seffects.MADNESS.get());
                 int level = instance == null ? 0 : instance.getAmplifier() + 1;
@@ -1393,10 +1273,10 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
             if (noInfected(living)){
                 continue;
             }
-            if (Utilities.TARGET_SELECTOR.Test(living)){
-                spawnAndLearnStuff(living);
-            } else if (living instanceof ServerPlayer serverPlayer && !serverPlayer.getAbilities().instabuild) {
+            if (SporeJudge.isRealPlayer(living) && living instanceof Player serverPlayer && !serverPlayer.getAbilities().instabuild){
                 spawnAndLearnStuff(serverPlayer);
+            } else if (Utilities.TARGET_SELECTOR.Test(living)){
+                spawnAndLearnStuff(living);
             }
         }
     }
@@ -1499,7 +1379,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         if (getSpawnTick() > 0){
             return MatriarchOffensiveTentacles.ATTACK_TYPE.STAND;
         }
-        if (Math.random() < 0.3 && canUseAbility(10f)) {
+        if (Math.random() < 0.3 && canUseAbility(10f) && mobDist < 128) {
             return MatriarchOffensiveTentacles.ATTACK_TYPE.RANGED;
         }
         if (entity.isFallFlying() && entity.getY() > this.getY() + 5 && getGrabbedTarget() == -1 && !isGrabbing()){
@@ -1541,7 +1421,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
     public boolean noInfected(LivingEntity living){
         AABB aabb1 = living.getBoundingBox().inflate(12,12,12);
         List<Entity> entities = level().getEntities(living,aabb1,entity -> {return entity.getType().is(MatriarchEventsReader.INFECTED);});
-        return !entities.isEmpty();
+        return entities.size() > 2;
     }
     protected void spawnAndLearnStuff(LivingEntity living){
         String entityId = living.getEncodeId();
@@ -1610,7 +1490,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
             }
         }
     }
-    protected void spawnAndLearnStuff(ServerPlayer living){
+    protected void spawnAndLearnStuff(Player living){
         BlockPos basePos = living.blockPosition();
         if (basePos.equals(BlockPos.ZERO)) {
             return;
@@ -1622,13 +1502,12 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         if (Math.random() < 0.5f && dataStorage.isDataForMobRecorded(null, living.getUUID())) {
             NeocortexSynapse synapse = MatriarchDataStorage.getDataForMob(null,living.getUUID());
             if (synapse == null){
+                summonRandomMob(serverLevel,basePos);
                 return;
             }
             if (synapse.getEffectiveMobs().isEmpty() && synapse.getEffectiveOrganoids().isEmpty()){
-                NeocortexNeuron neuron = synapse.getPrimariParent();
-                if (neuron != null){
-                    neuron.changeNeuron(-30);
-                }
+                summonRandomMob(serverLevel,basePos);
+                return;
             }
             int hordeSize = synapse.getHordeSize();
             int size = Math.min(hordeSize,4);
@@ -1651,33 +1530,37 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
                 summonOrganoid(mobId,variant,serverLevel,e,size,basePos);
             }
         }else {
-            if (Math.random() < 0.5f){
-                List<? extends String> val = MatriarchConfig.SERVER.advanced.get();
-                if (val.isEmpty()){
-                    return;
-                }
-                String string = val.get(random.nextInt(val.size()));
-                String[] mutate = string.split("\\|");
-                if (mutate.length < 2){
-                    return;
-                }
-                String mobId = mutate[0];
-                int variant = Integer.parseInt(mutate[1]);
-                summonVerva(mobId,variant,serverLevel,1,random.nextInt(1,4),basePos);
-            }else {
-                List<? extends String> val = MatriarchConfig.SERVER.organoids.get();
-                if (val.isEmpty()){
-                    return;
-                }
-                String string = val.get(random.nextInt(val.size()));
-                String[] mutate = string.split("\\|");
-                if (mutate.length < 2){
-                    return;
-                }
-                String mobId = mutate[0];
-                int variant = Integer.parseInt(mutate[1]);
-                summonOrganoid(mobId,variant,serverLevel,1,1,basePos);
+            summonRandomMob(serverLevel,basePos);
+        }
+    }
+
+    public void summonRandomMob(ServerLevel serverLevel,BlockPos basePos){
+        if (Math.random() < 0.5f){
+            List<? extends String> val = MatriarchConfig.SERVER.advanced.get();
+            if (val.isEmpty()){
+                return;
             }
+            String string = val.get(random.nextInt(val.size()));
+            String[] mutate = string.split("\\|");
+            if (mutate.length < 2){
+                return;
+            }
+            String mobId = mutate[0];
+            int variant = Integer.parseInt(mutate[1]);
+            summonVerva(mobId,variant,serverLevel,1,random.nextInt(1,4),basePos);
+        }else {
+            List<? extends String> val = MatriarchConfig.SERVER.organoids.get();
+            if (val.isEmpty()){
+                return;
+            }
+            String string = val.get(random.nextInt(val.size()));
+            String[] mutate = string.split("\\|");
+            if (mutate.length < 2){
+                return;
+            }
+            String mobId = mutate[0];
+            int variant = Integer.parseInt(mutate[1]);
+            summonOrganoid(mobId,variant,serverLevel,1,1,basePos);
         }
     }
 
@@ -1717,6 +1600,8 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         if (spawnPos == null){
             return;
         }
+        entity.setPos(spawnPos.getX() + 0.5, spawnPos.getY(), spawnPos.getZ() + 0.5);
+
         serverLevel.addFreshEntity(entity);
     }
 
@@ -1944,7 +1829,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
         boolean started = previous == IDeathTimeManager.UNINITIALIZED && after != IDeathTimeManager.UNINITIALIZED;
         if (level() instanceof ServerLevel serverLevel) {
             if (started) {
-                playSoundsPlayerServer(Ssounds.MATRIARCH_DEATH_START.get(), null);
+                playGlobalSound(Ssounds.MATRIARCH_DEATH_START.get());
                 List<ServerPlayer> serverPlayers = serverLevel.players();
                 for (ServerPlayer player : serverPlayers) {
                     if (player.position().distanceTo(this.position()) < 240) {
@@ -1953,7 +1838,7 @@ public class Matriarch extends UtilityEntity implements Enemy, ChunkLoaderMob, A
                 }
             }
             if (current >= getMaxDeatTim() && !this.isRemoved()) {
-                playSoundsPlayerServer(Ssounds.MATRIARCH_DEATH_FINAL.get(), null);
+                playGlobalSound(Ssounds.MATRIARCH_DEATH_FINAL.get());
                 DamageSource source = this.lastDamageSource != null ? this.lastDamageSource : this.damageSources().cactus();
                 specialDee(source);
                 this.remove(RemovalReason.KILLED);

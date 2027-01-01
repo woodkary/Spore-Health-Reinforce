@@ -83,6 +83,9 @@ public class Cradle extends Organoid {
     }
     @Override
     public void setTarget(@Nullable LivingEntity living) {
+        if (living instanceof Player){
+            return;
+        }
         if (living != null && SporeJudge.isSporeEntity(living) && !(living instanceof Infected)) {
             return;
         }
@@ -130,6 +133,9 @@ public class Cradle extends Organoid {
                     summonBlob();
                     removeBiomass(biomass);
                 }
+            }
+            if (tickCount % 100 == 0){
+                entityData.set(BIOMASS,entityData.get(BIOMASS)+1);
             }
         }
     }

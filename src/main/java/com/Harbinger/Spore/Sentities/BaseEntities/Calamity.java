@@ -9,6 +9,7 @@ import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
 import com.Harbinger.Spore.Core.utils.effects.NoSRPEffectMapProxy;
 import com.Harbinger.Spore.Damage.SdamageTypes;
 import com.Harbinger.Spore.ExtremelySusThings.ChunkLoaderHelper;
+import com.Harbinger.Spore.ExtremelySusThings.MatriarchDataStorage;
 import com.Harbinger.Spore.ExtremelySusThings.SporeSavedData;
 import com.Harbinger.Spore.ExtremelySusThings.Utilities;
 import com.Harbinger.Spore.Sentities.*;
@@ -344,14 +345,53 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
         return 0;
     }
 
+    public float modifyDamage(DamageSource source, float amount) {
+        if (source == null) return amount;
+        if (!(source.is(DamageTypes.EXPLOSION) || source.is(DamageTypes.PLAYER_EXPLOSION))) {
+            return amount;
+        }
+        if (amount <= 0f || !Float.isFinite(amount)) {
+            return amount;
+        }
+
+        AttributeInstance ballistic = this.getAttribute(SAttributes.BALLISTIC.get());
+        if (ballistic == null) {
+            return amount;
+        }
+
+        double level = ballistic.getValue();
+
+        if (!Double.isFinite(level)) {
+            return amount;
+        }
+        level = Mth.clamp(level, 0.0, 64.0);
+
+        double reductionLevels = level - 5.0;
+        if (reductionLevels <= 0.0) {
+            return amount;
+        }
+        double multiplier = 1.0 - (reductionLevels * 0.1);
+
+        multiplier = Mth.clamp(multiplier, 0.0, 1.0);
+
+        if (multiplier <= 0.0) {
+            return 0f;
+        }
+        return (float) (amount * multiplier);
+    }
+
     @Override
     public boolean hurt(DamageSource source, float amount) {
+        if(SporeEntityHeeaafastthManager.INSTANCE.isInvul(this,source)){
+            return false;
+        }
+        amount = modifyDamage(source, amount);
+        if (amount <= 0.0f) {
+            return false;
+        }
         setRooted(false);
         if (this.getRandom().nextInt(20) == 0){
             this.grief(this.getBoundingBox().inflate(this.setInflation(),0.0,this.setInflation()));
-        }
-        if(SporeEntityHeeaafastthManager.INSTANCE.isInvul(this,source)){
-            return false;
         }
         if (source.is(DamageTypes.FREEZE) && Math.random() < 0.2f){
             Calamity.forceStart(findGoal(this, SporeBurstSupport.class));
@@ -501,13 +541,14 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
 
     protected void grief(AABB aabb){
         boolean flag = false;
+        int speed = getDestroySpeed();
         for (BlockPos blockpos : BlockPos.betweenClosed(Mth.floor(aabb.minX), Mth.floor(aabb.minY), Mth.floor(aabb.minZ), Mth.floor(aabb.maxX), Mth.floor(aabb.maxY), Mth.floor(aabb.maxZ))) {
             BlockState blockstate = this.level().getBlockState(blockpos);
             if (blockstate.is(biomass)){
                 flag = this.level().setBlock(blockpos, Sblocks.MEMBRANE_BLOCK.get().defaultBlockState(), 3) || flag;
                 breakCounter = 0;
             }else{
-                if (blockstate.getDestroySpeed(level(), blockpos) < getDestroySpeed() && blockstate.getDestroySpeed(level(), blockpos) >= 0 && net.minecraftforge.event.ForgeEventFactory.getMobGriefingEvent(this.level(), this)) {
+                if (blockstate.getDestroySpeed(level(), blockpos) < speed && blockstate.getDestroySpeed(level(), blockpos) >= 0 && net.minecraftforge.event.ForgeEventFactory.getMobGriefingEvent(this.level(), this)) {
                     flag = this.level().destroyBlock(blockpos, false, this) || flag;
                     breakCounter = 0;
                 }
@@ -642,7 +683,15 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
     }
 
     public int getDestroySpeed(){
-        return SConfig.SERVER.calamity_bd.get();
+        int addition = 0;
+        AttributeInstance instance = this.getAttribute(SAttributes.GRINDING.get());
+        if (instance != null){
+            double value = instance.getValue();
+            if (value > 5){
+                addition = (int) (value - 5);
+            }
+        }
+        return SConfig.SERVER.calamity_bd.get()+addition;
     }
 
     @Override
@@ -814,11 +863,17 @@ public class Calamity extends UtilityEntity implements Enemy, ArmorPersentageByp
     }
 
     public void setDefaultAdaptation(ServerLevelAccessor level){
-        if (level instanceof ServerLevel serverLevel && com.Harbinger.Spore.Core.MatriarchConfig.SERVER.evolveCalamities_wd.get()){
-            SporeSavedData data = SporeSavedData.getDataLocation(serverLevel);
-            if (data != null && data.getAmountOfHiveminds() >= SConfig.SERVER.proto_spawn_world_mod.get()){
-                ActivateAdaptation();
-            }
+        if (!MatriarchConfig.SERVER.evolveCalamities_wd.get()){
+            return;
+        }
+        if (!(level instanceof ServerLevel serverLevel)){
+            return;
+        }
+        SporeSavedData data = SporeSavedData.getDataLocation(serverLevel);
+        boolean protoWorld = data != null && data.getAmountOfHiveminds() >= SConfig.SERVER.proto_spawn_world_mod.get();
+        boolean matriarch = !MatriarchDataStorage.MATRIARCH_LIST.isEmpty();
+        if (protoWorld || matriarch){
+            ActivateAdaptation();
         }
     }
     @Override

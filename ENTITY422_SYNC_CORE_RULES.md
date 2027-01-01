@@ -63,14 +63,15 @@
 - `Spore.java`
 - `src/main/resources/META-INF/services/cpw.mods.modlauncher.api.ITransformationService`（`SporeTransformationService`）
 - `src/main/resources/META-INF/services/net.minecraftforge.fml.loading.ImmediateWindowProvider`（`SporeWindowProvider`）
-- `Core/utils/transformation/*`（`SporeTransformationService`、`SporeWindowProvider`、`SporeEarlyTransformation`、`transBootStrap/*`、`pluginMap/*`、`plugins/*` 含 `SporeLifeCycleCallSitePlugin`、`SporeMinecraftForgeEventBusPlugin`、`SporeMinecraftScreenFieldPlugin`、`SporeMobGetTargetCallSitePlugin`、`SporeSRPSetHealthCallSitePlugin`）
+- `Core/utils/transformation/*`（`SporeTransformationService`、`SporeWindowProvider`、`SporeEarlyTransformation`、`SporeFileSystemIntegrityGuard`、`transBootStrap/*`、`pluginMap/*`、`plugins/*` 含 `LifeCycleCallSiteRewriter`、`SporeLifeCycleCallSitePlugin`、`SporeLevelEntityGetterCallSitePlugin`、`SporeMinecraftForgeEventBusPlugin`、`SporeMinecraftScreenFieldPlugin`、`SporeMobGetTargetCallSitePlugin`、`SporeSRPSetHealthCallSitePlugin`）
 - `Core/agents/JVMTIPointerUtil.java`、`Core/agents/IJVNTIPointer.java`、`Core/agents/ReferenceBatch.java`
-- `Core/jvmti/JvmtiMethod.java`、`Core/utils/JvmtiCapabilities.java`
+- `Core/jvmti/JvmtiMethod.java`、`Core/utils/JvmtiCapabilities.java`、`Core/utils/HotSpotMethodBytecodePatchSupport.java`、`Core/utils/LookupDefineClassGuard.java`、`Core/utils/SporeProtectedPrefixes.java`
 - `Core/SporeMixinPlugin.java`
-- `Core/asmHooks/HiddenDefineHook.java`、`Core/asmHooks/UnsafePutHook.java`、`Core/asmHooks/IUnsafePutHook.java`
-- `Core/agents/transformers/*`（`SelfTransformer`、`ICommonBootStrap`、`SporeClassFileTransformer0`、`INativeBridge`、`SporeNativeBridge`、`HiddenRetransformCoordinator`、`SporeLivingEntityHealthTransformer`、`SporeDiscoveredLifeCycleMethodTransformer`、`SporeDiscoveredLifeCycleMethodRegistry`、`SporeLivingEntityEffectApplicationTransformer`、`SporeLivingEntityHealthTransformerBootstrap`、`SporeHiddenDefineHookTransformer`、`SporeUnsafePutTransformer`、`SporeSafetyTransformer`、`SporeNoExitTransformer`、`SporeNoProcessStartTransformer`、`SporeNoOpInstanceTransformer`、`SporeTransformingClassLoaderFilterTransformer`、`SporeEntityRendererTransformer`、`SporeEntityRenderDispatcherTransformer`、`InstrumentationImplTransformUtil`、`SporeFrameClassWriter`、`SporeTransformerDebugDump` 以及 `Core/agents/transformers/storage/*` 实体存储转换器）
+- `Core/asmHooks/HiddenDefineHook.java`、`Core/asmHooks/UnsafePutHook.java`、`Core/asmHooks/IUnsafePutHook.java`、`Core/asmHooks/SporeIterableForEachHook.java`、`Core/asmHooks/SporeIterableForEachGameBridge.java`、`Core/asmHooks/LifeCycleCallSiteLambdaAdapter.java`、`Core/asmHooks/CustomDeathTimeManager.java`、`Core/asmHooks/SporeEntityRenderDispatcherHook.java`
+- `Core/agents/transformers/*`（`SelfTransformer`、`ICommonBootStrap`、`SporeClassFileTransformer0`、`INativeBridge`、`SporeNativeBridge`、`SporeNativeBridgeLoader`、`HiddenRetransformCoordinator`、`RetransformCallbackObserver`、`SporeLivingEntityHealthTransformer`、`SporeLivingEntityDeathTimeTransformer`、`SporeDiscoveredLifeCycleMethodTransformer`、`SporeDiscoveredLifeCycleMethodRegistry`、`SporeLivingEntityEffectApplicationTransformer`、`SporeLivingEntityHealthTransformerBootstrap`、`SporeHiddenCallSiteTransformer`、`SporeIterableForEachTransformer`、`SporeSelfIntegrityTransformer`、`SporeUnsafePutTransformer`、`SporeSafetyTransformer`、`SporeNoExitTransformer`、`SporeNoProcessStartTransformer`、`SporeNoOpInstanceTransformer`、`SporeTransformingClassLoaderFilterTransformer`、`SporeEntityRendererTransformer`、`SporeEntityRenderDispatcherTransformer`、`InstrumentationImplTransformUtil`、`SporeFrameClassWriter`、`SporeTransformerDebugDump` 以及 `Core/agents/transformers/storage/*` 实体存储转换器）
 - `Core/utils/threads/*`（`HiddenThreads` 统一隐藏线程入口、`SporeThread`、`PersistentThreadPool`、`TickableLivingRetransformManager`、`LivingEntityRetransformationTask`）
-- `src/main/native/com/Harbinger/Spore/Core/agents/transformers/com_Harbinger_Spore_Core_agents_transformers_SporeClassFileTransformer0.c`、`src/main/native/jvmti_filter.c`、`src/main/native/reference_scan.c` 与 `src/main/native/include/*.h`
+- `Core/utils/RenderKlasses/entityRenderDispatcher/*`、`Client/Win32DeathOverlayClientCapture.java`、`Core/utils/Win32DeathOverlayBridge.java`、`Core/utils/Win32DeathOverlayController.java`、`Core/utils/IWin32DeathOverlayController.java`
+- `src/main/native/com/Harbinger/Spore/Core/agents/transformers/com_Harbinger_Spore_Core_agents_transformers_SporeClassFileTransformer0.c`、`src/main/native/jvmti_filter.c`、`src/main/native/reference_scan.c`、`src/main/native/vm_redefine_hook.c`、`src/main/native/death_overlay_win32.c` 与 `src/main/native/include/*.h`（含 `spore_vm_redefine.h`、`com_Harbinger_Spore_Core_utils_Win32DeathOverlayBridge.h`）
 - `src/main/resources/spore.mixins.json`、`src/main/resources/sporeTransformerBridge.dll`、`src/main/resources/META-INF/accesstransformer.cfg`
 - `Core/utils/LivingEntityHealthLifecycleWrapperUtil.java`、`Core/utils/LifeCycleInvocationInspector.java`、`Core/utils/ILifeCycleInvocationInspect.java`、`Core/utils/LifeCycleMethod.java`、`Core/utils/BuildWrapperClassFunction.java`、`Core/utils/BuildDeathWrapperClassFunction.java`
 - `Core/entities/SporeDeadLocalPlayer.java`、`Core/entities/SporeDeadServerPlayer.java`
@@ -81,11 +82,10 @@
 - **Forge 早启服务与插件链**：`META-INF/services/` 下两个服务声明及 `SporeTransformationService`/`SporeWindowProvider` 必须完整保留，确保在 ModLauncher 早期安装 `SporeEarlyTransformation`、保护 `LaunchPluginHandler` 并维持 `plugins/*` 调用点转换。
 - `Spore.commonSetup` 必须注册网络包并调用 `SporeLivingEntityHealthTransformerBootstrap.INSTANCE.installAndRetransform()`。
 - `SporeLivingEntityHealthTransformerBootstrap.installAndRetransform()` 必须注册 `SporeLivingEntityHealthTransformer`、`SporeLivingEntityEffectApplicationTransformer` 及渲染器/存储相关转换器；项目已切换为**纯 JVMTI 后端**（不再依赖旧版 `AgentBridge`/`InstrumentationUtil`/`sporeAgent.jar` 自附加）。
-- JVMTI Java/native 层必须保留 `JvmtiMethod` 函数表索引、`JvmtiCapabilities` 位布局、`ClassFileLoadHook` 注册、capability 协商、native JVMTI 类过滤（`jvmti_filter.c`）、引用扫描（`reference_scan.c`）、错误码名称与内存 allocate/deallocate。修改 C 或 JNI 签名后必须重新编译并替换 `/sporeTransformerBridge.dll`，不能只提交源码或旧 DLL。
-- `SporeLivingEntityHealthTransformerBootstrap.retransformMaybeHiddenClasses(...)` 与 `HiddenRetransformCoordinator` 必须保留，`HeasdalthUtil` 创建/替换生命周期 wrapper 后必须继续调用这些入口。对已定义隐藏类的重转换须先加载 hook 依赖，暂时清除 Klass 的 hidden/being-redefined access flags，在 `finally` 中恢复原 flags，并以二分重转换隔离单个失败类。`spore.transformer.disableUnsafeHiddenRetransform` 跳过开关不得被误删。
-- 首选路径是在定义前转换。`spore.mixins.json` 必须继续声明 `Core.SporeMixinPlugin`；`SporeMixinPlugin.init()` 必须依次安装 native JVMTI filter、`HiddenDefineHook.inspectHiddenDefine()`、`InstrumentationImplTransformUtil.INSTANCE.inspectInstrumentationImpl()`、`SporeUnsafePutTransformer.install()` 与早启 `SporeEarlyTransformation`/`SporeTransformationBootStrap` 保护。
-- `SporeHiddenDefineHookTransformer` 只扫描 `StackTraceUtil.isBadModName(...)` 目标，覆盖直接 `Lookup#defineHiddenClass`、反射 `Method.invoke` 到 `defineHiddenClass`/`makeHiddenClassDefiner`，以及 `Lookup#findStatic` 获取 `ClassLoader#defineClass0` 的路径。反射 Method 判定必须以内联 ASM 完成，非目标调用不能先加载 `HiddenDefineHook`；新增分支必须用 `COMPUTE_FRAMES | COMPUTE_MAXS`。
-- `HiddenDefineHook` 必须在原始 bytes 定义前串联 health/effect/discovered transformer，并保留 `ThreadLocal` 重入保护、原 bytes 回退和原始 `defineClass0` MethodHandle，避免 `ClassCircularityError` 或递归再次定义。
+- JVMTI Java/native 层必须保留 `JvmtiMethod` 函数表索引、`JvmtiCapabilities` 位布局、`ClassFileLoadHook` 注册、capability 协商、native JVMTI 类过滤（`jvmti_filter.c`）、引用扫描（`reference_scan.c`）、native `JVM_DefineClassWithSource`/`JVM_LookupDefineClass` 拦截与 VM 重定义钩子（`vm_redefine_hook.c`、`spore_vm_redefine.h`）、Win32 离屏死亡覆盖层（`death_overlay_win32.c`、`Win32DeathOverlayController`、`Win32DeathOverlayClientCapture`）、错误码名称与内存 allocate/deallocate。修改 C 或 JNI 签名后必须重新编译并替换 `/sporeTransformerBridge.dll`，不能只提交源码或旧 DLL。
+- `SporeLivingEntityHealthTransformerBootstrap.retransformMaybeHiddenClasses(...)`、`HiddenRetransformCoordinator` 与 `RetransformCallbackObserver` 必须保留，`HeasdalthUtil` 创建/替换生命周期 wrapper 后必须继续调用这些入口。`RetransformCallbackObserver` 用于区分真实触发了 `ClassFileLoadHook` 与外部 native 静默跳过重转换的情况。对已定义隐藏类的重转换须先加载 hook 依赖，暂时清除 Klass 的 hidden/being-redefined access flags，在 `finally` 中恢复原 flags，并以二分重转换隔离单个失败类。`spore.transformer.disableUnsafeHiddenRetransform` 跳过开关不得被误删。
+- 首选路径是在定义前转换。`spore.mixins.json` 必须继续声明 `Core.SporeMixinPlugin`；`SporeMixinPlugin.init()` 必须依次安装 native DefineClass 过滤（`JVMTIPointerUtil.installNativeDefineClassFilter`）、native JVMTI 过滤、`SporeFileSystemIntegrityGuard.scanAndRestoreAll()`、`SporeSelfIntegrityTransformer.INSTANCE.ensureInstalled()`、`HiddenDefineHook.inspectHiddenDefine()`、`InstrumentationImplTransformUtil.INSTANCE.inspectInstrumentationImpl()`、`SporeUnsafePutTransformer.install()`、`SporeIterableForEachTransformer.ensureInstalled()` 与早启 `SporeEarlyTransformation`/`SporeTransformationBootStrap` 保护。
+- 隐藏类定义前拦截已由旧版 `SporeHiddenDefineHookTransformer` 迁移至 native `JVM_LookupDefineClass`/`JVM_DefineClassWithSource` 路径（配合 `LookupDefineClassGuard`）；`HiddenDefineHook` 必须在原始 bytes 定义前串联 health/deathTime/effect/discovered/`SporeHiddenCallSiteTransformer`（复用 `LifeCycleCallSiteRewriter`）/unsafePut/storage transformer，并保留 `ThreadLocal` 重入保护与原 bytes 回退，避免 `ClassCircularityError` 或递归再次定义。`SporeIterableForEachTransformer` 须保持纯 JDK/ASM 边界（不加载 Minecraft 类），将 `Iterable.forEach` 重写到 `SporeIterableForEachHook.forEach`。
 - `SporeFrameClassWriter` 必须保留基于 class resource/缓存的 `getCommonSuperClass`、接口/数组及隐藏类 `/0x`/`+0x` 名称兼容，避免帧计算通过 `Class.forName` 触发加载或对隐藏类解析失败。
 - 所有核心 transformer 必须继续调用 `SporeTransformerDebugDump.rememberTransformed(...)`；失败分支必须调用 `dumpFailedTransform(...)`，保留 input/transformed class 与元数据，以便定位无 message 的 `VerifyError`。
 - `LivingEntityHealthLifecycleWrapperUtil` 的死亡 tick 包装逻辑应保留 `forceDeathTimeIncreasing` 语义：在原 tick 后强制死亡时间继续增长。
@@ -137,9 +137,11 @@
 
 - `Core/utils/attack/SporeAttackUtil.java`
 - `Core/utils/attack/IAttack.java`
-- `Core/utils/SporeJudge.java`
+- `Core/utils/SporeJudge.java`、`Core/entities/ISporePlayer.java`
 - `Core/utils/ASMHurtArrowUtil.java`
 - `Core/utils/IASMHurtArrow.java`
+- `Core/utils/ItemCooldownUtils.java`、`Core/utils/inventory/*`（`InventoryClasses`、`SimpleProtectedInventory`、`ProtectedItemStackNonNullList`、`KillerItemStack`、`RemoverItemStack`、`SporeEmptyInventory` 等）
+- `Sitems/BaseWeapons/{DeafItem,EntityKiller,EntityRemover,IBlockableSwordItem,ISporeItemCooldowns,ProtectedItemCooldowns,ProtectedServerItemCooldowns}.java`
 - `Sentities/BaseEntities/UtilityEntity.java`
 - `Sentities/BaseEntities/Infected.java`
 - `Sentities/TrueCalamity.java`
@@ -163,7 +165,9 @@
 
 同步验证：
 
-- `UtilityEntity` 和 `Infected` 两条实体基类路线必须保留自定义目标字段 `sporeTarget`，并覆盖 `getTarget()`/`setTarget(...)`；不要回退为直接使用原版 `Mob.target` 字段。
+- `UtilityEntity` 和 `Infected` 两条实体基类路线必须保留自定义目标字段 `sporeTarget`，并覆盖 `getTarget()`/`setTarget(...)`；不要回退为直接使用原版 `Mob.target` 字段。`UtilityEntity.getSoundSource()` 保留上游 `SoundSource.HOSTILE` 覆写。
+- **真实玩家精确判定**：需要区分真实玩家与第三方模组伪造 `Player` 子类的路径（如 `MatriarchEventsReader`、`Matriarch`、`Utilities`、`CustomDeathTimeManager` 等）必须保留 `SporeJudge.isRealPlayer(...)` / `asRealPlayer(...)`（放行 `ServerPlayer`/`LocalPlayer`/`FakePlayer`/`RemotePlayer` 及合法 `ISporePlayer` / 已注册玩家 wrapper，拒绝伪造子类），不要被上游简单 `instanceof Player` / `instanceof ServerPlayer` 覆盖。
+- **调试武器物品栏与冷却保护**：`EntityKiller`/`EntityRemover`/`DeafItem` 关联的 `Core/utils/inventory/*` 受保护物品栏/受保护 `ItemStack` 以及 `ProtectedItemCooldowns`/`ProtectedServerItemCooldowns`（通过 `ItemCooldownUtils` 屏蔽外部对 `IBlockableSwordItem` 施加冷却）必须完整保留。
 - `setTarget(...)` 必须用 `SporeJudge.isSporeEntity(...)` 拒绝 Spore 实体目标。若子类覆盖 `setTarget(...)` 并带有解除休眠、解除 rooted、潜行、隐身等副作用，也要先做同样过滤，避免被拒绝的 Spore 目标仍触发副作用。
 - `TrueCalamity.hurt(CalamityMultipart, DamageSource, float)` 的灾难部位弱点逻辑必须保留。旧灾难中 Gazenbrecher、Grakensenker、Hinderburg、Howitzer、Leviathan、Sieger、Stahlmorder 的特定部位命中要额外调用 `SporeEntityHeeaafastthManager.INSTANCE.hurrt(...)` 直接扣除灾难实际血量；不要把 Verfalldrachen 纳入这条必保规则。
 - 对 `LivingEntity` 的额外伤害应走 `SporeAttackUtil.INSTANCE.attack(...)`，以同时更新 ASM 血量 manager、战斗记录、死亡状态和同步包。
@@ -216,13 +220,13 @@
 - `Core/entityStorages/clientSide/SporeTransientEntitySectionManager.java`
 - `Core/entityStorages/clientSide/SporeMinecraftClient.java`
 - `Core/entityStorages/GameTickerUtil.java`
-- `Core/entityStorages/SporeServerEntityCallback.java`
-- `Core/entityStorages/SporeClientEntityCallback.java`
-- `Core/entityStorages/SporeEntityInLevelCallback.java`
+- `Core/entityStorages/ICallbackFactory.java`、`Core/entityStorages/IMatriarchEntityInLevelCallback.java`、`Core/entityStorages/MatriarchCallbackFactory.java`
+- `Core/entityStorages/MatriarchServerEntityCallback.java`、`Core/entityStorages/MatriarchClientEntityCallback.java`、`Core/entityStorages/MatriarchEntityInLevelCallback.java`
+- `Core/utils/transformation/plugins/SporeLevelEntityGetterCallSitePlugin.java` 与 `Core/entityStorages/retransform/*`
 
 同步验证：
 
-- `SporeEntityHeeaafastthManager.replaceEntityMap(...)` 必须替换 `EntityLookup`、`byId`、`byUuid`、`knownUuids`、`ChunkMap.entityMap`。
+- `SporeEntityHeeaafastthManager.replaceEntityMap(...)` 必须替换 `EntityLookup`、`byId`、`byUuid`、`knownUuids`、`ChunkMap.entityMap`；`SporeLevelEntityGetterCallSitePlugin` 必须继续把非 Spore 类的 `LevelEntityGetter` 调用点经 `EntityStorageHooks` 包装，防止绕过实体存储拦截。
 - `SporeTrackedEntityMap` 的隐藏实例必须通过 base 类承载共享逻辑，避免隐藏类 owner 校验错误。
 - 所有 storage 的 `put/get/contains/values/entrySet/forEach` 等路径都要调用 `SimpleRemoveUtil.INSTANCE.checkIsRemovedAndUpdate(...)`，封锁被移除实体读写和遍历。
 - `SimpleRemoveUtil.removeLocal(...)` 对非 Spore 实体要设置 removal reason、停止乘骑、触发 remove callback、替换实体存储、写入 NaN 位置/AABB、创建 wrapper，并通过 despawn/reset render 包同步客户端。
@@ -233,20 +237,26 @@
 必须保留的核心类：
 
 - `Sentities/BaseEntities/IDieWithDiscardEntity.java`
+- `Sentities/BaseEntities/CustomDeathTimeEntity.java`、`Core/asmHooks/CustomDeathTimeManager.java`、`Core/asmHooks/SporeEntityRenderDispatcherHook.java`
 - `Sentities/BaseEntities/DamageAdaptableEntity.java`、`Sentities/BaseEntities/AdaptableHurtFeedbackState.java`
 - `Client/Renderers/AdaptableHurtRenderTypes.java`、`Client/Renderers/AdaptableOverlayVertexConsumer.java`
 - `Sentities/BaseEntities/Calamity.java`
 - `Sentities/Organoids/Proto.java`
 - `Sentities/Organoids/Womb.java`
-- `Sentities/Matriarch/Matriarch.java`、`Sentities/Matriarch/MatriarchOffensiveTentacles.java`、`Sentities/Matriarch/Others/Cradle.java`
+- `Sentities/Matriarch/Matriarch.java`、`Sentities/Matriarch/MatriarchOffensiveTentacles.java`、`Sentities/Matriarch/Others/Cradle.java`、`Sentities/Matriarch/BuildingHelpers/{MatriarchFloor,MatriarchInnerDome,MatriarchOuterDome}.java`
 - `Client/Renderers/ProtoRenderer.java`、`Client/Renderers/MatriarchRenderer.java`
-- `network/SyncLegalPositionPacket.java`、`network/SyncLegalPositionPacketHandler.java`、`network/AdaptableHurtFeedbackPacket.java`
+- `network/SyncLegalPositionPacket.java`、`network/SyncLegalPositionPacketHandler.java`、`network/AdaptableHurtFeedbackPacket.java`、`network/HealthDataPacket.java`
 
 同步验证：
 
 - `Calamity`、`Proto`、`Womb`、`Matriarch` 必须实现 `IDieWithDiscardEntity` 或保留等价机制。
-- `Matriarch` 完整接入 `Proto`/`Calamity` 同款机制：实现 `IDieWithDiscardEntity`、`IFakeDataHealthEntity`、`DamageAdaptableEntity`，`isProtoOrCalamity()` 返回 `true`，覆写 `setHealth(float)`/`kill()` 为空操作并在 `hurt` 中维持 `matriarch_damage_cap` 与 `ORGAN_DAMAGE`/`FREEZE` 逻辑，接入 `CasingGenerator.getProtoLevel()`、`SporeEffectsUtil` 的 SRP 过滤、`SporeAttackUtil` 的防复活清除及 `setTarget` 的 `SporeJudge.isSporeEntity` 过滤；触手与精神攻击走 `SporeAttackUtil.INSTANCE.attack(...)`。
-- `Cradle.setTarget(...)` 需放行 `Infected`（维持生物质吞噬与 `FungoidBlob` 生成机制），同时阻断其余 Spore 实体（防止外部模组诱导吞噬 `Proto`/`Calamity`/`Matriarch`）。
+- `Calamity.hurt(...)` 须先执行 `SporeEntityHeeaafastthManager.INSTANCE.isInvul(this, source)`，再调用上游 `modifyDamage(source, amount)`（`SAttributes.BALLISTIC > 5` 的爆炸减伤），若结果 `<= 0.0f` 须立即 `return false`，防止爆炸免疫归零命中触发 `setRooted(false)`/`grief` 或进入 `ICustomLifeCycleEntity.actualHurt` 重置自定义无敌帧；同时保留 `getDestroySpeed()` 的 `GRINDING > 5` 增量（与 `Calamity`/`Grakensenker`/`Howitzer` `grief` 中的 `speed` 缓存）及 `setDefaultAdaptation` 的 `MatriarchDataStorage.MATRIARCH_LIST` 判定。
+- `Matriarch` 完整接入 `Proto`/`Calamity` 同款机制：
+  - 实现 `IDieWithDiscardEntity`、`IFakeDataHealthEntity`、`DamageAdaptableEntity`、`CustomDeathTimeEntity`，`isProtoOrCalamity()` 返回 `true`，覆写 `setHealth(float)`/`kill()`/`discard()` 为空操作，并通过 `MatriarchCallbackFactory` + `remove`/`setRemoved`/`setPosRaw` 阻止外部在存活期非法清除。
+  - **自定义死亡计时与渲染**：使用自定义字段 `deafTic`（`getDeatTim`/`setDeatTim`/`getMaxDeatTim() == 1200`/`keepUprightOnDeaf() == true`），由 `CustomDeathTimeManager` 推进并通过 `HealthDataPacket` 同步死亡刻；`SporeEntityRenderDispatcherHook` 与 `MatriarchRenderer` 使其死亡期间变红但永不倾倒；`tickDeath()` 在启动与结束时通过上游 `playGlobalSound(...)` 广播死亡音效并在满 `getMaxDeatTim()` 后调用 `specialDee(source)` + `remove(RemovalReason.KILLED)`。
+  - **按来源适应与散热清除**：`Matriarch` 的伤害适应按伤害来源（玩家按物品、实体按编码、无源 `NULL_ENTITY_ID` 按原伤害类型 `pendingOriginalDamageType`）分桶记录并定时清理已死目标，冷却触手受击有概率清除对应物品适应值；不能回退为直接按 `ORGAN_DAMAGE` 适应导致全免疫。
+  - **攻击、吼叫与召唤**：触手、吼叫与精神光环攻击走 `SporeAttackUtil.INSTANCE.attack(...)`（`mentalDamageToEntitiesAround()` 跟随上游防致死阈值 `EntityHeealuthManager.INSTANCE.rawGetHeaaltsh(living) > 10`）；`summonEntities(...)` 先用 `SporeJudge.isRealPlayer(living)` 走玩家学习召唤分支，再按 `Utilities.TARGET_SELECTOR.Test(living)` 处理非玩家目标；`setTarget` 保持 `SporeJudge.isSporeEntity` 过滤。
+- `Cradle.setTarget(...)` 需阻断 `Player` 与非 `Infected` 的 Spore 实体（同时放行 `Infected` 以维持生物质吞噬与 `FungoidBlob` 生成机制）。
 - **伤害适应与客户端变色反馈**（详见 `ADAPTABLE_HURT_FEEDBACK.md`）：`Proto` 与 `Matriarch` 均实现 `DamageAdaptableEntity` 并调用 `sendHurtFeedback(...)`；`ProtoRenderer`（普通、Nunny、Dormant 三套主体与膜贴图）与 `MatriarchRenderer`（主体、节段、面部、冷却触须、攻击触须）均需显式声明 `HURT_MATERIALS` 并经 `AdaptableHurtRenderTypes.wrapBuffers(...)` 包装。
 - `tickLegalPosition()` 要继续维护最后合法坐标，并在必要时把 server/client level 或 entity manager 替换为 Spore 版本。
 - `syncAtFinalizeSpawn()` 和 `SyncLegalPositionPacket` 要保留，以免客户端缺失最后合法位置。
@@ -281,21 +291,23 @@
 - `spore:enable_light <true|false>` 应写入 `SporeSavedData.get(serverLevel).setCasingLightAllowed(value)`，不是临时全局变量。
 - `SporeSavedData` 必须保存/读取 `CasingLightAllowed`。
 
-## 8. CasingGenerator、Proto 列表与发光菌毯
+## 8. CasingGenerator、Proto 列表、Matriarch 建筑系统与发光菌毯
 
 必须保留的核心类：
 
 - `Sentities/CasingGenerator.java`
 - `Sentities/Organoids/Proto.java`
+- `Sentities/Matriarch/BuildingHelpers/MatriarchFloor.java`、`MatriarchInnerDome.java`、`MatriarchOuterDome.java`
 - `Sblocks/CasingBiomassBlock.java`
 - `ExtremelySusThings/SporeSavedData.java`
 
 同步验证：
 
-- `CasingGenerator.getProtoLevel()` 默认可空，`Proto` 必须返回自身 `level()`。
+- `CasingGenerator.getProtoLevel()` 默认可空，`Proto` 与 `Matriarch` 返回自身 `level()`。`CasingGenerator` 已移除原母皇专用的 `generateDownwardSpiral` 与 2 参 `createFungalStalks`，保留 `withCasingLight`、`resolveBlockInfections`、`cleanArea`、`createSpots`、`createPussSpots` 与 `Proto` 使用的 4 参 `createFungalStalks`。
 - `CasingGenerator.withCasingLight(...)` 必须在服务端、`SporeSavedData.isCasingLightAllowed()` 为 true 时，以 30% 概率把支持 `CasingBiomassBlock.LIT` 的候选方块设为亮。
 - `Proto.possibleBlocks()` 和 `Proto.fungalStalkBlocks()` 应返回实例级 final `List.of(...)`，不能每次 new `ArrayList`。
 - 判断候选方块时要把 lit 状态归一化为 false 后再比较。
+- `Matriarch` 穹顶与地板建造已迁移至 `BuildingHelpers/*`（`BitSet` + `setBlock(..., 2)` + 错峰 `placeStalks`/`placeSpiral`，`tick()` 内以 `rawAlive` 判定存活）；`MatriarchInnerDome` 与 `MatriarchOuterDome` 中的 `STATES_STALK` 须保持非 `static` 实例字段（不要恢复成 `static final`），防止类加载期 `<clinit>` 提前调用 `Sblocks.*.get()`。
 
 ## 9. Calamity 与 Grakensenker/Howitzer 寻路增强
 
@@ -323,12 +335,13 @@
 ## 10. 其它同步风险点
 
 - 构建产物名应由 `gradle.properties` 的 `mod_id=spore`、`mod_version=1.0-SNAPSHOT`、`automatic_module_name=spore.boxkvyma` 和 `build.gradle` 的 `archivesName = mod_id` 控制；若变成 `examplemod-1.0.0.jar` 或 `MANIFEST.MF` 丢失 `Automatic-Module-Name: spore.boxkvyma`，说明 Gradle 模板属性被上游覆盖。
-- 语言资源中 `effect.spore.healing_inhibition` 必须保留，中文为“愈合抑制”，英文为 `Healing Inhibition`，日语/俄语等按已迁移含义保留。
+- 语言资源中 `effect.spore.healing_inhibition` 必须保留，中文为“愈合抑制”，英文为 `Healing Inhibition`，韩语（`치유 억제`）/俄语（`Запрет исцеления`）/日语等按已迁移含义保留；同步 `ru_ru.json` 时注意保护正确键名 `spore.scanner.organ.alveolic_sack`（防止上游历史笔误 `spore.scanner.organ.alveolic_spore:fang` 回流）。
 - `assets/spore/textures/mob_effect` 中禁止回血效果图标以及 `assets/spore/textures/misc/adaptable_hurt_overlay.png`（含 `.mcmeta`）必须保留。
 - `mods.toml` 的 `modId="spore"` 和版本信息不要被 examplemod 模板覆盖。
 - Windows 大小写不敏感文件系统中，上游小写 `Client/Renderers/incubatorRenderer.java` 必须合并到本地大写的 `Client/Renderers/IncubatorRenderer.java`，不得额外生成小写文件。
 - `Hinderburg` 已随 2.2.1 删除 `AerialRangedGoal.java` 并采用内置空堡 AI，但同步时必须继续保留本地弱点额外扣血与 `isSelfTumorDamage` 自伤免疫。
-- `FoliageSpread` 保留本地 `afterSpreadFoliageAndConvert` 拆分与 `resolveBlockInfections` 缓存；`CasingGenerator` 保留 `withCasingLight` 与 `getProtoLevel`（`Proto` 与 `Matriarch` 均实现 `getProtoLevel`）。
+- `FoliageSpread` 保留本地 `afterSpreadFoliageAndConvert` 拆分与 `resolveBlockInfections` 缓存；`CasingGenerator` 保留 `withCasingLight` 与 `getProtoLevel`（`Proto` 与 `Matriarch` 均实现 `getProtoLevel`，母皇穹顶与地板建造由 `Sentities/Matriarch/BuildingHelpers/*` 承担）。
+- 最近一次已验证的上游同步基线：`Entity442/Spore_2.0_1.20.1` 提交 `eaab9d29afbb50f122249a9adf4187c0aa71b2cc`。
 
 ## 按需审计命令
 
