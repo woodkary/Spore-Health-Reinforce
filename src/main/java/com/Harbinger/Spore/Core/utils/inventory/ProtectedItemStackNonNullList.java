@@ -109,12 +109,12 @@ public final class ProtectedItemStackNonNullList extends NonNullList<ItemStack> 
 
     @Override
     public void add(int index, ItemStack element) {
-        throw new UnsupportedOperationException("Fixed-size protected inventory list");
+
     }
 
     @Override
     public ItemStack remove(int index) {
-        throw new UnsupportedOperationException("Fixed-size protected inventory list");
+        return get(index);
     }
 
     @Override
