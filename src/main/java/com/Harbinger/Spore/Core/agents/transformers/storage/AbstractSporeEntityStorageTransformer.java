@@ -110,7 +110,9 @@ public abstract class AbstractSporeEntityStorageTransformer implements ISporeEnt
     private boolean patch(ClassNode owner, MethodNode method, StorageHierarchy hierarchy, StorageQueryPlan queryPlan) throws AnalyzerException {
         boolean queryHost = queryPlan != null && queryPlan.isHost(method);
         if ((method.access & ACC_STATIC) != 0 && !queryHost
-                && role != StorageRole.ENTITY_LIST_COMMAND && role != StorageRole.ENTITY_ARGUMENT) return false;
+                && role != StorageRole.ENTITY_LIST_COMMAND
+                && role != StorageRole.ENTITY_ARGUMENT
+                && role != StorageRole.SELECTOR) return false;
         return switch (role) {
             case MULTI_MAP -> patchMultiMap(method);
             case SECTION -> patchSection(method);
@@ -125,8 +127,14 @@ public abstract class AbstractSporeEntityStorageTransformer implements ISporeEnt
             case LEVEL -> patchLevel(owner, method, hierarchy, queryHost, queryPlan);
             case SERVER_LEVEL -> patchServerLevel(owner, method, hierarchy, queryHost, queryPlan);
             case CLIENT_LEVEL -> patchClientLevel(method, hierarchy);
-            case SELECTOR -> patchSelector(method, hierarchy);
+            case SELECTOR -> patchSelector(owner, method, hierarchy);
             case ENTITY_ARGUMENT -> patchEntityArgument(method, hierarchy);
+            case MESSAGE_ARGUMENT_PART -> patchMessageArgumentPart(method, hierarchy);
+            case SCORE_HOLDER_SELECTOR_RESULT -> patchScoreHolderSelectorResult(owner, method, hierarchy);
+            case GAME_PROFILE_SELECTOR_RESULT -> patchGameProfileSelectorResult(owner, method, hierarchy);
+            case ENTITY_DATA_SOURCE -> patchEntityDataSource(owner, method, hierarchy);
+            case SCORE_CONTENTS -> patchScoreContents(owner, method, hierarchy);
+            case SELECTOR_CONTENTS -> patchSelectorContents(method);
             case ENTITY_LIST_COMMAND -> patchEntityListCommand(method, hierarchy);
             case SERVER -> matches(method, "(Ljava/util/function/BooleanSupplier;)V", "tickServer", "m_5705_")
                     && tickScope(method, false);
@@ -316,7 +324,16 @@ public abstract class AbstractSporeEntityStorageTransformer implements ISporeEnt
         return false;
     }
 
-    private boolean patchSelector(MethodNode method, StorageHierarchy hierarchy) {
+    private boolean patchSelector(ClassNode owner, MethodNode method, StorageHierarchy hierarchy) throws AnalyzerException {
+        if ((method.access & ACC_STATIC) != 0) {
+            if (matches(method, "(" + list + ")Lnet/minecraft/network/chat/Component;", "joinNames", "m_175103_")) {
+                InsnList prefix = new InsnList();
+                wrapArgument(prefix, method, 0, "filterSelectorList", "(" + list + ")" + list);
+                method.instructions.insert(prefix);
+                return true;
+            }
+            return false;
+        }
         String sourceStack = "(Lnet/minecraft/commands/CommandSourceStack;)";
         if (matches(method, sourceStack + list,
                 "findEntities", "m_121160_",
@@ -326,15 +343,394 @@ public abstract class AbstractSporeEntityStorageTransformer implements ISporeEnt
         }
         if (matchesCovariant(method, hierarchy, sourceStack, Type.getType(entity).getInternalName(),
                 "findSingleEntity", "m_121139_")) {
+            filterSelectorLocalListBeforeConsumers(owner, method, hierarchy,
+                    List.of("NO_ENTITIES_FOUND", "f_91439_", "ERROR_NOT_SINGLE_ENTITY", "f_91436_"),
+                    true, null);
             return SporeEntitySelectorListReturnPatch.forRequiredSingleEntity(
                     Type.getReturnType(method.desc).getInternalName()).apply(method);
         }
         if (matchesCovariant(method, hierarchy, sourceStack, "net/minecraft/server/level/ServerPlayer",
                 "findSinglePlayer", "m_121163_")) {
+            filterSelectorLocalListBeforeConsumers(owner, method, hierarchy,
+                    List.of("NO_PLAYERS_FOUND", "f_91440_"),
+                    true, null);
             return SporeEntitySelectorListReturnPatch.forRequiredSinglePlayer(
                     Type.getReturnType(method.desc).getInternalName()).apply(method);
         }
         return false;
+    }
+
+    private boolean patchMessageArgumentPart(MethodNode method, StorageHierarchy hierarchy) {
+        if (!matchesCovariant(method, hierarchy, "(Lnet/minecraft/commands/CommandSourceStack;)",
+                "net/minecraft/network/chat/Component", "toComponent", "m_96860_")) {
+            return false;
+        }
+        boolean changed = false;
+        String joinDesc = "(" + list + ")Lnet/minecraft/network/chat/Component;";
+        for (AbstractInsnNode instruction : method.instructions.toArray()) {
+            if (!(instruction instanceof MethodInsnNode call) || call.getOpcode() != INVOKESTATIC) continue;
+            if (!StorageRole.SELECTOR.target().equals(call.owner)
+                    && !hierarchy.inherits(call.owner, StorageRole.SELECTOR.target())) continue;
+            if (!joinDesc.equals(call.desc) || (!"joinNames".equals(call.name) && !"m_175103_".equals(call.name))) {
+                continue;
+            }
+            method.instructions.insertBefore(call, hook(method, "filterSelectorList", "(" + list + ")" + list));
+            changed = true;
+        }
+        return changed;
+    }
+
+    private boolean patchScoreHolderSelectorResult(ClassNode owner, MethodNode method, StorageHierarchy hierarchy) throws AnalyzerException {
+        if (!matches(method, "(Lnet/minecraft/commands/CommandSourceStack;Ljava/util/function/Supplier;)Ljava/util/Collection;",
+                "getNames", "m_6582_")) {
+            return false;
+        }
+        return filterSelectorLocalListBeforeConsumers(owner, method, hierarchy,
+                List.of("NO_ENTITIES_FOUND", "f_91439_"),
+                false,
+                new String[]{"net/minecraft/world/entity/Entity", "getScoreboardName", "m_6302_", "()Ljava/lang/String;"});
+    }
+
+    private boolean patchGameProfileSelectorResult(ClassNode owner, MethodNode method, StorageHierarchy hierarchy) throws AnalyzerException {
+        if (!matches(method, "(Lnet/minecraft/commands/CommandSourceStack;)Ljava/util/Collection;",
+                "getNames", "m_6474_")) {
+            return false;
+        }
+        return filterSelectorLocalListBeforeConsumers(owner, method, hierarchy,
+                List.of("NO_PLAYERS_FOUND", "f_91440_"),
+                false,
+                new String[]{"net/minecraft/server/level/ServerPlayer", "getGameProfile", "m_36316_", "()Lcom/mojang/authlib/GameProfile;"});
+    }
+
+    private boolean patchEntityDataSource(ClassNode owner, MethodNode method, StorageHierarchy hierarchy) throws AnalyzerException {
+        if (!matches(method, "(Lnet/minecraft/commands/CommandSourceStack;)" + stream, "getData", "m_213601_")) {
+            return false;
+        }
+        AbstractInsnNode[] instructions = method.instructions.toArray();
+        Frame<SourceValue>[] frames = new Analyzer<>(new SourceInterpreter()).analyze(owner.name, method);
+        Map<AbstractInsnNode, Integer> indexMap = instructionIndexMap(instructions);
+        Set<MethodInsnNode> mapCalls = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (int index = 0; index < instructions.length; index++) {
+            if (instructions[index].getOpcode() != ARETURN || frames[index] == null || frames[index].getStackSize() < 1) {
+                continue;
+            }
+            for (AbstractInsnNode producer : traceValueProducers(
+                    frames[index].getStack(frames[index].getStackSize() - 1).insns, frames, indexMap)) {
+                if (producer instanceof MethodInsnNode call
+                        && call.getOpcode() != INVOKESTATIC
+                        && "map".equals(call.name)
+                        && "(Ljava/util/function/Function;)Ljava/util/stream/Stream;".equals(call.desc)
+                        && ("java/util/stream/Stream".equals(call.owner)
+                        || hierarchy.inherits(call.owner, "java/util/stream/Stream"))) {
+                    mapCalls.add(call);
+                }
+            }
+        }
+        Set<MethodInsnNode> streamCalls = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (MethodInsnNode mapCall : mapCalls) {
+            Integer mapIndex = indexMap.get(mapCall);
+            if (mapIndex == null || frames[mapIndex] == null || frames[mapIndex].getStackSize() < 2) continue;
+            SourceValue receiver = frames[mapIndex].getStack(frames[mapIndex].getStackSize() - 2);
+            for (AbstractInsnNode producer : traceValueProducers(receiver.insns, frames, indexMap)) {
+                if (producer instanceof MethodInsnNode call
+                        && call.getOpcode() != INVOKESTATIC
+                        && "stream".equals(call.name)
+                        && "()Ljava/util/stream/Stream;".equals(call.desc)
+                        && ("java/util/List".equals(call.owner)
+                        || "java/util/Collection".equals(call.owner)
+                        || hierarchy.inherits(call.owner, "java/util/Collection"))) {
+                    streamCalls.add(call);
+                }
+            }
+        }
+        boolean changed = false;
+        for (MethodInsnNode streamCall : streamCalls) {
+            if ("java/util/List".equals(streamCall.owner)) {
+                method.instructions.insertBefore(streamCall, hook(method, "filterSelectorList", "(" + list + ")" + list));
+            } else if ("java/util/Collection".equals(streamCall.owner)) {
+                method.instructions.insertBefore(streamCall, hook(method, "filterSelectorCollection",
+                        "(Ljava/util/Collection;)Ljava/util/Collection;"));
+            } else {
+                method.instructions.insert(streamCall, hook(method, "filterStream", "(" + stream + ")" + stream));
+            }
+            changed = true;
+        }
+        return changed;
+    }
+
+    private boolean patchScoreContents(ClassNode owner, MethodNode method, StorageHierarchy hierarchy) throws AnalyzerException {
+        if (!matches(method, "(Lnet/minecraft/commands/CommandSourceStack;)Ljava/lang/String;",
+                "findTargetName", "m_237441_")) {
+            return false;
+        }
+        return filterSelectorLocalListBeforeConsumers(owner, method, hierarchy,
+                List.of("ERROR_NOT_SINGLE_ENTITY", "f_91436_"),
+                false,
+                new String[]{"net/minecraft/world/entity/Entity", "getScoreboardName", "m_6302_", "()Ljava/lang/String;"});
+    }
+
+    private boolean patchSelectorContents(MethodNode method) {
+        if (!matches(method,
+                "(Lnet/minecraft/commands/CommandSourceStack;Lnet/minecraft/world/entity/Entity;I)Lnet/minecraft/network/chat/MutableComponent;",
+                "resolve", "m_213698_")) {
+            return false;
+        }
+        boolean changed = false;
+        String format3 = "(Ljava/util/Collection;Ljava/util/Optional;Ljava/util/function/Function;)Lnet/minecraft/network/chat/MutableComponent;";
+        String format2 = "(Ljava/util/Collection;Ljava/util/function/Function;)Lnet/minecraft/network/chat/Component;";
+        for (AbstractInsnNode instruction : method.instructions.toArray()) {
+            if (!(instruction instanceof MethodInsnNode call) || call.getOpcode() != INVOKESTATIC) continue;
+            if (!"net/minecraft/network/chat/ComponentUtils".equals(call.owner)) continue;
+            boolean match3 = format3.equals(call.desc) && ("formatList".equals(call.name) || "m_178429_".equals(call.name));
+            boolean match2 = format2.equals(call.desc) && ("formatList".equals(call.name) || "m_178440_".equals(call.name));
+            if (!match3 && !match2) continue;
+            Type[] args = Type.getArgumentTypes(call.desc);
+            int[] locals = allocateArguments(method, args);
+            InsnList prefix = new InsnList();
+            storeArguments(prefix, args, locals);
+            prefix.add(new VarInsnNode(ALOAD, locals[0]));
+            prefix.add(hook(method, "filterSelectorCollection", "(Ljava/util/Collection;)Ljava/util/Collection;"));
+            for (int index = 1; index < args.length; index++) {
+                prefix.add(new VarInsnNode(args[index].getOpcode(ILOAD), locals[index]));
+            }
+            method.instructions.insertBefore(call, prefix);
+            changed = true;
+        }
+        return changed;
+    }
+
+    /**
+     * Filters selector result lists at post-inline consumer boundaries (after any load-time
+     * {@code @InvokeRedirect(unwrap = true)} block exits into the caller's original local store),
+     * preserving downstream empty/single-entity exception checks and iteration semantics.
+     */
+    private boolean filterSelectorLocalListBeforeConsumers(ClassNode owner,
+                                                           MethodNode method,
+                                                           StorageHierarchy hierarchy,
+                                                           List<String> entityArgumentExceptionFields,
+                                                           boolean matchListGetToReturn,
+                                                           String[] itemConsumerCallSpec) throws AnalyzerException {
+        AbstractInsnNode[] instructions = method.instructions.toArray();
+        Frame<SourceValue>[] frames = new Analyzer<>(new SourceInterpreter()).analyze(owner.name, method);
+        Map<AbstractInsnNode, Integer> indexMap = instructionIndexMap(instructions);
+        Set<MethodInsnNode> consumerListCalls = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        for (int index = 0; index < instructions.length; index++) {
+            AbstractInsnNode insn = instructions[index];
+            Frame<SourceValue> frame = frames[index];
+            if (frame == null) continue;
+
+            if (insn instanceof MethodInsnNode call && call.getOpcode() != INVOKESTATIC) {
+                if (isCollectionLikeOwner(call.owner, hierarchy)
+                        && (("isEmpty".equals(call.name) && "()Z".equals(call.desc))
+                        || ("size".equals(call.name) && "()I".equals(call.desc)))
+                        && guardsEntityArgumentException(call, entityArgumentExceptionFields)) {
+                    consumerListCalls.add(call);
+                }
+                if (itemConsumerCallSpec != null
+                        && itemConsumerCallSpec[3].equals(call.desc)
+                        && (itemConsumerCallSpec[1].equals(call.name) || itemConsumerCallSpec[2].equals(call.name))
+                        && (itemConsumerCallSpec[0].equals(call.owner) || hierarchy.inherits(call.owner, itemConsumerCallSpec[0]))) {
+                    int argCount = Type.getArgumentTypes(call.desc).length;
+                    if (frame.getStackSize() >= 1 + argCount) {
+                        SourceValue receiver = frame.getStack(frame.getStackSize() - 1 - argCount);
+                        collectElementProducerListCalls(receiver.insns, frames, indexMap, hierarchy, consumerListCalls);
+                    }
+                }
+            } else if (matchListGetToReturn && insn.getOpcode() == ARETURN && frame.getStackSize() >= 1) {
+                collectElementProducerListCalls(frame.getStack(frame.getStackSize() - 1).insns,
+                        frames, indexMap, hierarchy, consumerListCalls);
+            }
+        }
+
+        if (consumerListCalls.isEmpty()) {
+            return false;
+        }
+
+        Map<VarInsnNode, Integer> storesToPatch = new IdentityHashMap<>();
+        Map<MethodInsnNode, Integer> directCallsToPatch = new IdentityHashMap<>();
+        for (MethodInsnNode consumerCall : consumerListCalls) {
+            Integer callIdx = indexMap.get(consumerCall);
+            if (callIdx == null || frames[callIdx] == null) continue;
+            int argCount = Type.getArgumentTypes(consumerCall.desc).length;
+            if (frames[callIdx].getStackSize() < 1 + argCount) continue;
+            int rank = selectorCollectionHookRank(consumerCall.owner);
+            if (rank == 0) continue;
+            SourceValue receiver = frames[callIdx].getStack(frames[callIdx].getStackSize() - 1 - argCount);
+            Set<VarInsnNode> stores = collectReachingLocalStores(receiver.insns, frames, indexMap);
+            if (!stores.isEmpty()) {
+                for (VarInsnNode store : stores) {
+                    storesToPatch.merge(store, rank, Math::max);
+                }
+            } else if (argCount == 0) {
+                directCallsToPatch.merge(consumerCall, rank, Math::max);
+            }
+        }
+
+        boolean changed = false;
+        for (Map.Entry<VarInsnNode, Integer> entryItem : storesToPatch.entrySet()) {
+            VarInsnNode store = entryItem.getKey();
+            InsnList filter = new InsnList();
+            filter.add(new VarInsnNode(ALOAD, store.var));
+            filter.add(selectorCollectionFilterHook(method, entryItem.getValue()));
+            filter.add(new VarInsnNode(ASTORE, store.var));
+            method.instructions.insert(store, filter);
+            changed = true;
+        }
+        for (Map.Entry<MethodInsnNode, Integer> directEntry : directCallsToPatch.entrySet()) {
+            method.instructions.insertBefore(directEntry.getKey(),
+                    selectorCollectionFilterHook(method, directEntry.getValue()));
+            changed = true;
+        }
+        return changed;
+    }
+
+    private int selectorCollectionHookRank(String owner) {
+        if ("java/util/List".equals(owner)) return 3;
+        if ("java/util/Collection".equals(owner)) return 2;
+        if ("java/lang/Iterable".equals(owner)) return 1;
+        return 0;
+    }
+
+    private InsnList selectorCollectionFilterHook(MethodNode method, int rank) {
+        if (rank == 3) {
+            return hook(method, "filterSelectorList", "(" + list + ")" + list);
+        }
+        if (rank == 2) {
+            return hook(method, "filterSelectorCollection", "(Ljava/util/Collection;)Ljava/util/Collection;");
+        }
+        return hook(method, "filterIterable", "(" + iterable + ")" + iterable);
+    }
+
+    private void collectElementProducerListCalls(Set<AbstractInsnNode> seeds,
+                                                 Frame<SourceValue>[] frames,
+                                                 Map<AbstractInsnNode, Integer> indexMap,
+                                                 StorageHierarchy hierarchy,
+                                                 Set<MethodInsnNode> out) {
+        for (AbstractInsnNode producer : traceValueProducers(seeds, frames, indexMap)) {
+            if (!(producer instanceof MethodInsnNode call) || call.getOpcode() == INVOKESTATIC) continue;
+            if ("get".equals(call.name) && "(I)Ljava/lang/Object;".equals(call.desc)
+                    && ("java/util/List".equals(call.owner) || hierarchy.inherits(call.owner, "java/util/List"))) {
+                out.add(call);
+            } else if ("next".equals(call.name) && "()Ljava/lang/Object;".equals(call.desc)
+                    && ("java/util/Iterator".equals(call.owner) || hierarchy.inherits(call.owner, "java/util/Iterator"))) {
+                Integer nextIdx = indexMap.get(call);
+                if (nextIdx == null || frames[nextIdx] == null || frames[nextIdx].getStackSize() < 1) continue;
+                SourceValue iterReceiver = frames[nextIdx].getStack(frames[nextIdx].getStackSize() - 1);
+                for (AbstractInsnNode iterProducer : traceValueProducers(iterReceiver.insns, frames, indexMap)) {
+                    if (iterProducer instanceof MethodInsnNode iterCall
+                            && iterCall.getOpcode() != INVOKESTATIC
+                            && "iterator".equals(iterCall.name)
+                            && "()Ljava/util/Iterator;".equals(iterCall.desc)
+                            && isCollectionLikeOwner(iterCall.owner, hierarchy)) {
+                        out.add(iterCall);
+                    }
+                }
+            }
+        }
+    }
+
+    private boolean isCollectionLikeOwner(String owner, StorageHierarchy hierarchy) {
+        return "java/util/List".equals(owner)
+                || "java/util/Collection".equals(owner)
+                || "java/lang/Iterable".equals(owner)
+                || hierarchy.inherits(owner, "java/util/Collection");
+    }
+
+    private boolean guardsEntityArgumentException(MethodInsnNode call, List<String> fieldNames) {
+        if (fieldNames == null || fieldNames.isEmpty()) return false;
+        AbstractInsnNode cursor = nextRealInsn(call);
+        for (int steps = 0; cursor != null && steps < 6; steps++) {
+            if (isEntityArgumentExceptionGetStatic(cursor, fieldNames)) return true;
+            if (cursor instanceof JumpInsnNode jump) {
+                AbstractInsnNode target = nextRealInsn(jump.label);
+                for (int branchSteps = 0; target != null && branchSteps < 5; branchSteps++) {
+                    if (isEntityArgumentExceptionGetStatic(target, fieldNames)) return true;
+                    int op = target.getOpcode();
+                    if (op == ATHROW || op == GOTO || (op >= IRETURN && op <= RETURN)) break;
+                    target = nextRealInsn(target);
+                }
+            }
+            int opcode = cursor.getOpcode();
+            if (opcode == ATHROW || opcode == GOTO || (opcode >= IRETURN && opcode <= RETURN)) break;
+            cursor = nextRealInsn(cursor);
+        }
+        return false;
+    }
+
+    private boolean isEntityArgumentExceptionGetStatic(AbstractInsnNode insn, List<String> fieldNames) {
+        return insn instanceof FieldInsnNode field
+                && field.getOpcode() == GETSTATIC
+                && StorageRole.ENTITY_ARGUMENT.target().equals(field.owner)
+                && fieldNames.contains(field.name);
+    }
+
+    private Map<AbstractInsnNode, Integer> instructionIndexMap(AbstractInsnNode[] instructions) {
+        Map<AbstractInsnNode, Integer> map = new IdentityHashMap<>(instructions.length);
+        for (int index = 0; index < instructions.length; index++) {
+            map.put(instructions[index], index);
+        }
+        return map;
+    }
+
+    private Set<AbstractInsnNode> traceValueProducers(Set<AbstractInsnNode> seeds,
+                                                      Frame<SourceValue>[] frames,
+                                                      Map<AbstractInsnNode, Integer> indexMap) {
+        Set<AbstractInsnNode> producers = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<AbstractInsnNode> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        ArrayDeque<AbstractInsnNode> queue = new ArrayDeque<>(seeds);
+        while (!queue.isEmpty()) {
+            AbstractInsnNode insn = queue.removeFirst();
+            if (insn == null || !visited.add(insn)) continue;
+            int opcode = insn.getOpcode();
+            Integer idx = indexMap.get(insn);
+            Frame<SourceValue> frame = idx == null ? null : frames[idx];
+            if (insn instanceof VarInsnNode load && opcode == ALOAD) {
+                if (frame != null && load.var < frame.getLocals()) {
+                    queue.addAll(frame.getLocal(load.var).insns);
+                }
+            } else if (insn instanceof VarInsnNode store && opcode == ASTORE) {
+                if (frame != null && frame.getStackSize() >= 1) {
+                    queue.addAll(frame.getStack(frame.getStackSize() - 1).insns);
+                }
+            } else if (opcode == CHECKCAST || opcode == DUP) {
+                if (frame != null && frame.getStackSize() >= 1) {
+                    queue.addAll(frame.getStack(frame.getStackSize() - 1).insns);
+                }
+            } else {
+                producers.add(insn);
+            }
+        }
+        return producers;
+    }
+
+    private Set<VarInsnNode> collectReachingLocalStores(Set<AbstractInsnNode> seeds,
+                                                        Frame<SourceValue>[] frames,
+                                                        Map<AbstractInsnNode, Integer> indexMap) {
+        Set<VarInsnNode> stores = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<AbstractInsnNode> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        ArrayDeque<AbstractInsnNode> queue = new ArrayDeque<>(seeds);
+        while (!queue.isEmpty()) {
+            AbstractInsnNode insn = queue.removeFirst();
+            if (insn == null || !visited.add(insn)) continue;
+            int opcode = insn.getOpcode();
+            Integer idx = indexMap.get(insn);
+            Frame<SourceValue> frame = idx == null ? null : frames[idx];
+            if (insn instanceof VarInsnNode load && opcode == ALOAD) {
+                if (frame != null && load.var < frame.getLocals()) {
+                    for (AbstractInsnNode def : frame.getLocal(load.var).insns) {
+                        if (def instanceof VarInsnNode store && store.getOpcode() == ASTORE) {
+                            stores.add(store);
+                        }
+                    }
+                }
+            } else if (opcode == CHECKCAST || opcode == DUP) {
+                if (frame != null && frame.getStackSize() >= 1) {
+                    queue.addAll(frame.getStack(frame.getStackSize() - 1).insns);
+                }
+            }
+        }
+        return stores;
     }
 
     private boolean patchEntityArgument(MethodNode method, StorageHierarchy hierarchy) {

@@ -9,6 +9,36 @@ import java.util.Set;
 
 /** Initial-sweep matching and the separate, instance-bound runtime superclass chain. */
 public final class EntityStorageTargets {
+    public static final String ENTITY_SELECTOR_NAME = "net.minecraft.commands.arguments.selector.EntitySelector";
+    public static final String ENTITY_ARGUMENT_NAME = "net.minecraft.commands.arguments.EntityArgument";
+    public static final String MESSAGE_ARGUMENT_PART_NAME = "net.minecraft.commands.arguments.MessageArgument$Part";
+    public static final String SCORE_HOLDER_SELECTOR_RESULT_NAME = "net.minecraft.commands.arguments.ScoreHolderArgument$SelectorResult";
+    public static final String GAME_PROFILE_SELECTOR_RESULT_NAME = "net.minecraft.commands.arguments.GameProfileArgument$SelectorResult";
+    public static final String ENTITY_DATA_SOURCE_NAME = "net.minecraft.network.chat.contents.EntityDataSource";
+    public static final String SCORE_CONTENTS_NAME = "net.minecraft.network.chat.contents.ScoreContents";
+    public static final String SELECTOR_CONTENTS_NAME = "net.minecraft.network.chat.contents.SelectorContents";
+    public static final String ENTITY_LIST_COMMAND_NAME = "net.minecraftforge.server.command.EntityCommand$EntityListCommand";
+
+    private static final List<String> COMMAND_ANCHOR_NAMES = List.of(
+            ENTITY_SELECTOR_NAME,
+            ENTITY_ARGUMENT_NAME,
+            MESSAGE_ARGUMENT_PART_NAME,
+            SCORE_HOLDER_SELECTOR_RESULT_NAME,
+            GAME_PROFILE_SELECTOR_RESULT_NAME,
+            ENTITY_DATA_SOURCE_NAME,
+            SCORE_CONTENTS_NAME,
+            SELECTOR_CONTENTS_NAME,
+            ENTITY_LIST_COMMAND_NAME);
+
+    private static final List<String> SELECTOR_SUBCLASS_BASE_NAMES = List.of(
+            ENTITY_SELECTOR_NAME,
+            ENTITY_ARGUMENT_NAME,
+            MESSAGE_ARGUMENT_PART_NAME,
+            SCORE_HOLDER_SELECTOR_RESULT_NAME,
+            GAME_PROFILE_SELECTOR_RESULT_NAME,
+            SCORE_CONTENTS_NAME,
+            SELECTOR_CONTENTS_NAME);
+
     private final List<List<String>> groups = List.of(
             List.of("net.minecraft.util.ClassInstanceMultiMap", "net.minecraft.world.level.entity.EntitySection",
                     "net.minecraft.world.level.entity.EntitySectionStorage", "net.minecraft.world.level.entity.EntityLookup",
@@ -20,10 +50,16 @@ public final class EntityStorageTargets {
                     "net.minecraft.server.level.ChunkMap$TrackedEntity"),
             List.of("net.minecraft.world.level.Level", "net.minecraft.server.level.ServerLevel",
                     "net.minecraft.client.multiplayer.ClientLevel"),
-            List.of("net.minecraft.commands.arguments.selector.EntitySelector",
-                    "net.minecraft.commands.arguments.EntityArgument",
-                    "net.minecraftforge.server.command.EntityCommand$EntityListCommand"),
+            COMMAND_ANCHOR_NAMES,
             List.of("net.minecraft.server.MinecraftServer", "net.minecraft.client.Minecraft"));
+
+    public static List<String> commandAnchorNames() {
+        return COMMAND_ANCHOR_NAMES;
+    }
+
+    public static List<String> selectorSubclassBaseNames() {
+        return SELECTOR_SUBCLASS_BASE_NAMES;
+    }
 
     public void loadAnchors(ClassLoader loader, boolean client) {
         for (List<String> group : groups) for (String name : group) {
