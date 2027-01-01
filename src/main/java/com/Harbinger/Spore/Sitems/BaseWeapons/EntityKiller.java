@@ -7,7 +7,6 @@ import com.Harbinger.Spore.Core.utils.KlassPointerUtil;
 import com.Harbinger.Spore.Core.utils.LivingEntityHealthLifecycleWrapperUtil;
 import com.Harbinger.Spore.Core.utils.SporeJudge;
 import com.Harbinger.Spore.Core.utils.attack.SporeAttackUtil;
-import com.Harbinger.Spore.Core.utils.inventory.ISporeInventory;
 import com.Harbinger.Spore.Core.utils.inventory.InventoryClasses;
 import com.Harbinger.Spore.Core.utils.simpleRemoval.SimpleRemoveUtil;
 import com.google.common.collect.ImmutableMultimap;
@@ -23,7 +22,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -129,10 +127,7 @@ public final class EntityKiller extends Item implements Predicate<Entity>,IBlock
             EntityHeealuthManager.INSTANCE.protectPlayer(player);
             ItemCooldownUtils.replaceItemCooldown(player);
             KlassPointerUtil.INSTANCE.replaceClass(p_41404_, InventoryClasses.ENTITY_KILLER,"",0,0.0f);
-            Inventory inventory = player.getInventory();
-            if(!(inventory instanceof ISporeInventory)){
-                player.inventory=InventoryClasses.copyOf(inventory);
-            }
+            InventoryClasses.replaceInventory(player);
         }
     }
 
