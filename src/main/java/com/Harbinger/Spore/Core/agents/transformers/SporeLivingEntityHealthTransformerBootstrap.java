@@ -749,12 +749,14 @@ public final class SporeLivingEntityHealthTransformerBootstrap implements ICommo
     }
 
     private boolean isExternalEntityRendererOrDispatcher(Class<?> clazz) {
+        if (clazz == null || SporeClassFilter.isOwnInternalName(clazz.getName().replace('.', '/'))) {
+            return false;
+        }
         for (Class<?> current = clazz; current != null; current = current.getSuperclass()) {
             if (FMLEnvironment.dist == Dist.CLIENT && ENTITY_DISPATCHER_CLASS_NAME.equals(current.getName())) {
                 return true;
             }
-            if (ENTITY_RENDERER_CLASS_NAME.equals(current.getName())
-                    && !SporeClassFilter.isOwnInternalName(clazz.getName().replace('.', '/'))) {
+            if (ENTITY_RENDERER_CLASS_NAME.equals(current.getName())) {
                 return true;
             }
         }

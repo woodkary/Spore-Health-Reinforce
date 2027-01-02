@@ -2,6 +2,7 @@ package com.Harbinger.Spore.Core.agents.transformers;
 
 import com.Harbinger.Spore.Core.utils.ClassReflectionUtil;
 import com.Harbinger.Spore.Core.utils.ClassUtil;
+import com.Harbinger.Spore.Core.utils.SporeClassFilter;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -90,7 +91,10 @@ public final class ClientMinecraftRendererSnapshotSource implements IRendererSna
             if (!rootBase.isAssignableFrom(current)) {
                 break;
             }
-            out.add(current);
+            // Skip own classes (com/Harbinger/Spore/...) while preserving their external/vanilla superclasses.
+            if (!SporeClassFilter.isOwnInternalName(current.getName().replace('.', '/'))) {
+                out.add(current);
+            }
         }
     }
 
