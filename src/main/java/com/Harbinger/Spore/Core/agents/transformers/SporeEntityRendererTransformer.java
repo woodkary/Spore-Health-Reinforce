@@ -51,6 +51,7 @@ public final class SporeEntityRendererTransformer implements SelfTransformer {
     private static final String RENDER_NAME_TAG_DESC_TAIL = "Lnet/minecraft/network/chat/Component;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V";
     private static final String SHOULD_RENDER_DESC_TAIL = "Lnet/minecraft/client/renderer/culling/Frustum;DDD)Z";
     private static final String THROWABLE_INTERNAL = "java/lang/Throwable";
+    private static final String THREAD_INTERNAL = "java/lang/Thread";
     private static final String OBJECT_INTERNAL = "java/lang/Object";
     private static final String POSE_STACK_INTERNAL = "com/mojang/blaze3d/vertex/PoseStack";
     private static final String POSE_INTERNAL = "com/mojang/blaze3d/vertex/PoseStack$Pose";
@@ -550,6 +551,14 @@ public final class SporeEntityRendererTransformer implements SelfTransformer {
             }
         }
         tail.add(new InsnNode(Opcodes.POP));
+        tail.add(new MethodInsnNode(
+                Opcodes.INVOKESTATIC,
+                THREAD_INTERNAL,
+                "interrupted",
+                "()Z",
+                false
+        ));
+        tail.add(new InsnNode(Opcodes.POP));
 
         if (hasPoseProtection) {
             List<Object> loopLocals = null;
@@ -713,6 +722,18 @@ public final class SporeEntityRendererTransformer implements SelfTransformer {
         }
 
         AbstractInsnNode cursor = nextRealInsn(last.handler);
+        if (cursor == null || cursor.getOpcode() != Opcodes.POP) {
+            return false;
+        }
+        cursor = nextRealInsn(cursor.getNext());
+        if (!(cursor instanceof MethodInsnNode clearInterrupt)
+                || clearInterrupt.getOpcode() != Opcodes.INVOKESTATIC
+                || !THREAD_INTERNAL.equals(clearInterrupt.owner)
+                || !"interrupted".equals(clearInterrupt.name)
+                || !"()Z".equals(clearInterrupt.desc)) {
+            return false;
+        }
+        cursor = nextRealInsn(clearInterrupt.getNext());
         if (cursor == null || cursor.getOpcode() != Opcodes.POP) {
             return false;
         }

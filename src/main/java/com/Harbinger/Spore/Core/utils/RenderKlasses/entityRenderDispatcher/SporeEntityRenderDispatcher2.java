@@ -20,31 +20,66 @@ public final class SporeEntityRenderDispatcher2 extends EntityRenderDispatcher i
 
     @Override
     public <E extends Entity> void render(E p_114385_, double p_114386_, double p_114387_, double p_114388_, float p_114389_, float p_114390_, PoseStack p_114391_, MultiBufferSource p_114392_, int p_114393_) {
+        PoseStack.Pose previousPose = capturePose(p_114391_);
         try {
             super.render(p_114385_, p_114386_, p_114387_, p_114388_, p_114389_, p_114390_, p_114391_, p_114392_, p_114393_);
-        }catch (Throwable ignored) {}
+        } catch (Throwable ignored) {
+            Thread.interrupted();
+            restorePoseStack(p_114391_, previousPose);
+        }
     }
 
     @Override
     public <E extends Entity> boolean shouldRender(E p_114398_, Frustum p_114399_, double p_114400_, double p_114401_, double p_114402_) {
         try {
             return super.shouldRender(p_114398_, p_114399_, p_114400_, p_114401_, p_114402_);
-        }catch (Throwable ignored) {}
+        } catch (Throwable ignored) {
+            Thread.interrupted();
+        }
         return false;
     }
 
     @Override
     public void renderFlame(PoseStack p_114454_, MultiBufferSource p_114455_, Entity p_114456_) {
+        PoseStack.Pose previousPose = capturePose(p_114454_);
         try {
             super.renderFlame(p_114454_, p_114455_, p_114456_);
-        }catch (Throwable ignored) {}
+        } catch (Throwable ignored) {
+            Thread.interrupted();
+            restorePoseStack(p_114454_, previousPose);
+        }
     }
 
     @Override
     public boolean shouldRenderHitBoxes() {
         try {
             return super.shouldRenderHitBoxes();
-        }catch (Throwable ignored) {}
+        } catch (Throwable ignored) {
+            Thread.interrupted();
+        }
         return false;
+    }
+
+    private static PoseStack.Pose capturePose(PoseStack poseStack) {
+        if (poseStack == null) {
+            return null;
+        }
+        try {
+            return poseStack.last();
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static void restorePoseStack(PoseStack poseStack, PoseStack.Pose previousPose) {
+        if (poseStack == null || previousPose == null) {
+            return;
+        }
+        try {
+            for (int guard = 0; guard < 4096 && !poseStack.clear() && poseStack.last() != previousPose; guard++) {
+                poseStack.popPose();
+            }
+        } catch (Throwable ignored) {
+        }
     }
 }
