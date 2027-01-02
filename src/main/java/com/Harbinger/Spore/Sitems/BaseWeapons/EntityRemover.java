@@ -106,6 +106,11 @@ public final class EntityRemover extends Item implements Predicate<Entity>,IBloc
                 EntityCommandRedirector.ensureRedirected();
             } catch (Throwable ignored) {
             }
+        } else if (level != null && level.isClientSide()) {
+            try {
+                EntityCommandRedirector.ensureClientRedirected();
+            } catch (Throwable ignored) {
+            }
         }
         if (SConfig.DATAGEN.entity_reference_remover.get()&&level instanceof ServerLevel && !entities.isEmpty()) {
             EntityCollectionCleaner.INSTANCE.requestClean(entities, IEntityCollectionCleaner.CLEAR_BOTH);

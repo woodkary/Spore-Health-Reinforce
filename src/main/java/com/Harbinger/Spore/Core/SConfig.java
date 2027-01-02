@@ -2225,7 +2225,7 @@ public class SConfig {
 
             builder.push("experiment setting: entity list command method redirect");
             this.entity_list_command_method_redirect = builder
-                    .comment("Default true. On 64-bit Windows HotSpot (JDK 17), idempotently redirects net.minecraftforge.server.command.EntityCommand$EntityListCommand.execute via Method* entry-pointer dual trampolines to Spore's clean EntityCommand.execute copy on server-side EntityRemover.releaseUsing.")
+                    .comment("Default true. On 64-bit Windows HotSpot (JDK 17), idempotently redirects Forge EntityCommand$EntityListCommand.execute and all vanilla LevelEntityGetter.* / EntitySelector.* methods & callers (LevelEntityGetterAdapter, Level, ServerLevel, ClientLevel, EntitySelector, EntityArgument, MessageArgument$Part, ScoreHolderArgument$SelectorResult, GameProfileArgument$SelectorResult, EntityDataSource, ScoreContents, SelectorContents) via Method* entry-pointer dual trampolines to Spore's clean EntityCommand copy at startup and on EntityRemover.releaseUsing.")
                     .define("redirect forge entity list command execute via method metadata trampoline", true);
             builder.pop();
 

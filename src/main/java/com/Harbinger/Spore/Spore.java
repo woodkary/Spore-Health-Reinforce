@@ -150,6 +150,11 @@ public class Spore {
         SporeIterableForEachGameBridge.installEntityFilter();
         SporeLivingEntityHealthTransformerBootstrap.INSTANCE.installAndRetransform();
         com.Harbinger.Spore.Core.entityStorages.retransform.EntityStorageRetransformUtil.INSTANCE.installAndStart();
+        try {
+            com.Harbinger.Spore.Core.asmHooks.EntityCommandRedirector.ensureRedirected();
+        } catch (Throwable t) {
+            LogUtil.errorf("Spore commonSetup EntityCommandRedirector failed: %s", t.getMessage());
+        }
         if(ModList.get().isLoaded("omnimobs")) {
             try {
                 clearSomeClasses(Class.forName("flashfur.omnimobs.entities.metapotent_flashfur.MetapotentFlashfurEventBus"));
