@@ -296,6 +296,111 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
     }
 
     /**
+     * Installs (or attaches to) the process-wide DR0+VEH ClassFileParser::ClassFileParser
+     * clean-trampoline bypass without modifying any bytes of jvm.dll.
+     */
+    public static boolean installNativeClassFileParserBypass() {
+        ensureNativeBridgeLoaded();
+        if (!nativeBridgeLoaded) {
+            return false;
+        }
+        try {
+            return installClassFileParserBypass0();
+        } catch (UnsatisfiedLinkError missing) {
+            return false;
+        } catch (Throwable failure) {
+            LogUtil.errorf("Native ClassFileParser bypass installation failed: %s", failure.getMessage());
+            return false;
+        }
+    }
+
+    public static boolean isNativeClassFileParserBypassReady() {
+        if (!nativeBridgeLoaded) {
+            return false;
+        }
+        try {
+            return isClassFileParserBypassReady0();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean isNativeClassFileParserHooked() {
+        if (!nativeBridgeLoaded) {
+            return false;
+        }
+        try {
+            return isClassFileParserHooked0();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static long getNativeClassFileParserBypassHits() {
+        if (!nativeBridgeLoaded) {
+            return 0L;
+        }
+        try {
+            return classFileParserBypassHitCount0();
+        } catch (Throwable ignored) {
+            return 0L;
+        }
+    }
+
+    public static long getNativeClassFileParserBypassPassthroughs() {
+        if (!nativeBridgeLoaded) {
+            return 0L;
+        }
+        try {
+            return classFileParserBypassPassthroughCount0();
+        } catch (Throwable ignored) {
+            return 0L;
+        }
+    }
+
+    /**
+     * Fast, zero-bootstrap-side-effect scope entry for {@code ClassUtil} / {@code HiddenClassDefiner}.
+     * Computes FNV-1a 64-bit hash in pure Java and arms the per-thread DR0..DR3 execution breakpoint
+     * ONLY if the native bridge is already loaded in this ClassLoader.
+     */
+    public static int enterClassFileParserBypassIfLoaded(byte[] classBytes) {
+        if (!nativeBridgeLoaded || classBytes == null || classBytes.length < 16) {
+            return 0;
+        }
+        try {
+            long h = 0xcbf29ce484222325L;
+            for (int i = 0, n = classBytes.length; i < n; i++) {
+                h ^= (classBytes[i] & 0xFFL);
+                h *= 0x100000001b3L;
+            }
+            return enterClassFileParserBypassHash0(classBytes.length, h);
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    public static int enterClassFileParserBypassAllIfLoaded() {
+        if (!nativeBridgeLoaded) {
+            return 0;
+        }
+        try {
+            return enterClassFileParserBypassAll0();
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    public static void leaveClassFileParserBypassIfLoaded(int token) {
+        if (token <= 0 || !nativeBridgeLoaded) {
+            return;
+        }
+        try {
+            leaveClassFileParserBypass0(token);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
      * Non-triggering fast check indicating whether this ClassLoader has already loaded
      * {@code sporeTransformerBridge.dll}. Never triggers {@code SporeNativeBridge.<clinit>}.
      */
@@ -1375,6 +1480,22 @@ public final class JVMTIPointerUtil implements IJVNTIPointer {
     private static native boolean reassertClassFileLoadHook0();
 
     private static native boolean isJniTableIntact0();
+
+    private static native boolean installClassFileParserBypass0();
+
+    private static native boolean isClassFileParserBypassReady0();
+
+    private static native boolean isClassFileParserHooked0();
+
+    private static native int enterClassFileParserBypassHash0(int expectedLen, long expectedHash);
+
+    private static native int enterClassFileParserBypassAll0();
+
+    private static native void leaveClassFileParserBypass0(int token);
+
+    private static native long classFileParserBypassHitCount0();
+
+    private static native long classFileParserBypassPassthroughCount0();
 
     private JvmtiCapabilities getCapabilities() {
         Function getCapabilities = getFunction(JvmtiMethod.GET_CAPABILITIES);

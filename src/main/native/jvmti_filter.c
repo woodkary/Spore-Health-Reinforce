@@ -13,6 +13,7 @@
 
 #include "com_Harbinger_Spore_Core_agents_JVMTIPointerUtil.h"
 #include "spore_jvmti_filter.h"
+#include "spore_cfp_bypass.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -4100,7 +4101,10 @@ static jclass JNICALL spore_iat_JVM_DefineClassWithSource(JNIEnv *env,
                 __atomic_load_n(&st->clean_define_with_source, __ATOMIC_ACQUIRE);
             if (clean_fn != NULL)
             {
-                return clean_fn(env, name, loader, buf, len, pd, source);
+                int cfp_tok = spore_cfp_bypass_enter_bytes((const unsigned char *)buf, (size_t)len);
+                jclass defined = clean_fn(env, name, loader, buf, len, pd, source);
+                spore_cfp_bypass_leave(cfp_tok);
+                return defined;
             }
         }
         {
@@ -4118,6 +4122,7 @@ static jclass JNICALL spore_iat_JVM_DefineClassWithSource(JNIEnv *env,
                 {
                     effective_buf = (const jbyte *)mod_buf;
                     effective_len = mod_len;
+                    spore_cfp_bypass_note_transformed_bytes((const unsigned char *)effective_buf, (size_t)effective_len);
                 }
                 defined = orig_fn(env, name, loader, effective_buf, effective_len, pd, source);
                 if (mod_buf != NULL)
@@ -4151,7 +4156,10 @@ static jclass JNICALL spore_iat_JVM_LookupDefineClass(JNIEnv *env,
                 __atomic_load_n(&st->clean_lookup_define, __ATOMIC_ACQUIRE);
             if (clean_fn != NULL)
             {
-                return clean_fn(env, lookup, name, buf, len, pd, init, flags, classData);
+                int cfp_tok = spore_cfp_bypass_enter_bytes((const unsigned char *)buf, (size_t)len);
+                jclass defined = clean_fn(env, lookup, name, buf, len, pd, init, flags, classData);
+                spore_cfp_bypass_leave(cfp_tok);
+                return defined;
             }
         }
         {
@@ -4289,6 +4297,10 @@ static jclass JNICALL spore_iat_JVM_LookupDefineClass(JNIEnv *env,
                     }
                 }
 
+                if (effective_buf != buf)
+                {
+                    spore_cfp_bypass_note_transformed_bytes((const unsigned char *)effective_buf, (size_t)effective_len);
+                }
                 defined = orig_fn(env, lookup, name, effective_buf, effective_len,
                                   pd, init, flags, classData);
 
@@ -4485,6 +4497,8 @@ static int install_define_class_filter_under_mutex(SporeJvmtiFilterState *st,
             __atomic_store_n(&hdr->define_filter_installed, 1u, __ATOMIC_RELEASE);
         }
     }
+    /* Arm process-wide DR0+VEH ClassFileParser bypass alongside the IAT filter. */
+    spore_cfp_bypass_init();
     return 1;
 
 fail_after_publish:

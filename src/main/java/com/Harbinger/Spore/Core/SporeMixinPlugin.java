@@ -67,6 +67,16 @@ public final class SporeMixinPlugin implements IMixinConfigPlugin {
         }catch (ClassNotFoundException ignored){}
         String[] protectedPrefixes = SporeProtectedPrefixes.copy();
         try {
+            boolean cfpReady = JVMTIPointerUtil.installNativeClassFileParserBypass();
+            LogUtil.logf("Native ClassFileParser DR0+VEH bypass in SporeMixinPlugin: ready=%s hooked=%s hits=%d passthroughs=%d",
+                    cfpReady,
+                    JVMTIPointerUtil.isNativeClassFileParserHooked(),
+                    JVMTIPointerUtil.getNativeClassFileParserBypassHits(),
+                    JVMTIPointerUtil.getNativeClassFileParserBypassPassthroughs());
+        } catch (Throwable e) {
+            LogUtil.errorf("failed to install native ClassFileParser bypass, %s", e.getMessage());
+        }
+        try {
             if (!JVMTIPointerUtil.installNativeDefineClassFilter(protectedPrefixes)) {
                 LogUtil.error("Native DefineClass filter was not installed during SporeMixinPlugin.init; continuing.");
             }

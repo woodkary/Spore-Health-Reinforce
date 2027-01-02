@@ -49,6 +49,16 @@ public final class SporeEarlyTransformation {
         // so the native java.dll IAT filter is armed BEFORE any Spore hidden-singleton bootstrap.
         String[] protectedPrefixes = SporeProtectedPrefixes.copy();
         try {
+            if (!JVMTIPointerUtil.installNativeClassFileParserBypass()) {
+                LogUtil.error("Native ClassFileParser DR0+VEH bypass was not installed during early bootstrap.");
+            } else {
+                LogUtil.logf("Native ClassFileParser DR0+VEH bypass armed in early bootstrap (hooked=%s).",
+                        JVMTIPointerUtil.isNativeClassFileParserHooked());
+            }
+        } catch (Throwable failure) {
+            LogUtil.errorf("Native ClassFileParser bypass installation failed: %s", failure.getMessage());
+        }
+        try {
             if (!JVMTIPointerUtil.installNativeDefineClassFilter(protectedPrefixes)) {
                 LogUtil.error("Native DefineClass filter was not installed; continuing with JVMTI/InstrumentationImpl filters.");
             }

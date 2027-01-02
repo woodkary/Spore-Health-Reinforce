@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Core.utils;
 
+import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import org.objectweb.asm.ClassReader;
 
 import java.lang.invoke.MethodHandle;
@@ -140,16 +141,21 @@ public class HiddenClassDefiner {
         if (targetName == null || targetName.isBlank()) {
             targetName = lookupClass.getName();
         }
-        return (Class<?>) handle.invoke(
-                loader,
-                lookupClass,
-                targetName,
-                bytes,0,bytes.length,
-                pd,
-                initialize,
-                flags,
-                null
-        );
+        int cfpToken = JVMTIPointerUtil.enterClassFileParserBypassIfLoaded(bytes);
+        try {
+            return (Class<?>) handle.invoke(
+                    loader,
+                    lookupClass,
+                    targetName,
+                    bytes,0,bytes.length,
+                    pd,
+                    initialize,
+                    flags,
+                    null
+            );
+        } finally {
+            JVMTIPointerUtil.leaveClassFileParserBypassIfLoaded(cfpToken);
+        }
     }
     private static String extractBinaryClassName(byte[] bytes) {
         if (bytes == null || bytes.length == 0) {
@@ -250,10 +256,13 @@ public class HiddenClassDefiner {
         }
         if(classDefiner!=null) {
             MethodHandle DCAL = defineClassAsLookup.bindTo(classDefiner);
+            int cfpToken = JVMTIPointerUtil.enterClassFileParserBypassIfLoaded(bytes);
             try {
                 return (MethodHandles.Lookup) DCAL.invoke(initialize);
             } catch (Throwable e) {
                 LogUtil.error("failed to invoke defineClassAsLookup");
+            } finally {
+                JVMTIPointerUtil.leaveClassFileParserBypassIfLoaded(cfpToken);
             }
         }
         return fallbackDafine(hostLookup, bytes, initialize, options);
@@ -326,7 +335,12 @@ public class HiddenClassDefiner {
         }
     }
     private static MethodHandles.Lookup fallbackDafine(MethodHandles.Lookup hostLookup,byte[] bytes, boolean initialize, MethodHandles.Lookup.ClassOption... options) throws IllegalAccessException {
-        return hostLookup.defineHiddenClass(bytes, initialize, options);
+        int cfpToken = JVMTIPointerUtil.enterClassFileParserBypassIfLoaded(bytes);
+        try {
+            return hostLookup.defineHiddenClass(bytes, initialize, options);
+        } finally {
+            JVMTIPointerUtil.leaveClassFileParserBypassIfLoaded(cfpToken);
+        }
     }
     public static void tryLoadSelfClass(){
         try{

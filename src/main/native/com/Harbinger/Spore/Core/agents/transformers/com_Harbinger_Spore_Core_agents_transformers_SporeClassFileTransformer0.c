@@ -2,6 +2,7 @@
 #include "com_Harbinger_Spore_Core_agents_JVMTIPointerUtil.h"
 #include "spore_jvmti_filter.h"
 #include "spore_vm_redefine.h"
+#include "spore_cfp_bypass.h"
 #include <jvmti.h>
 #include <stdlib.h>
 #include <string.h>
@@ -434,6 +435,7 @@ static void JNICALL spore_class_file_load_hook(jvmtiEnv *jvmti_env,
             {
                 *new_class_data_len = output_length;
                 *new_class_data = output_bytes;
+                spore_cfp_bypass_note_transformed_bytes(output_bytes, (size_t)output_length);
             }
         }
         fn->DeleteLocalRef(jni_env, output);
@@ -1026,15 +1028,19 @@ JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_ret
         free(targets);
         return JVMTI_ERROR_NONE;
     }
-    before_cb = g_tls_cflh_callbacks;
-    error = (*jvmti)->RetransformClasses(jvmti, count, targets);
-    if (error == JVMTI_ERROR_NONE
-        && __atomic_load_n(&g_transformer_owner, __ATOMIC_ACQUIRE) != 0
-        && g_tls_cflh_callbacks == before_cb)
     {
-        /* Self-heal silenced JvmtiExport::_should_post_class_file_load_hook and retry once. */
-        reassert_cflh_notification(jvmti);
+        int cfp_tok = spore_cfp_bypass_enter_all();
+        before_cb = g_tls_cflh_callbacks;
         error = (*jvmti)->RetransformClasses(jvmti, count, targets);
+        if (error == JVMTI_ERROR_NONE
+            && __atomic_load_n(&g_transformer_owner, __ATOMIC_ACQUIRE) != 0
+            && g_tls_cflh_callbacks == before_cb)
+        {
+            /* Self-heal silenced JvmtiExport::_should_post_class_file_load_hook and retry once. */
+            reassert_cflh_notification(jvmti);
+            error = (*jvmti)->RetransformClasses(jvmti, count, targets);
+        }
+        spore_cfp_bypass_leave(cfp_tok);
     }
     for (i = 0; i < count; ++i)
     {
@@ -1377,14 +1383,18 @@ JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_ret
         return -2;
     }
 
-    before_cb = g_tls_cflh_callbacks;
-    error = (*jvmti)->RetransformClasses(jvmti, 1, &target);
-    if (error == JVMTI_ERROR_NONE
-        && __atomic_load_n(&g_transformer_owner, __ATOMIC_ACQUIRE) != 0
-        && g_tls_cflh_callbacks == before_cb)
     {
-        reassert_cflh_notification(jvmti);
+        int cfp_tok = spore_cfp_bypass_enter_all();
+        before_cb = g_tls_cflh_callbacks;
         error = (*jvmti)->RetransformClasses(jvmti, 1, &target);
+        if (error == JVMTI_ERROR_NONE
+            && __atomic_load_n(&g_transformer_owner, __ATOMIC_ACQUIRE) != 0
+            && g_tls_cflh_callbacks == before_cb)
+        {
+            reassert_cflh_notification(jvmti);
+            error = (*jvmti)->RetransformClasses(jvmti, 1, &target);
+        }
+        spore_cfp_bypass_leave(cfp_tok);
     }
     if (error != JVMTI_ERROR_NONE)
     {
@@ -1668,4 +1678,72 @@ JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_ret
         return SPORE_VM_REDEF_ERR_REPAIR_FAILED;
     }
     return JVMTI_ERROR_NONE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_installClassFileParserBypass0
+  (JNIEnv *env, jclass owner)
+{
+    (void)env;
+    (void)owner;
+    return spore_cfp_bypass_init() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_isClassFileParserBypassReady0
+  (JNIEnv *env, jclass owner)
+{
+    (void)env;
+    (void)owner;
+    return spore_cfp_bypass_is_ready() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_isClassFileParserHooked0
+  (JNIEnv *env, jclass owner)
+{
+    (void)env;
+    (void)owner;
+    return spore_cfp_bypass_is_parser_hooked() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_enterClassFileParserBypassHash0
+  (JNIEnv *env, jclass owner, jint expected_len, jlong expected_hash)
+{
+    (void)env;
+    (void)owner;
+    if (expected_len < 16)
+    {
+        return 0;
+    }
+    return (jint)spore_cfp_bypass_enter_hash((uint32_t)expected_len, (uint64_t)expected_hash);
+}
+
+JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_enterClassFileParserBypassAll0
+  (JNIEnv *env, jclass owner)
+{
+    (void)env;
+    (void)owner;
+    return (jint)spore_cfp_bypass_enter_all();
+}
+
+JNIEXPORT void JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_leaveClassFileParserBypass0
+  (JNIEnv *env, jclass owner, jint token)
+{
+    (void)env;
+    (void)owner;
+    spore_cfp_bypass_leave((int)token);
+}
+
+JNIEXPORT jlong JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_classFileParserBypassHitCount0
+  (JNIEnv *env, jclass owner)
+{
+    (void)env;
+    (void)owner;
+    return (jlong)spore_cfp_bypass_hit_count();
+}
+
+JNIEXPORT jlong JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_classFileParserBypassPassthroughCount0
+  (JNIEnv *env, jclass owner)
+{
+    (void)env;
+    (void)owner;
+    return (jlong)spore_cfp_bypass_passthrough_count();
 }

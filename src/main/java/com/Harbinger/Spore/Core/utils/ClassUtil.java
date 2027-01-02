@@ -1,5 +1,6 @@
 package com.Harbinger.Spore.Core.utils;
 
+import com.Harbinger.Spore.Core.agents.JVMTIPointerUtil;
 import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
@@ -386,15 +387,20 @@ public class ClassUtil {
                 throw new IllegalStateException("internalUNSAFE is null");
             }
 
-            return (Class<?>) DEFINE_CLASS_MH.invoke(
-                    internalUnsafe,
-                    name,
-                    data,
-                    0,
-                    data.length,
-                    loader,
-                    domain
-            );
+            int cfpToken = JVMTIPointerUtil.enterClassFileParserBypassIfLoaded(data);
+            try {
+                return (Class<?>) DEFINE_CLASS_MH.invoke(
+                        internalUnsafe,
+                        name,
+                        data,
+                        0,
+                        data.length,
+                        loader,
+                        domain
+                );
+            } finally {
+                JVMTIPointerUtil.leaveClassFileParserBypassIfLoaded(cfpToken);
+            }
         } catch (Throwable var5) {
             LogUtil.errorf("Failed to define class: %s, error: %s", name, var5.getMessage());
         }

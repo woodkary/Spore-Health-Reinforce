@@ -295,6 +295,70 @@ JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_ret
 JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_retransformHiddenClassViaVmRedefine0
   (JNIEnv *, jclass, jclass, jlong, jlongArray, jobject, jint);
 
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    installClassFileParserBypass0
+ * Signature: ()Z
+ */
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_installClassFileParserBypass0
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    isClassFileParserBypassReady0
+ * Signature: ()Z
+ */
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_isClassFileParserBypassReady0
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    isClassFileParserHooked0
+ * Signature: ()Z
+ */
+JNIEXPORT jboolean JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_isClassFileParserHooked0
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    enterClassFileParserBypassHash0
+ * Signature: (IJ)I
+ */
+JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_enterClassFileParserBypassHash0
+  (JNIEnv *, jclass, jint, jlong);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    enterClassFileParserBypassAll0
+ * Signature: ()I
+ */
+JNIEXPORT jint JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_enterClassFileParserBypassAll0
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    leaveClassFileParserBypass0
+ * Signature: (I)V
+ */
+JNIEXPORT void JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_leaveClassFileParserBypass0
+  (JNIEnv *, jclass, jint);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    classFileParserBypassHitCount0
+ * Signature: ()J
+ */
+JNIEXPORT jlong JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_classFileParserBypassHitCount0
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     com_Harbinger_Spore_Core_agents_JVMTIPointerUtil
+ * Method:    classFileParserBypassPassthroughCount0
+ * Signature: ()J
+ */
+JNIEXPORT jlong JNICALL Java_com_Harbinger_Spore_Core_agents_JVMTIPointerUtil_classFileParserBypassPassthroughCount0
+  (JNIEnv *, jclass);
+
 #ifdef __cplusplus
 }
 #endif

@@ -49,6 +49,9 @@ import java.util.Objects;
 @Mod(Spore.MODID)
 public class Spore {
     static {
+        try {
+            JVMTIPointerUtil.installNativeClassFileParserBypass();
+        } catch (Throwable ignored) {}
         initHookClass();
         SporeEarlyTransformation.ensureInstalled();
         SporeIterableForEachTransformer.ensureInstalled();
@@ -137,6 +140,11 @@ public class Spore {
         MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST,HandlerEvents::invulTimeEntity);
     }
     public void commonSetup(FMLCommonSetupEvent event) {
+        LogUtil.logf("Spore commonSetup CFP bypass stats: ready=%s hooked=%s hits=%d passthroughs=%d",
+                JVMTIPointerUtil.isNativeClassFileParserBypassReady(),
+                JVMTIPointerUtil.isNativeClassFileParserHooked(),
+                JVMTIPointerUtil.getNativeClassFileParserBypassHits(),
+                JVMTIPointerUtil.getNativeClassFileParserBypassPassthroughs());
         SporePacketHandler.registerPackets();
         SporeIterableForEachTransformer.ensureInstalled();
         SporeIterableForEachGameBridge.installEntityFilter();

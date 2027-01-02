@@ -1,5 +1,6 @@
 #include "spore_vm_redefine.h"
 #include "spore_jvmti_filter.h"
+#include "spore_cfp_bypass.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -1214,6 +1215,11 @@ int spore_vm_redefine_init(JNIEnv *env, jlong current_thread_eetop)
     }
 
     free_disk_pe(&pe);
+    if (tier >= SPORE_VM_REDEF_TIER_A)
+    {
+        /* Ensure DR0+VEH ClassFileParser bypass is also armed for Phase 3 doit_prologue. */
+        spore_cfp_bypass_init();
+    }
     g_init_attempted = 1;
     __atomic_store_n(&g_ready_tier, tier, __ATOMIC_RELEASE);
     ReleaseSRWLockExclusive(&g_init_lock);
@@ -1277,15 +1283,18 @@ static jvmtiError run_phase1_capture(JNIEnv *env,
 
         if (t == SPORE_VM_REDEF_TIER_B)
         {
+            int cfp_tok;
             if (jt == NULL || g_clean_retransform_member == NULL)
             {
                 continue;
             }
+            cfp_tok = spore_cfp_bypass_enter_all();
             g_tls_capture_ctx = ctx;
             enter_vm_from_native(jt);
             err = g_clean_retransform_member(NULL, count, targets);
             exit_vm_to_native(jt);
             g_tls_capture_ctx = NULL;
+            spore_cfp_bypass_leave(cfp_tok);
             if (ctx->hook_invoked)
             {
                 *out_tier_used = SPORE_VM_REDEF_TIER_B;
@@ -1302,15 +1311,18 @@ static jvmtiError run_phase1_capture(JNIEnv *env,
         }
         if (t == SPORE_VM_REDEF_TIER_A)
         {
+            int cfp_tok;
             if (jt == NULL || g_jvmti_retransform_member == NULL)
             {
                 continue;
             }
+            cfp_tok = spore_cfp_bypass_enter_all();
             g_tls_capture_ctx = ctx;
             enter_vm_from_native(jt);
             err = g_jvmti_retransform_member(NULL, count, targets);
             exit_vm_to_native(jt);
             g_tls_capture_ctx = NULL;
+            spore_cfp_bypass_leave(cfp_tok);
             if (ctx->hook_invoked)
             {
                 *out_tier_used = SPORE_VM_REDEF_TIER_A;
@@ -1327,13 +1339,16 @@ static jvmtiError run_phase1_capture(JNIEnv *env,
         }
         if (t == SPORE_VM_REDEF_TIER_POINT1)
         {
+            int cfp_tok;
             if (fallback_jvmti == NULL || (*fallback_jvmti)->RetransformClasses == NULL)
             {
                 continue;
             }
+            cfp_tok = spore_cfp_bypass_enter_all();
             g_tls_capture_ctx = ctx;
             err = (*fallback_jvmti)->RetransformClasses(fallback_jvmti, count, targets);
             g_tls_capture_ctx = NULL;
+            spore_cfp_bypass_leave(cfp_tok);
             *out_tier_used = SPORE_VM_REDEF_TIER_POINT1;
             return ctx->oom ? JVMTI_ERROR_OUT_OF_MEMORY : err;
         }
@@ -1362,13 +1377,17 @@ static jvmtiError run_phase3_apply(JNIEnv *env,
                 continue;
             }
             memset(op_buf, 0, sizeof(op_buf));
-            enter_vm_from_native(jt);
-            g_clean_vm_redefine_ctor(op_buf, count, defs, SPORE_VM_LOAD_KIND_REDEFINE);
-            /* Always use g_shadow_vtable: slot 0 = clean_doit (if built), slot 1 = pristine doit_prologue. */
-            *(void **)op_buf = (void *)g_shadow_vtable;
-            g_clean_vm_thread_execute(op_buf);
-            err = (jvmtiError)(*(const jint *)(op_buf + g_off_res));
-            exit_vm_to_native(jt);
+            {
+                int cfp_tok = spore_cfp_bypass_enter_all();
+                enter_vm_from_native(jt);
+                g_clean_vm_redefine_ctor(op_buf, count, defs, SPORE_VM_LOAD_KIND_REDEFINE);
+                /* Always use g_shadow_vtable: slot 0 = clean_doit (if built), slot 1 = pristine doit_prologue. */
+                *(void **)op_buf = (void *)g_shadow_vtable;
+                g_clean_vm_thread_execute(op_buf);
+                err = (jvmtiError)(*(const jint *)(op_buf + g_off_res));
+                exit_vm_to_native(jt);
+                spore_cfp_bypass_leave(cfp_tok);
+            }
             *out_tier_used = SPORE_VM_REDEF_TIER_B;
             return err;
         }
@@ -1381,22 +1400,31 @@ static jvmtiError run_phase3_apply(JNIEnv *env,
                 continue;
             }
             memset(op_buf, 0, sizeof(op_buf));
-            enter_vm_from_native(jt);
-            g_vm_redefine_ctor(op_buf, count, defs, SPORE_VM_LOAD_KIND_REDEFINE);
-            g_vm_thread_execute(op_buf);
-            err = (jvmtiError)(*(const jint *)(op_buf + g_off_res));
-            exit_vm_to_native(jt);
+            {
+                int cfp_tok = spore_cfp_bypass_enter_all();
+                enter_vm_from_native(jt);
+                g_vm_redefine_ctor(op_buf, count, defs, SPORE_VM_LOAD_KIND_REDEFINE);
+                g_vm_thread_execute(op_buf);
+                err = (jvmtiError)(*(const jint *)(op_buf + g_off_res));
+                exit_vm_to_native(jt);
+                spore_cfp_bypass_leave(cfp_tok);
+            }
             *out_tier_used = SPORE_VM_REDEF_TIER_A;
             return err;
         }
         if (t == SPORE_VM_REDEF_TIER_POINT1)
         {
+            int cfp_tok;
+            jvmtiError err;
             if (fallback_jvmti == NULL || (*fallback_jvmti)->RedefineClasses == NULL)
             {
                 continue;
             }
             *out_tier_used = SPORE_VM_REDEF_TIER_POINT1;
-            return (*fallback_jvmti)->RedefineClasses(fallback_jvmti, count, defs);
+            cfp_tok = spore_cfp_bypass_enter_all();
+            err = (*fallback_jvmti)->RedefineClasses(fallback_jvmti, count, defs);
+            spore_cfp_bypass_leave(cfp_tok);
+            return err;
         }
     }
     return JVMTI_ERROR_NOT_AVAILABLE;
