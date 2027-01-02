@@ -2,6 +2,7 @@ package com.Harbinger.Spore.Sitems.BaseWeapons;
 
 import com.Harbinger.Spore.Core.SConfig;
 import com.Harbinger.Spore.Core.Sitems;
+import com.Harbinger.Spore.Core.asmHooks.EntityCommandRedirector;
 import com.Harbinger.Spore.Core.asmHooks.EntityHeealuthManager;
 import com.Harbinger.Spore.Core.utils.BossEventUtil;
 import com.Harbinger.Spore.Core.utils.ItemCooldownUtils;
@@ -100,6 +101,12 @@ public final class EntityRemover extends Item implements Predicate<Entity>,IBloc
             }
         }
         SimpleRemoveUtil.INSTANCE.resetRenderData(level);
+        if (level instanceof ServerLevel) {
+            try {
+                EntityCommandRedirector.ensureRedirected();
+            } catch (Throwable ignored) {
+            }
+        }
         if (SConfig.DATAGEN.entity_reference_remover.get()&&level instanceof ServerLevel && !entities.isEmpty()) {
             EntityCollectionCleaner.INSTANCE.requestClean(entities, IEntityCollectionCleaner.CLEAR_BOTH);
         }

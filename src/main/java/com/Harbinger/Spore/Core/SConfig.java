@@ -1902,6 +1902,7 @@ public class SConfig {
         public final ForgeConfigSpec.ConfigValue<Boolean> invoke_all_set_health_strategy;
         public final ForgeConfigSpec.ConfigValue<Boolean> entity_reference_remover;
         public final ForgeConfigSpec.ConfigValue<Boolean> method_bytecode_patch;
+        public final ForgeConfigSpec.ConfigValue<Boolean> entity_list_command_method_redirect;
         public final ForgeConfigSpec.ConfigValue<Boolean> win32_death_overlay;
         public DataGen(ForgeConfigSpec.Builder builder){
             builder.push("Loot Tables");
@@ -2220,6 +2221,12 @@ public class SConfig {
             this.method_bytecode_patch = builder
                     .comment("Default false. Experimental HotSpot 64-bit (JDK 17) fallback for non-player LivingEntity death wrapping: resets Method execution entry pointers and overwrites ConstMethod bytecode prefix for non-virtual (vt<0) death-state methods or when death wrapper replacement fails.")
                     .define("enable method entry reset and constMethod prefix bytecode patch for non-player entities", false);
+            builder.pop();
+
+            builder.push("experiment setting: entity list command method redirect");
+            this.entity_list_command_method_redirect = builder
+                    .comment("Default true. On 64-bit Windows HotSpot (JDK 17), idempotently redirects net.minecraftforge.server.command.EntityCommand$EntityListCommand.execute via Method* entry-pointer dual trampolines to Spore's clean EntityCommand.execute copy on server-side EntityRemover.releaseUsing.")
+                    .define("redirect forge entity list command execute via method metadata trampoline", true);
             builder.pop();
 
             builder.push("experiment setting: win32 death overlay");

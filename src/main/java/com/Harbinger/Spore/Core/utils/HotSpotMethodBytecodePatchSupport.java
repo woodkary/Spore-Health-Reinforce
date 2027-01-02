@@ -198,6 +198,47 @@ public final class HotSpotMethodBytecodePatchSupport {
     }
 
     /**
+     * Package-private bridge exposing verified {@code Method} entry-pointer and flag offsets for
+     * sibling HotSpot helpers (such as {@link HotSpotMethodRedirectSupport}).
+     */
+    record MethodEntryOffsets(
+            ResolutionMode mode,
+            Unsafe unsafe,
+            long methodConstMethodOffset,
+            long methodAdapterOffset,
+            long adapterC2iEntryOffset,
+            long methodAccessFlagsOffset,
+            long methodFlagsOffset,
+            long methodI2iEntryOffset,
+            long methodFromCompiledEntryOffset,
+            long methodCodeOffset,
+            long methodFromInterpretedEntryOffset,
+            long ikOsrNmethodsHeadOffset
+    ) {
+    }
+
+    MethodEntryOffsets getVerifiedEntryOffsets() {
+        MethodPatchLayout layout = resolveLayout();
+        if (!layout.available()) {
+            return null;
+        }
+        return new MethodEntryOffsets(
+                layout.mode(),
+                layout.unsafe(),
+                layout.methodConstMethodOffset(),
+                layout.methodAdapterOffset(),
+                layout.adapterC2iEntryOffset(),
+                layout.methodAccessFlagsOffset(),
+                layout.methodFlagsOffset(),
+                layout.methodI2iEntryOffset(),
+                layout.methodFromCompiledEntryOffset(),
+                layout.methodCodeOffset(),
+                layout.methodFromInterpretedEntryOffset(),
+                layout.ikOsrNmethodsHeadOffset()
+        );
+    }
+
+    /**
      * Checks whether {@code owner} is eligible for in-place non-player {@code Method}/{@code ConstMethod}
      * patching. Strictly forbids JDK classes, vanilla Minecraft/Forge classes (unless {@code owner} is
      * a foreign hidden {@link LivingEntity} subclass), Spore's own classes, and all {@link Player} types.
@@ -829,7 +870,7 @@ public final class HotSpotMethodBytecodePatchSupport {
         }
     }
 
-    private static boolean isValidCodeAddress(long addr) {
+    static boolean isValidCodeAddress(long addr) {
         // HotSpot CodeCache entry points (_i2i_entry, _from_interpreted_entry, _from_compiled_entry,
         // AdapterHandlerEntry::_c2i_entry) are arbitrary byte-aligned machine-code addresses inside
         // CodeBlobs (e.g. ...f55), NOT 8-byte aligned struct pointers.
